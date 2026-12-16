@@ -34,7 +34,7 @@ namespace TabularEditor
         private readonly RefreshHistory refreshHistory;
         private readonly TabPage pgRefreshHistory;
         private readonly WorkspaceTabManager workspaceTabs;
-        private bool showExpressionProperties;
+        private bool showPropertiesPane;
         private FormWindowState lastVisibleWindowState = FormWindowState.Maximized;
 
         public static FormMain Singleton;
@@ -101,7 +101,6 @@ namespace TabularEditor
                     Preferences.Current.HiddenWorkspaceTabs = layout.HiddenIds.ToList();
                     Preferences.Current.Save();
                 });
-            UpdatePropertiesPaneVisibility();
             UI.ModelLoaded += (sender, args) => daxQueryTabs.ClearResults();
             UI.ModelLoaded += (sender, args) => exploreDataTabs.ClearResults();
             txtFilter.Control.SetCueBanner("Search model");
@@ -450,8 +449,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 if (namedSelection != null) namedSelection.PropertyChanged -= SelectedNameChanged;
             };
             propertyGrid1.PropertySortChanged += (sender, args) => UpdatePropertyOrder();
-            showExpressionProperties = !splitContainer2.Panel2Collapsed;
-            tabCodeEditors.SelectedIndexChanged += (sender, args) => UpdatePropertiesPaneVisibility();
+            showPropertiesPane = !splitContainer2.Panel2Collapsed;
             UpdatePropertyContext();
             UpdatePropertyOrder();
             UpdatePropertiesPaneVisibility();
@@ -459,20 +457,18 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private void TogglePropertiesPane(object sender, EventArgs e)
         {
-            if (tabCodeEditors.SelectedTab != pgExpressionEditor) return;
-            showExpressionProperties = !showExpressionProperties;
+            showPropertiesPane = !showPropertiesPane;
             UpdatePropertiesPaneVisibility();
         }
 
         private void UpdatePropertiesPaneVisibility()
         {
-            var inExpressionEditor = tabCodeEditors.SelectedTab == pgExpressionEditor;
-            var show = inExpressionEditor && showExpressionProperties;
+            var show = showPropertiesPane;
             if (!show && splitContainer2.Panel2.ContainsFocus)
                 tvModel.Focus();
 
             splitContainer2.Panel2Collapsed = !show;
-            btnPropertiesPane.Available = menuPropertiesPane.Available = inExpressionEditor;
+            btnPropertiesPane.Available = menuPropertiesPane.Available = true;
             btnPropertiesPane.Checked = menuPropertiesPane.Checked = show;
         }
 
