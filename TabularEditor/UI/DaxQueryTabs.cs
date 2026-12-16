@@ -54,6 +54,16 @@ namespace TabularEditor.UI
                 content.Controls.Add(emptyPrompt);
             }
             bar.Controls.Add(strip);
+            bar.Paint += (sender, args) =>
+            {
+                using (var pen = new Pen(AppTheme.DividerColor))
+                    args.Graphics.DrawLine(pen, 0, bar.Height - 1, bar.Width - 1, bar.Height - 1);
+            };
+            strip.Paint += (sender, args) =>
+            {
+                using (var pen = new Pen(AppTheme.DividerColor))
+                    args.Graphics.DrawLine(pen, 0, strip.Height - 1, strip.Width - 1, strip.Height - 1);
+            };
             Controls.Add(content);
             Controls.Add(bar);
             strip.SizeChanged += (sender, args) => SizeTabStrip();
@@ -82,12 +92,14 @@ namespace TabularEditor.UI
 
         public void ApplyTheme()
         {
-            BackColor = bar.BackColor = strip.BackColor = AppTheme.IsDark ? AppTheme.Surface : SystemColors.Control;
+            BackColor = bar.BackColor = strip.BackColor = TabBackColor(false);
             if (emptyPrompt != null)
             {
                 emptyPrompt.BackColor = AppTheme.IsDark ? AppTheme.Window : SystemColors.Window;
                 emptyPrompt.ForeColor = AppTheme.IsDark ? AppTheme.Muted : SystemColors.GrayText;
             }
+            bar.Invalidate();
+            strip.Invalidate();
             AppTheme.ApplyToolTip(toolTip);
             AppTheme.ApplyContextMenu(queryMenu);
             if (addButton != null) StyleButton(addButton);
@@ -414,6 +426,8 @@ namespace TabularEditor.UI
         private void StyleTab(QueryTab tab)
         {
             var selected = tab == active;
+            tab.Header.Tag = selected;
+            tab.Header.BackColor = TabBackColor(selected);
             StyleButton(tab.Title, selected);
             StyleButton(tab.Pin, selected);
             StyleButton(tab.Close, selected);
@@ -422,6 +436,7 @@ namespace TabularEditor.UI
             tab.Pin.ForeColor = tab.Pinned && AppTheme.IsDark ? AppTheme.Accent : tab.Title.ForeColor;
             tab.Pin.AccessibleName = tab.Pinned ? "Unpin query" : "Pin query";
             tab.Pin.Invalidate();
+            tab.Header.Invalidate();
             toolTip.SetToolTip(tab.Pin, tab.Pin.AccessibleName);
             tab.Pin.Visible = tab.Pinned;
             tab.Close.Visible = !tab.Pinned;
@@ -446,30 +461,49 @@ namespace TabularEditor.UI
             indicator.ForeColor = AppTheme.IsDark ? AppTheme.Muted : SystemColors.ControlText;
         }
 
-        internal static Color TabSeparatorColor => AppTheme.IsDark ? AppTheme.Border : SystemColors.ControlLight;
+        internal static Color TabSeparatorColor => AppTheme.DividerColor;
 
         internal static void PaintSeparator(object sender, PaintEventArgs args)
         {
             var control = (Control)sender;
-            using (var pen = new Pen(TabSeparatorColor))
-                args.Graphics.DrawLine(pen, control.Width - 1, 4, control.Width - 1, control.Height - 5);
+            var selected = control.Tag is bool isSelected && isSelected;
+            if (selected)
+            {
+                using (var accent = new SolidBrush(AppTheme.AccentColor))
+                    args.Graphics.FillRectangle(accent, 0, control.Height - 2, control.Width, 2);
+            }
+            else
+            {
+                using (var pen = new Pen(TabSeparatorColor))
+                {
+                    args.Graphics.DrawLine(pen, control.Width - 1, 6, control.Width - 1, control.Height - 7);
+                    args.Graphics.DrawLine(pen, 0, control.Height - 1, control.Width - 1, control.Height - 1);
+                }
+            }
         }
 
         internal static Color TabBackColor(bool selected) => AppTheme.IsDark
-            ? (selected ? AppTheme.Raised : AppTheme.Surface)
-            : (selected ? SystemColors.Window : SystemColors.Control);
+            ? (selected ? AppTheme.Window : AppTheme.Surface)
+            : (selected ? SystemColors.Window : AppTheme.LightSurface);
 
         internal static void StyleButton(Button button, bool selected = false)
         {
+            var dark = AppTheme.IsDark;
             button.BackColor = TabBackColor(selected);
-            button.ForeColor = AppTheme.IsDark ? AppTheme.Text : SystemColors.ControlText;
+            button.ForeColor = selected
+                ? (dark ? AppTheme.Text : SystemColors.ControlText)
+                : (dark ? AppTheme.Muted : AppTheme.LightMuted);
+            button.FlatAppearance.MouseOverBackColor = selected
+                ? (dark ? AppTheme.Raised : AppTheme.LightHover)
+                : (dark ? AppTheme.Raised : AppTheme.LightHover);
+            button.FlatAppearance.MouseDownBackColor = dark ? AppTheme.Selection : AppTheme.LightSelection;
         }
 
         internal static Button HeaderButton(string text, string description) =>
             new Button
             {
                 Text = text, AccessibleName = description, FlatStyle = FlatStyle.Flat,
-                Size = new Size(27, 27), Margin = Padding.Empty, UseVisualStyleBackColor = false
+                Size = new Size(27, 29), Margin = Padding.Empty, UseVisualStyleBackColor = false
             };
 
         internal static FlowLayoutPanel CreateTabHeader()
@@ -477,7 +511,7 @@ namespace TabularEditor.UI
             var header = new FlowLayoutPanel
             {
                 AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false,
-                Margin = new Padding(2, 2, 0, 0), Padding = new Padding(0, 0, 1, 0)
+                Margin = Padding.Empty, Padding = new Padding(0, 0, 1, 2)
             };
             header.Paint += PaintSeparator;
             return header;
@@ -487,7 +521,7 @@ namespace TabularEditor.UI
             new TabTitleButton
             {
                 Text = name, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                FlatStyle = FlatStyle.Flat, MinimumSize = new Size(52, 27), MaximumSize = new Size(220, 27),
+                FlatStyle = FlatStyle.Flat, MinimumSize = new Size(56, 29), MaximumSize = new Size(220, 29),
                 AutoEllipsis = true, Margin = Padding.Empty, UseMnemonic = false, UseVisualStyleBackColor = false
             };
 

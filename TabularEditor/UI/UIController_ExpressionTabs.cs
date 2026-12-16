@@ -23,6 +23,11 @@ namespace TabularEditor.UI
         {
             UI.ExpressionEditor.Parent.Controls.Add(expressionTabStrip);
             expressionTabStrip.SizeChanged += (sender, args) => SizeExpressionTabStrip();
+            expressionTabStrip.Paint += (sender, args) =>
+            {
+                using (var pen = new Pen(AppTheme.DividerColor))
+                    args.Graphics.DrawLine(pen, 0, expressionTabStrip.Height - 1, expressionTabStrip.Width - 1, expressionTabStrip.Height - 1);
+            };
             UI.FormMain.Disposed += (sender, args) => expressionTabMenu.Dispose();
             var save = expressionTabMenu.Items.Add("Save", null, (sender, args) => SaveExpressionTabs(new[] { expressionMenuTab }));
             var saveAll = expressionTabMenu.Items.Add("Save all", null, (sender, args) => ApplyAllExpressionTabs());
@@ -50,6 +55,7 @@ namespace TabularEditor.UI
         private void ApplyExpressionTabTheme()
         {
             expressionTabStrip.BackColor = DaxQueryTabs.TabBackColor(false);
+            expressionTabStrip.Invalidate();
             AppTheme.ApplyContextMenu(expressionTabMenu);
             foreach (var tab in expressionTabs) UpdateExpressionTab(tab);
         }
@@ -95,13 +101,17 @@ namespace TabularEditor.UI
 
         private void UpdateExpressionTab(ExpressionTab tab)
         {
+            var selected = tab == activeExpressionTab;
+            tab.Header.Tag = selected;
+            tab.Header.BackColor = DaxQueryTabs.TabBackColor(selected);
             tab.Title.Text = tab.Name;
             tab.Title.AccessibleName = tab.Name;
-            DaxQueryTabs.StyleButton(tab.Title, tab == activeExpressionTab);
-            DaxQueryTabs.StyleButton(tab.Close, tab == activeExpressionTab);
-            DaxQueryTabs.StyleDirtyIndicator(tab.DirtyIndicator, tab == activeExpressionTab);
+            DaxQueryTabs.StyleButton(tab.Title, selected);
+            DaxQueryTabs.StyleButton(tab.Close, selected);
+            DaxQueryTabs.StyleDirtyIndicator(tab.DirtyIndicator, selected);
             var wasVisible = tab.DirtyIndicator.Visible;
             tab.DirtyIndicator.Visible = tab.IsDirty;
+            tab.Header.Invalidate();
             if (tab.DirtyIndicator.Visible != wasVisible) SizeExpressionTabStrip();
         }
 

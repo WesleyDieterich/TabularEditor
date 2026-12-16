@@ -2,8 +2,10 @@
 using System.Collections.Generic;
 using System.Data;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
+using TabularEditor.UI.Extensions;
 using TOM = Microsoft.AnalysisServices.Tabular;
 using System.Globalization;
 using TabularEditor.UIServices;
@@ -85,6 +87,7 @@ namespace TabularEditor.UI.Dialogs.Pages
                 };
                 columnFilters.Add(column, filter);
                 filterPanel.Controls.Add(filter);
+                filter.SetCueBanner("Filter...");
                 filter.GotFocus += (sender, args) => filterPanel.Invalidate();
                 filter.LostFocus += (sender, args) => filterPanel.Invalidate();
                 filter.TextChanged += (sender, args) => ApplyColumnFilters();
@@ -94,19 +97,34 @@ namespace TabularEditor.UI.Dialogs.Pages
             filterPanel.Paint += (sender, args) =>
             {
                 args.Graphics.Clear(dataGridView1.ColumnHeadersDefaultCellStyle.BackColor);
-                var border = AppTheme.IsDark ? AppTheme.BorderPen : SystemPens.ControlLight;
-                foreach (var filter in columnFilters.Values)
+                var previousMode = args.Graphics.SmoothingMode;
+                args.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                try
                 {
-                    if (!filter.Visible) continue;
+                    using (var border = new Pen(AppTheme.DividerColor))
+                    using (var focusPen = new Pen(AppTheme.AccentColor))
+                    {
+                        foreach (var filter in columnFilters.Values)
+                        {
+                            if (!filter.Visible) continue;
 
-                    var field = Rectangle.Inflate(filter.Bounds, 4, 2);
-                    using (var background = new SolidBrush(filter.BackColor))
-                        args.Graphics.FillRectangle(background, field);
-                    var outline = filter.Focused
-                        ? AppTheme.IsDark ? AppTheme.AccentPen : SystemPens.Highlight
-                        : border;
-                    args.Graphics.DrawRectangle(outline, field.X, field.Y, field.Width - 1, field.Height - 1);
+                            var field = Rectangle.Inflate(filter.Bounds, 4, 2);
+                            var rect = new Rectangle(field.X, field.Y, Math.Max(1, field.Width - 1), Math.Max(1, field.Height - 1));
+                            using (var path = AppTheme.CreateRoundedRect(rect, 3))
+                            {
+                                using (var background = new SolidBrush(filter.BackColor))
+                                    args.Graphics.FillPath(background, path);
+                                args.Graphics.DrawPath(filter.Focused ? focusPen : border, path);
+                            }
+                        }
+                    }
                 }
+                finally
+                {
+                    args.Graphics.SmoothingMode = previousMode;
+                }
+                using (var divider = new Pen(AppTheme.DividerColor))
+                    args.Graphics.DrawLine(divider, 0, filterPanel.Height - 1, filterPanel.Width - 1, filterPanel.Height - 1);
             };
 
             void LayoutColumnFilters()

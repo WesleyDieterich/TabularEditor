@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -20,6 +21,15 @@ namespace TabularEditor.UI
         internal static readonly Color Muted = Color.FromArgb(166, 179, 195);
         internal static readonly Color Selection = Color.FromArgb(48, 75, 103);
         internal static readonly Color Accent = Color.FromArgb(133, 191, 250);
+        internal static readonly Color LightSurface = Color.FromArgb(245, 247, 250);
+        internal static readonly Color LightHover = Color.FromArgb(232, 238, 246);
+        internal static readonly Color LightSelection = Color.FromArgb(218, 233, 249);
+        internal static readonly Color LightBorder = Color.FromArgb(220, 225, 232);
+        internal static readonly Color LightAccent = Color.FromArgb(0, 103, 192);
+        internal static readonly Color LightMuted = Color.FromArgb(95, 107, 122);
+        internal static Color DividerColor => SystemInformation.HighContrast ? SystemColors.ControlDark : IsDark ? Border : LightBorder;
+        internal static Color PaneHeaderBackColor => SystemInformation.HighContrast ? SystemColors.Control : IsDark ? Surface : LightSurface;
+        internal static Color AccentColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Accent : LightAccent;
         internal static readonly SolidBrush SelectionBrush = new SolidBrush(Selection);
         internal static readonly SolidBrush RaisedBrush = new SolidBrush(Raised);
         internal static readonly Pen BorderPen = new Pen(Border);
@@ -36,7 +46,8 @@ namespace TabularEditor.UI
         private static readonly ConditionalWeakTable<Control, ThemeState> WorkspaceThemes =
             new ConditionalWeakTable<Control, ThemeState>();
         private static readonly ToolStripRenderer Renderer = new DarkRenderer();
-        private static readonly ToolStripRenderer LightMenuRenderer = new ToolStripProfessionalRenderer();
+        private static readonly ToolStripRenderer LightMenuRenderer = new ModernLightRenderer();
+        internal static ToolStripRenderer LightWorkspaceRenderer => LightMenuRenderer;
         private static readonly ToolStripRenderer CompletionRenderer = new AutocompleteRenderer();
         private static readonly ConditionalWeakTable<TextStyle, Brush> LightBrushes = new ConditionalWeakTable<TextStyle, Brush>();
 
@@ -318,8 +329,20 @@ namespace TabularEditor.UI
                 {
                     button.UseVisualStyleBackColor = false;
                     Set(button.FlatStyle, value => button.FlatStyle = value, FlatStyle.Flat);
-                    Set(button.FlatAppearance.BorderColor, value => button.FlatAppearance.BorderColor = value, Border);
-                    Set(button.FlatAppearance.MouseOverBackColor, value => button.FlatAppearance.MouseOverBackColor = value, Raised);
+                    var isPrimary = button.FindForm()?.AcceptButton == button;
+                    if (isPrimary)
+                    {
+                        button.BackColor = Color.FromArgb(40, 92, 148);
+                        Set(button.FlatAppearance.BorderColor, value => button.FlatAppearance.BorderColor = value, Color.FromArgb(86, 144, 206));
+                        Set(button.FlatAppearance.MouseOverBackColor, value => button.FlatAppearance.MouseOverBackColor = value, Color.FromArgb(52, 110, 174));
+                        Set(button.FlatAppearance.MouseDownBackColor, value => button.FlatAppearance.MouseDownBackColor = value, Color.FromArgb(34, 78, 128));
+                    }
+                    else
+                    {
+                        Set(button.FlatAppearance.BorderColor, value => button.FlatAppearance.BorderColor = value, Border);
+                        Set(button.FlatAppearance.MouseOverBackColor, value => button.FlatAppearance.MouseOverBackColor = value, Raised);
+                        Set(button.FlatAppearance.MouseDownBackColor, value => button.FlatAppearance.MouseDownBackColor = value, Selection);
+                    }
                 }
                 else if (control is ThemedTabControl workspaceTabs)
                     Set(workspaceTabs.DrawDarkBackground, value => workspaceTabs.DrawDarkBackground = value, true);
@@ -468,26 +491,201 @@ namespace TabularEditor.UI
 
         internal sealed class BorderlessToolStrip : ToolStrip { }
 
-        private sealed class DarkRenderer : ToolStripProfessionalRenderer
+        internal static GraphicsPath CreateRoundedRect(Rectangle bounds, int radius)
         {
-            private readonly ConditionalWeakTable<Image, Image> softenedIcons = new ConditionalWeakTable<Image, Image>();
+            var path = new GraphicsPath();
+            var diameter = Math.Min(radius * 2, Math.Min(bounds.Width, bounds.Height));
+            if (diameter <= 1)
+            {
+                path.AddRectangle(bounds);
+                return path;
+            }
+            var arc = new Rectangle(bounds.Location, new Size(diameter, diameter));
+            path.AddArc(arc, 180, 90);
+            arc.X = bounds.Right - diameter;
+            path.AddArc(arc, 270, 90);
+            arc.Y = bounds.Bottom - diameter;
+            path.AddArc(arc, 0, 90);
+            arc.X = bounds.Left;
+            path.AddArc(arc, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
 
-            public DarkRenderer() : base(new DarkColors()) { RoundedEdges = false; }
+        private static void FillRoundedButton(Graphics graphics, Rectangle bounds, Color fill, Color border, int radius = 4)
+        {
+            if (bounds.Width <= 2 || bounds.Height <= 2) return;
+            var rect = new Rectangle(bounds.X + 1, bounds.Y + 1, bounds.Width - 3, bounds.Height - 3);
+            var previousMode = graphics.SmoothingMode;
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            try
+            {
+                using (var path = CreateRoundedRect(rect, radius))
+                {
+                    using (var brush = new SolidBrush(fill))
+                        graphics.FillPath(brush, path);
+                    if (border != Color.Transparent)
+                        using (var pen = new Pen(border))
+                            graphics.DrawPath(pen, path);
+                }
+            }
+            finally
+            {
+                graphics.SmoothingMode = previousMode;
+            }
+        }
+
+        private abstract class ModernToolStripRenderer : ToolStripProfessionalRenderer
+        {
+            protected ModernToolStripRenderer(ProfessionalColorTable colors) : base(colors) { RoundedEdges = false; }
+
+            protected abstract Color HoverFill { get; }
+            protected abstract Color PressedFill { get; }
+            protected abstract Color CheckedFill { get; }
+            protected abstract Color HoverBorder { get; }
+            protected abstract Color CheckedBorder { get; }
+            protected abstract Color StripBorder { get; }
+            protected abstract Color SeparatorColor { get; }
 
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
             {
                 if (e.ToolStrip is BorderlessToolStrip) return;
-
-                if (e.ToolStrip is StatusStrip)
+                var bounds = e.AffectedBounds;
+                using (var pen = new Pen(StripBorder))
                 {
-                    var bounds = e.AffectedBounds;
-                    using (var pen = new Pen(Border))
+                    if (e.ToolStrip is ToolStripDropDown)
+                        e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+                    else if (e.ToolStrip is StatusStrip)
                         e.Graphics.DrawLine(pen, bounds.Left, bounds.Top, bounds.Right - 1, bounds.Top);
-                    return;
+                    else
+                        e.Graphics.DrawLine(pen, bounds.Left, bounds.Bottom - 1, bounds.Right - 1, bounds.Bottom - 1);
                 }
-
-                base.OnRenderToolStripBorder(e);
             }
+
+            protected override void OnRenderButtonBackground(ToolStripItemRenderEventArgs e)
+            {
+                var button = e.Item as ToolStripButton;
+                var isChecked = button != null && button.Checked;
+                if (!e.Item.Selected && !e.Item.Pressed && !isChecked) return;
+                var fill = e.Item.Pressed ? PressedFill : isChecked ? CheckedFill : HoverFill;
+                var border = isChecked ? CheckedBorder : HoverBorder;
+                FillRoundedButton(e.Graphics, new Rectangle(Point.Empty, e.Item.Size), fill, border);
+            }
+
+            protected override void OnRenderDropDownButtonBackground(ToolStripItemRenderEventArgs e)
+            {
+                if (!e.Item.Selected && !e.Item.Pressed) return;
+                var fill = e.Item.Pressed ? PressedFill : HoverFill;
+                FillRoundedButton(e.Graphics, new Rectangle(Point.Empty, e.Item.Size), fill, HoverBorder);
+            }
+
+            protected override void OnRenderSplitButtonBackground(ToolStripItemRenderEventArgs e)
+            {
+                if (!e.Item.Selected && !e.Item.Pressed) return;
+                var fill = e.Item.Pressed ? PressedFill : HoverFill;
+                FillRoundedButton(e.Graphics, new Rectangle(Point.Empty, e.Item.Size), fill, HoverBorder);
+                if (e.Item is ToolStripSplitButton split)
+                {
+                    var x = split.DropDownButtonBounds.Left;
+                    using (var pen = new Pen(SeparatorColor))
+                        e.Graphics.DrawLine(pen, x, 5, x, e.Item.Height - 6);
+                    DrawArrow(new ToolStripArrowRenderEventArgs(
+                        e.Graphics, split, split.DropDownButtonBounds,
+                        split.Enabled ? split.ForeColor : SystemColors.GrayText, ArrowDirection.Down));
+                }
+            }
+
+            protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+            {
+                if (!e.Item.Selected && !e.Item.Pressed) return;
+                var rect = new Rectangle(Point.Empty, e.Item.Size);
+                if (e.ToolStrip is ToolStripDropDown)
+                    rect = new Rectangle(4, 1, e.Item.Width - 8, e.Item.Height - 2);
+                var fill = e.Item.Pressed ? PressedFill : HoverFill;
+                FillRoundedButton(e.Graphics, rect, fill, Color.Transparent, 4);
+            }
+
+            protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+            {
+                using (var pen = new Pen(SeparatorColor))
+                {
+                    if (e.Vertical)
+                    {
+                        var x = e.Item.Width / 2;
+                        e.Graphics.DrawLine(pen, x, 6, x, e.Item.Height - 7);
+                    }
+                    else
+                    {
+                        var y = e.Item.Height / 2;
+                        e.Graphics.DrawLine(pen, 8, y, e.Item.Width - 9, y);
+                    }
+                }
+            }
+        }
+
+        private sealed class ModernLightRenderer : ModernToolStripRenderer
+        {
+            public ModernLightRenderer() : base(new LightColors()) { }
+
+            protected override Color HoverFill => SystemInformation.HighContrast ? SystemColors.Highlight : LightHover;
+            protected override Color PressedFill => SystemInformation.HighContrast ? SystemColors.Highlight : LightSelection;
+            protected override Color CheckedFill => SystemInformation.HighContrast ? SystemColors.Highlight : LightSelection;
+            protected override Color HoverBorder => SystemInformation.HighContrast ? SystemColors.HighlightText : Color.FromArgb(204, 214, 226);
+            protected override Color CheckedBorder => SystemInformation.HighContrast ? SystemColors.HighlightText : Color.FromArgb(166, 198, 232);
+            protected override Color StripBorder => SystemInformation.HighContrast ? SystemColors.ControlDark : LightBorder;
+            protected override Color SeparatorColor => SystemInformation.HighContrast ? SystemColors.ControlDark : LightBorder;
+        }
+
+        private sealed class LightColors : ProfessionalColorTable
+        {
+            public override Color ToolStripGradientBegin => LightSurface;
+            public override Color ToolStripGradientMiddle => LightSurface;
+            public override Color ToolStripGradientEnd => LightSurface;
+            public override Color MenuStripGradientBegin => LightSurface;
+            public override Color MenuStripGradientEnd => LightSurface;
+            public override Color StatusStripGradientBegin => LightSurface;
+            public override Color StatusStripGradientEnd => LightSurface;
+            public override Color ToolStripDropDownBackground => SystemColors.Window;
+            public override Color ImageMarginGradientBegin => SystemColors.Window;
+            public override Color ImageMarginGradientMiddle => SystemColors.Window;
+            public override Color ImageMarginGradientEnd => SystemColors.Window;
+            public override Color MenuBorder => LightBorder;
+            public override Color ToolStripBorder => LightBorder;
+            public override Color SeparatorDark => LightBorder;
+            public override Color SeparatorLight => LightSurface;
+            public override Color MenuItemSelected => LightHover;
+            public override Color MenuItemBorder => LightBorder;
+            public override Color MenuItemSelectedGradientBegin => LightHover;
+            public override Color MenuItemSelectedGradientEnd => LightHover;
+            public override Color MenuItemPressedGradientBegin => LightSelection;
+            public override Color MenuItemPressedGradientMiddle => LightSelection;
+            public override Color MenuItemPressedGradientEnd => LightSelection;
+            public override Color ButtonCheckedGradientBegin => LightSelection;
+            public override Color ButtonCheckedGradientMiddle => LightSelection;
+            public override Color ButtonCheckedGradientEnd => LightSelection;
+            public override Color ButtonCheckedHighlightBorder => Color.FromArgb(166, 198, 232);
+            public override Color ButtonSelectedGradientBegin => LightHover;
+            public override Color ButtonSelectedGradientMiddle => LightHover;
+            public override Color ButtonSelectedGradientEnd => LightHover;
+            public override Color ButtonSelectedBorder => Color.FromArgb(204, 214, 226);
+            public override Color ButtonPressedGradientBegin => LightSelection;
+            public override Color ButtonPressedGradientMiddle => LightSelection;
+            public override Color ButtonPressedGradientEnd => LightSelection;
+        }
+
+        private sealed class DarkRenderer : ModernToolStripRenderer
+        {
+            private readonly ConditionalWeakTable<Image, Image> softenedIcons = new ConditionalWeakTable<Image, Image>();
+
+            public DarkRenderer() : base(new DarkColors()) { }
+
+            protected override Color HoverFill => Raised;
+            protected override Color PressedFill => Selection;
+            protected override Color CheckedFill => Selection;
+            protected override Color HoverBorder => Border;
+            protected override Color CheckedBorder => Color.FromArgb(88, 128, 170);
+            protected override Color StripBorder => Border;
+            protected override Color SeparatorColor => Border;
 
             protected override void OnRenderItemImage(ToolStripItemImageRenderEventArgs e)
             {
@@ -582,8 +780,12 @@ namespace TabularEditor.UI
     internal sealed class ThemedTabControl : TabControl
     {
         private const int WM_NCHITTEST = 0x0084;
+        private const int TCM_ADJUSTRECT = 0x1328;
         private const int HTTRANSPARENT = -1;
         private const int HTCLIENT = 1;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
 
         private bool drawDarkBackground;
         private bool editorTabStyle;
@@ -591,13 +793,25 @@ namespace TabularEditor.UI
         private Point dragStart;
         private bool dragging;
         private int dropInsertIndex = -1;
+        private int hoveredTabIndex = -1;
 
         internal bool AllowTabReordering { get; set; }
         internal event Action<TabPage, int> TabReordered;
+        internal int TabStripHeight => TabCount > 0 ? GetTabRect(0).Bottom : DisplayRectangle.Top;
 
         protected override void WndProc(ref Message m)
         {
             base.WndProc(ref m);
+            if (m.Msg == TCM_ADJUSTRECT && editorTabStyle && m.WParam == IntPtr.Zero)
+            {
+                var rc = Marshal.PtrToStructure<RECT>(m.LParam);
+                rc.Left -= 4;
+                rc.Right += 4;
+                rc.Bottom += 4;
+                rc.Top -= 2;
+                Marshal.StructureToPtr(rc, m.LParam, false);
+                return;
+            }
             if (m.Msg == WM_NCHITTEST && (editorTabStyle || AllowTabReordering) && m.Result == (IntPtr)HTTRANSPARENT)
             {
                 var lParam = m.LParam.ToInt64();
@@ -610,8 +824,9 @@ namespace TabularEditor.UI
         internal void UseEditorTabStyle()
         {
             editorTabStyle = true;
-            ItemSize = new Size(0, 27);
-            Padding = new Point(10, 3);
+            var scale = DeviceDpi / 96.0;
+            ItemSize = new Size(0, (int)Math.Round(32 * scale));
+            Padding = new Point((int)Math.Round(14 * scale), (int)Math.Round(5 * scale));
             DrawDarkBackground = drawDarkBackground;
         }
 
@@ -661,6 +876,15 @@ namespace TabularEditor.UI
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (editorTabStyle)
+            {
+                var hit = HitTestTab(e.Location);
+                if (hit != hoveredTabIndex)
+                {
+                    hoveredTabIndex = hit;
+                    Invalidate();
+                }
+            }
             if (!AllowTabReordering || dragTab == null || (e.Button & MouseButtons.Left) == 0) return;
             if (!dragging && DaxQueryTabs.OutsideDragThreshold(dragStart, e.Location))
             {
@@ -673,6 +897,16 @@ namespace TabularEditor.UI
             if (nextDrop != dropInsertIndex)
             {
                 dropInsertIndex = nextDrop;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (hoveredTabIndex >= 0)
+            {
+                hoveredTabIndex = -1;
                 Invalidate();
             }
         }
@@ -734,17 +968,42 @@ namespace TabularEditor.UI
         {
             if (editorTabStyle)
             {
+                var dark = AppTheme.IsDark;
+                var stripBottom = TabCount > 0 ? GetTabRect(0).Bottom : DisplayRectangle.Top;
+                using (var borderPen = new Pen(AppTheme.DividerColor))
+                    e.Graphics.DrawLine(borderPen, 0, stripBottom - 1, Width, stripBottom - 1);
+
                 using (var separator = new Pen(DaxQueryTabs.TabSeparatorColor))
                     for (var i = 0; i < TabCount; i++)
                     {
                         var bounds = GetTabRect(i);
-                        using (var background = new SolidBrush(DaxQueryTabs.TabBackColor(i == SelectedIndex)))
-                            e.Graphics.FillRectangle(background, bounds);
-                        TextRenderer.DrawText(e.Graphics, TabPages[i].Text, Font, bounds,
-                            AppTheme.IsDark ? AppTheme.Text : SystemColors.ControlText,
+                        var tabBounds = new Rectangle(bounds.X, 0, bounds.Width, stripBottom);
+                        var selected = i == SelectedIndex;
+                        var hovered = !selected && i == hoveredTabIndex;
+                        var fill = selected
+                            ? (dark ? AppTheme.Window : SystemColors.Window)
+                            : hovered
+                                ? (dark ? AppTheme.Raised : AppTheme.LightHover)
+                                : DaxQueryTabs.TabBackColor(false);
+                        var fillBounds = new Rectangle(tabBounds.X, tabBounds.Y, tabBounds.Width, Math.Max(0, tabBounds.Height - (selected ? 0 : 1)));
+                        using (var background = new SolidBrush(fill))
+                            e.Graphics.FillRectangle(background, fillBounds);
+
+                        if (selected)
+                        {
+                            using (var accent = new SolidBrush(AppTheme.AccentColor))
+                                e.Graphics.FillRectangle(accent, tabBounds.Left, tabBounds.Bottom - 2, tabBounds.Width, 2);
+                        }
+
+                        var textColor = selected || hovered
+                            ? (dark ? AppTheme.Text : SystemColors.ControlText)
+                            : (dark ? AppTheme.Muted : AppTheme.LightMuted);
+                        TextRenderer.DrawText(e.Graphics, TabPages[i].Text, Font, tabBounds, textColor,
                             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
                             TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-                        e.Graphics.DrawLine(separator, bounds.Right - 1, bounds.Top + 4, bounds.Right - 1, bounds.Bottom - 5);
+
+                        if (!selected && i + 1 != SelectedIndex)
+                            e.Graphics.DrawLine(separator, tabBounds.Right - 1, tabBounds.Top + 7, tabBounds.Right - 1, tabBounds.Bottom - 8);
                     }
                 if (dragging && dropInsertIndex >= 0 && TabCount > 0)
                 {
@@ -752,8 +1011,8 @@ namespace TabularEditor.UI
                         ? GetTabRect(dropInsertIndex)
                         : GetTabRect(TabCount - 1);
                     var x = dropInsertIndex < TabCount ? refBounds.Left : refBounds.Right - 2;
-                    using (var indicator = new SolidBrush(AppTheme.IsDark ? AppTheme.Accent : SystemColors.Highlight))
-                        e.Graphics.FillRectangle(indicator, x, refBounds.Top + 3, 2, Math.Max(0, refBounds.Height - 6));
+                    using (var indicator = new SolidBrush(AppTheme.AccentColor))
+                        e.Graphics.FillRectangle(indicator, x, refBounds.Top + 4, 2, Math.Max(0, refBounds.Height - 8));
                 }
                 return;
             }

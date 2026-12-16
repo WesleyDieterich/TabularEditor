@@ -207,6 +207,10 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             exploreDataTabs.ApplyTheme();
             AppTheme.ApplyWorkspaceControl(refreshHistory);
             workspaceTabs.ApplyTheme();
+            splitContainer1.Invalidate();
+            splitContainer2.Invalidate();
+            lblModelPane.Invalidate();
+            lblPropertyContext.Invalidate();
         }
 
         internal void DefineInDaxQuery(string definition)
@@ -268,16 +272,35 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             txtAdvanced.Font = codeFont;
             ArrangeWorkspaceToolbars();
 
-            var renderer = new ToolStripProfessionalRenderer(new WorkspaceColors()) { RoundedEdges = false };
+            var renderer = AppTheme.LightWorkspaceRenderer;
             foreach (var strip in new ToolStrip[] { menuStrip1, toolStrip2, toolModelSearch, toolStrip3, toolStrip4, toolPropertiesPane, statusStrip1 })
             {
                 strip.Renderer = renderer;
                 strip.Font = workspaceFont;
             }
 
+            menuStrip1.Padding = new Padding(6, 3, 6, 3);
+            statusStrip1.Padding = new Padding(8, 3, 8, 3);
+
             lblModelPane.Font = paneTitleFont;
+            lblModelPane.Height = (int)Math.Round(32 * DeviceDpi / 96.0);
+            lblModelPane.Padding = new Padding(12, 0, 8, 0);
+            lblModelPane.Paint += PaintBottomDivider;
+
+            toolPropertiesPane.AutoSize = false;
+            toolPropertiesPane.Height = (int)Math.Round(32 * DeviceDpi / 96.0);
+            toolPropertiesPane.Padding = new Padding(10, 3, 10, 3);
+            tabCodeEditors.HandleCreated += (sender, args) => SyncPaneHeaderHeights();
+            tabCodeEditors.Layout += (sender, args) => SyncPaneHeaderHeights();
+
             lblPropertiesPane.Font = paneTitleFont;
             lblPropertyObject.Font = paneTitleFont;
+            lblPropertyObject.Height = (int)Math.Round(30 * DeviceDpi / 96.0);
+            lblPropertyObject.Padding = new Padding(12, 5, 12, 1);
+            lblPropertyContext.Height = (int)Math.Round(25 * DeviceDpi / 96.0);
+            lblPropertyContext.Padding = new Padding(12, 0, 12, 5);
+            lblPropertyContext.Paint += PaintBottomDivider;
+
             Disposed += (sender, args) =>
             {
                 paneTitleFont.Dispose();
@@ -286,10 +309,10 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             };
 
             tvModel.BorderStyle = BorderStyle.None;
-            tvModel.RowHeight = Math.Max(tvModel.RowHeight, (int)Math.Round(22 * DeviceDpi / 96.0));
-            lblModelPane.BackColor = SystemColors.Control;
-            splitContainer1.BackColor = SystemColors.ControlLight;
-            splitContainer2.BackColor = SystemColors.ControlLight;
+            tvModel.RowHeight = Math.Max(tvModel.RowHeight, (int)Math.Round(24 * DeviceDpi / 96.0));
+            lblModelPane.BackColor = AppTheme.LightSurface;
+            StyleSplitter(splitContainer1);
+            StyleSplitter(splitContainer2);
             txtExpression.BorderStyle = BorderStyle.None;
             txtAdvanced.BorderStyle = BorderStyle.None;
             EditorWordWrap.Attach(txtExpression);
@@ -297,6 +320,48 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             EditorScrollBars.Attach(txtExpression);
             EditorScrollBars.Attach(txtAdvanced);
             EditorColorPicker.Attach(txtExpression);
+        }
+
+        private void SyncPaneHeaderHeights()
+        {
+            if (!(tabCodeEditors is ThemedTabControl tabs) || !tabs.IsHandleCreated || tabs.TabCount == 0) return;
+            var height = tabs.TabStripHeight;
+            if (height <= 0) return;
+            if (lblModelPane.Height != height) lblModelPane.Height = height;
+            if (toolPropertiesPane.Height != height) toolPropertiesPane.Height = height;
+        }
+
+        private static void PaintBottomDivider(object sender, PaintEventArgs e)
+        {
+            var control = (Control)sender;
+            using (var pen = new Pen(AppTheme.DividerColor))
+                e.Graphics.DrawLine(pen, 0, control.Height - 1, control.Width - 1, control.Height - 1);
+        }
+
+        private static void StyleSplitter(SplitContainer splitter)
+        {
+            splitter.SplitterWidth = 5;
+            splitter.BackColor = AppTheme.LightSurface;
+            splitter.Paint += (sender, e) =>
+            {
+                var sc = (SplitContainer)sender;
+                var rect = sc.SplitterRectangle;
+                using (var bg = new SolidBrush(AppTheme.PaneHeaderBackColor))
+                    e.Graphics.FillRectangle(bg, rect);
+                using (var pen = new Pen(AppTheme.DividerColor))
+                {
+                    if (sc.Orientation == Orientation.Vertical)
+                    {
+                        var x = rect.Left + rect.Width / 2;
+                        e.Graphics.DrawLine(pen, x, rect.Top, x, rect.Bottom - 1);
+                    }
+                    else
+                    {
+                        var y = rect.Top + rect.Height / 2;
+                        e.Graphics.DrawLine(pen, rect.Left, y, rect.Right - 1, y);
+                    }
+                }
+            };
         }
 
         private void ArrangeWorkspaceToolbars()
@@ -334,7 +399,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
             cmbExpressionSelector.Width = (int)Math.Round(148 * DeviceDpi / 96.0);
 
-            var gap = Math.Max(2, (int)Math.Round(3 * DeviceDpi / 96.0));
+            var gap = Math.Max(3, (int)Math.Round(4 * DeviceDpi / 96.0));
             foreach (var strip in new[] { toolStrip2, toolStrip3, toolStrip4 })
             {
                 strip.Padding = new Padding(2 * gap, gap, 2 * gap, gap);
@@ -344,13 +409,13 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                         item.Margin = new Padding(gap, 0, gap, 0);
                     else if (item is ToolStripButton || item is ToolStripDropDownItem)
                     {
-                        item.Margin = new Padding(1, 1, 1, 1);
-                        item.Padding = new Padding(gap, 1, gap, 1);
+                        item.Margin = new Padding(2, 1, 2, 1);
+                        item.Padding = new Padding(gap + 2, 2, gap + 2, 2);
                     }
                 }
             }
             toolModelSearch.Padding = new Padding(2 * gap, gap, 2 * gap, gap);
-            tbApplyFilter.Padding = new Padding(gap, 1, gap, 1);
+            tbApplyFilter.Padding = new Padding(gap + 2, 2, gap + 2, 2);
         }
 
         private static void GroupCommands(ToolStrip strip, string label, params ToolStripButton[] buttons)
@@ -470,27 +535,6 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             splitContainer2.Panel2Collapsed = !show;
             btnPropertiesPane.Available = menuPropertiesPane.Available = true;
             btnPropertiesPane.Checked = menuPropertiesPane.Checked = show;
-        }
-
-        private sealed class WorkspaceColors : ProfessionalColorTable
-        {
-            private static Color CheckedSurface => SystemInformation.HighContrast
-                ? SystemColors.Highlight
-                : Color.FromArgb(222, 235, 249);
-
-            public override Color ToolStripGradientBegin => SystemColors.Control;
-            public override Color ToolStripGradientMiddle => SystemColors.Control;
-            public override Color ToolStripGradientEnd => SystemColors.Control;
-            public override Color MenuStripGradientBegin => SystemColors.Control;
-            public override Color MenuStripGradientEnd => SystemColors.Control;
-            public override Color StatusStripGradientBegin => SystemColors.Control;
-            public override Color StatusStripGradientEnd => SystemColors.Control;
-            public override Color ToolStripBorder => SystemColors.ControlLight;
-            public override Color ButtonCheckedGradientBegin => CheckedSurface;
-            public override Color ButtonCheckedGradientMiddle => CheckedSurface;
-            public override Color ButtonCheckedGradientEnd => CheckedSurface;
-            public override Color ButtonCheckedHighlightBorder => SystemColors.ControlDark;
-            public override Color ButtonSelectedBorder => SystemColors.ControlDark;
         }
 
         private void PopulateMacrosDropDown()
