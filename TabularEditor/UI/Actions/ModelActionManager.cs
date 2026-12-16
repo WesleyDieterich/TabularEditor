@@ -20,18 +20,30 @@ namespace TabularEditor.UI.Actions
     {
         public bool HandleKeyPress(Keys cmdKeys)
         {
-            Action act;
-            if(ShortcutActions.TryGetValue(cmdKeys, out act))
+            if (ShortcutActions.TryGetValue(cmdKeys, out var acts))
             {
-                if (!act.Enabled(null)) return false;
-                act.Execute(null);
-                return true;
+                foreach (var act in acts)
+                {
+                    if (!act.Enabled(null)) continue;
+                    act.Execute(null);
+                    return true;
+                }
             }
             return false;
         }
 
+        public void RegisterShortcut(Keys shortcut, Action action)
+        {
+            if (!ShortcutActions.TryGetValue(shortcut, out var list))
+            {
+                list = new List<Action>();
+                ShortcutActions[shortcut] = list;
+            }
+            list.Add(action);
+        }
+
         // TODO: Refactor how adding actions with a shortcut works, to avoid singleton references and so on...
-        public Dictionary<Keys, Action> ShortcutActions = new Dictionary<Keys, Action>();
+        public Dictionary<Keys, List<Action>> ShortcutActions = new Dictionary<Keys, List<Action>>();
 
         public void RemoveMacros()
         {
@@ -57,6 +69,13 @@ namespace TabularEditor.UI.Actions
         public void CreateStandardActions()
         {
             var csDialog = new CultureSelectDialog();
+
+            // Edit in Expression Editor (first item in context menu for expression-bearing objects):
+            Add(new Action(
+                (s, m) => s.DirectCount == 1 && s.Direct.FirstOrDefault() is IExpressionObject expr && UIController.Current.CanOpenExpressionFromTree(expr),
+                (s, m) => UIController.Current.ExpressionEditor_Edit((IExpressionObject)s.Direct.First()),
+                (s, m) => "Edit",
+                true, Context.SingularObjects ^ Context.Model));
 
             Add(new Action((s, m) => Handler.IsConnected && s.DirectCount == 1 && s.Direct.FirstOrDefault() is Table,
                 (s, m) => FormMain.Singleton.PreviewTableData(s.Table), (s, m) => "Preview Data",
@@ -286,6 +305,13 @@ namespace TabularEditor.UI.Actions
             Add(new Action((s, m) => Governance.AllowCreate(typeof(Perspective)) && s.Count == 1, (s, m) => s.ForEach(i => (i as IClonableObject).Clone(null, Preferences.Current.Copy_IncludeTranslations).Edit()), (s, m) => "Duplicate Perspective", true, Context.Perspective));
             Add(new Action((s, m) => Governance.AllowCreate(typeof(ModelRole)) && s.Count == 1, (s, m) => s.ForEach(i => (i as IClonableObject).Clone(null, Preferences.Current.Copy_IncludeTranslations).Edit()), (s, m) => "Duplicate Role", true, Context.Role));
             Add(new Action((s, m) => Governance.AllowCreate(typeof(Function)) && s.Count == 1, (s, m) => s.ForEach(i => (i as IClonableObject).Clone(null, Preferences.Current.Copy_IncludeTranslations).Edit()), (s, m) => "Duplicate Function", true, Context.Function));
+
+            // Rename single object (inline in Model Explorer):
+            Add(new Action(
+                (s, m) => s.DirectCount == 1 && s.Direct.FirstOrDefault() is ITabularNamedObject tno && tno.CanEditName(),
+                (s, m) => UIController.Current.EditName(s.Direct.First()),
+                (s, m) => "Rename",
+                true, Context.SingularObjects ^ Context.Model, Keys.F2));
 
             // Batch Rename
             Add(new Action((s, m) => Governance.AllowEditProperty(s.Direct, TOMWrapper.Properties.NAME) && s.DirectCount > 1, (s, m) =>

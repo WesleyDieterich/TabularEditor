@@ -99,7 +99,7 @@ namespace TabularEditor.UI.Actions
         {
             _shortcut = shortcut;
 
-            ui.Actions.ShortcutActions.Add(shortcut, this);
+            ui.Actions.RegisterShortcut(shortcut, this);
         }
 
         public string ToolTip { get; set; }

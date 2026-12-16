@@ -22,6 +22,9 @@ namespace Aga.Controls.Tree.NodeControls
 			set { _editOnClick = value; }
 		}
 
+		[DefaultValue(true)]
+		public bool EditOnSlowClick { get; set; } = true;
+
 		#endregion
 
 		protected EditableControl()
@@ -115,7 +118,7 @@ namespace Aga.Controls.Tree.NodeControls
 
 		public override void MouseDown(TreeNodeAdvMouseEventArgs args)
 		{
-			_editFlag = (!EditOnClick && args.Button == MouseButtons.Left
+			_editFlag = (EditOnSlowClick && !EditOnClick && args.Button == MouseButtons.Left
 				&& args.ModifierKeys == Keys.None && args.Node.IsSelected);
 		}
 

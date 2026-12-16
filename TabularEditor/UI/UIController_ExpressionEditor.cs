@@ -407,14 +407,14 @@ namespace TabularEditor.UI
             UI.ExpressionEditor.Enabled = obj != null;
         }
 
-        private void ExpressionEditor_Edit(IExpressionObject obj, bool switchToTab = true)
+        internal void ExpressionEditor_Edit(IExpressionObject obj, bool switchToTab = true)
         {
             if (obj == null) return;
             if (switchToTab)
             {
                 var page = UI.ExpressionEditor.Parent as TabPage;
-                if (page is TabPage)
-                    (page.Parent as TabControl).SelectTab(page);
+                if (page?.Parent is TabControl tabs)
+                    tabs.SelectTab(page);
             }
 
             if (!ReferenceEquals(ExpressionEditor_Current, obj)) ExpressionEditor_Preview(obj);

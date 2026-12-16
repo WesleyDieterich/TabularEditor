@@ -88,6 +88,7 @@ namespace TabularEditor.UI
                 {
                     UI.TreeView.EnsureVisible(node);
                     UI.TreeView.SelectedNode = node;
+                    ExpressionEditor_Preview(nav);
                     UI.TreeView.Focus();
                 }
                 else
@@ -118,6 +119,7 @@ namespace TabularEditor.UI
                 {
                     UI.TreeView.EnsureVisible(node);
                     UI.TreeView.SelectedNode = node;
+                    ExpressionEditor_Preview(nav);
                     UI.TreeView.Focus();
                 }
                 else
@@ -140,7 +142,7 @@ namespace TabularEditor.UI
             // Set up custom node controls:
             UI.TreeView.NodeControls.Insert(0, new TreeViewAdvExtension.NodeArrow { ParentColumn = UI.TreeView.Columns[0] });
             UI.TreeView.NodeControls.Insert(1, new TabularIcon { Images = FormMain.Singleton.tabularTreeImages.Images, ParentColumn = UI.TreeView.Columns[0] });
-            TreeView_NameCol = new TabularNodeTextBox(this) { DataPropertyName = "LocalName", IncrementalSearchEnabled = true, ParentColumn = UI.TreeView.Columns[0], Trimming = StringTrimming.EllipsisCharacter, EditEnabled = true, UseCompatibleTextRendering = true };
+            TreeView_NameCol = new TabularNodeTextBox(this) { DataPropertyName = "LocalName", IncrementalSearchEnabled = true, ParentColumn = UI.TreeView.Columns[0], Trimming = StringTrimming.EllipsisCharacter, EditEnabled = true, EditOnSlowClick = false, UseCompatibleTextRendering = true };
             UI.TreeView.NodeControls.Insert(2, TreeView_NameCol);
 
             TreeView_NameCol.ChangesApplied += TvName_ChangesApplied;
@@ -256,6 +258,14 @@ namespace TabularEditor.UI
                 UI.FormMain.FocusFilter();
                 e.Handled = true;
             }
+            if (e.KeyCode == Keys.F2 && e.Modifiers == Keys.None)
+            {
+                if (UI.TreeView.CurrentEditor == null && UI.TreeView.SelectedNodes.Count == 1 && UI.TreeView.SelectedNode != null)
+                {
+                    TreeView_NameCol.BeginEdit();
+                    e.Handled = true;
+                }
+            }
             if (e.KeyCode == Keys.Delete && Actions.Delete.Enabled(null))
             {
                 Actions.Delete.Execute(null);
@@ -342,9 +352,6 @@ namespace TabularEditor.UI
             SelectionInvalid = true;
             PropertyGrid_UpdateFromSelection();
 
-            var obj = UI.TreeView.SelectedNode?.Tag as IExpressionObject;
-
-            if (!(obj is Table)) ExpressionEditor_Preview(obj);
             ScriptEditor_HideErrors();
 
             if (UI.TreeView.SelectedNode != null || ShowSelectionStatus)
@@ -377,7 +384,7 @@ namespace TabularEditor.UI
         }
 
         // Regular tables support Default Detail Rows Expression from compatibility level 1400.
-        private bool CanOpenExpressionFromTree(IExpressionObject obj) =>
+        internal bool CanOpenExpressionFromTree(IExpressionObject obj) =>
             !(obj is Table) || obj is CalculatedTable || Handler.CompatibilityLevel >= 1400;
 
         private void TreeView_ItemDrag(object sender, ItemDragEventArgs e)
