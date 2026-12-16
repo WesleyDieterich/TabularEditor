@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -26,18 +27,24 @@ namespace TabularEditor.UI
         private readonly DaxIntelliSense intelliSense;
         private readonly SplitContainer split;
         private readonly DataGridView grid;
+        private Font gridHeaderFont;
         private readonly Font typeIconFont;
         private readonly Label typeToolTip = new Label
         {
             AutoSize = true, Visible = false, BorderStyle = BorderStyle.FixedSingle,
-            Padding = new Padding(5, 2, 5, 2)
+            Padding = new Padding(6, 3, 6, 3)
         };
-        private readonly ToolStripComboBox resultSelector;
-        private readonly ToolStripLabel rowCount;
-        private readonly ToolStripButton runButton;
-        private readonly ToolStripButton cancelButton;
-        private readonly ToolStripControlHost exportControl;
-        private readonly ToolStrip collapsedResultsCommands;
+        private readonly ModernCommandBar editorCommands;
+        private readonly ModernCommandBar resultCommands;
+        private readonly ModernCommandBar collapsedResultsCommands;
+        private readonly ModernDropdown resultSelector;
+        private readonly Label rowCount;
+        private readonly ModernButton runButton;
+        private readonly ModernButton cancelButton;
+        private readonly ModernButton formatButton;
+        private readonly ModernButton exportButton;
+        private readonly ModernButton hideResultsButton;
+        private readonly ModernButton showResultsButton;
         private readonly Timer executionTimer = new Timer { Interval = 100 };
         private readonly Stopwatch executionClock = new Stopwatch();
         private CancellationTokenSource runningQuery;
@@ -107,25 +114,34 @@ namespace TabularEditor.UI
                 EditorColorPicker.Attach(editor);
             }
 
-            var commands = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden };
-            runButton = new ToolStripButton(previewQuery == null ? "Run (F5)" : "Refresh", Resources.Run,
-                async (sender, args) => await ExecuteAsync())
-            {
-                ImageTransparentColor = Color.Magenta
-            };
-            cancelButton = new ToolStripButton("Cancel", null, (sender, args) => CancelExecution()) { Enabled = false };
+            runButton = new ModernButton(previewQuery == null ? "Run (F5)" : "Refresh", primary: true);
+            runButton.Click += async (sender, args) => await ExecuteAsync();
+            cancelButton = new ModernButton("Cancel", primary: false) { Enabled = false };
+            cancelButton.Click += (sender, args) => CancelExecution();
+
             if (previewQuery == null)
             {
-                commands.Items.Add(runButton);
-                commands.Items.Add(cancelButton);
+                formatButton = new ModernButton("Format DAX", primary: false);
+                formatButton.Click += (sender, args) => FormatDax();
+                editorCommands = new ModernCommandBar();
+                editorCommands.Controls.AddRange(new Control[] { runButton, cancelButton, formatButton });
+                editorCommands.Resize += (s, e) => LayoutEditorCommands();
                 split.Panel1.Controls.Add(editor);
+                split.Panel1.Controls.Add(editorCommands);
             }
-            split.Panel1.Controls.Add(commands);
-            collapsedResultsCommands = new ToolStrip
+
+            collapsedResultsCommands = new ModernCommandBar
             {
-                Dock = DockStyle.Bottom, GripStyle = ToolStripGripStyle.Hidden, Visible = false
+                Dock = DockStyle.Bottom,
+                Height = 36,
+                DrawTopBorder = true,
+                DrawBottomBorder = false,
+                Visible = false
             };
-            collapsedResultsCommands.Items.Add(ResultsArrow(true, "Show results", (sender, args) => ShowResultsPane()));
+            showResultsButton = new ModernButton("Show results", primary: false);
+            showResultsButton.Click += (sender, args) => ShowResultsPane();
+            collapsedResultsCommands.Controls.Add(showResultsButton);
+            collapsedResultsCommands.Resize += (s, e) => LayoutCollapsedResultsBar();
             split.Panel1.Controls.Add(collapsedResultsCommands);
 
             grid = new QueryResultGrid
@@ -136,10 +152,16 @@ namespace TabularEditor.UI
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None, ShowCellToolTips = true
             };
             grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
-            grid.ColumnHeadersHeight += (int)Math.Round(4 * DeviceDpi / 96.0);
-            typeIconFont = new Font(grid.Font.FontFamily, grid.Font.SizeInPoints * 0.8f, FontStyle.Regular);
-            grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            grid.RowTemplate.Height += (int)Math.Round(4 * DeviceDpi / 96.0);
+            typeIconFont = new Font(grid.Font.FontFamily, Math.Max(7f, grid.Font.SizeInPoints * 0.72f), FontStyle.Bold);
+            grid.CellBorderStyle = DataGridViewCellBorderStyle.Single;
+            grid.Paint += (sender, args) =>
+            {
+                if (grid.Columns.Count > 0 && grid.ColumnHeadersVisible)
+                {
+                    using (var pen = new Pen(AppTheme.DividerColor))
+                        args.Graphics.DrawLine(pen, 0, grid.ColumnHeadersHeight - 1, grid.ClientSize.Width, grid.ColumnHeadersHeight - 1);
+                }
+            };
             grid.CellValueNeeded += (sender, args) =>
             {
                 if (args.RowIndex >= 0 && args.RowIndex < visibleRows.Length &&
@@ -153,50 +175,51 @@ namespace TabularEditor.UI
             grid.ColumnWidthChanged += (sender, args) => HideTypeToolTip();
             grid.VisibleChanged += (sender, args) => { if (!grid.Visible) HideTypeToolTip(); };
             grid.CellMouseDown += OpenHeaderFilter;
-            resultSelector = new ToolStripComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Visible = false };
+
+            resultSelector = new ModernDropdown { Visible = false, Width = 112 };
             resultSelector.SelectedIndexChanged += (sender, args) =>
             {
-                if (results != null && resultSelector.SelectedIndex >= 0)
+                if (results != null && resultSelector.SelectedIndex >= 0 && resultSelector.SelectedIndex < results.Tables.Count)
                     ShowTable(results.Tables[resultSelector.SelectedIndex]);
             };
-            rowCount = new ToolStripLabel();
-            var resultCommands = new AppTheme.BorderlessToolStrip { GripStyle = ToolStripGripStyle.Hidden };
-            var exportButton = new Button
-            {
-                Text = "Export to Excel",
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding(8, 0, 8, 0),
-                UseVisualStyleBackColor = true
-            };
+            rowCount = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleLeft };
+            resultCommands = new ModernCommandBar { DrawTopBorder = previewQuery == null, DrawBottomBorder = true };
+            exportButton = new ModernButton("Export to Excel", primary: false) { Enabled = false };
             exportButton.Click += (sender, args) => Export();
-            exportControl = new ToolStripControlHost(exportButton)
-            {
-                Margin = new Padding(4, 1, 8, 1), Enabled = false
-            };
+
             if (previewQuery != null)
             {
-                resultCommands.Items.Add(runButton);
-                resultCommands.Items.Add(cancelButton);
+                resultCommands.Controls.Add(runButton);
+                resultCommands.Controls.Add(cancelButton);
                 split.Panel2Collapsed = false;
                 split.Panel1Collapsed = true;
             }
-            resultCommands.Items.Add(exportControl);
-            resultCommands.Items.Add(resultSelector);
-            resultCommands.Items.Add(rowCount);
-            if (previewQuery == null) resultCommands.Items.Add(ResultsArrow(false, "Hide results", (sender, args) =>
-            {
-                split.Panel2Collapsed = true;
-                collapsedResultsCommands.Show();
-            }));
-            split.Panel2.Controls.Add(grid);
+            resultCommands.Controls.Add(exportButton);
+            resultCommands.Controls.Add(resultSelector);
+            resultCommands.Controls.Add(rowCount);
             if (previewQuery == null)
-                split.Panel2.Controls.Add(new Panel { Dock = DockStyle.Top, Height = split.SplitterWidth });
+            {
+                hideResultsButton = new ModernButton("Hide results", primary: false);
+                hideResultsButton.Click += (sender, args) =>
+                {
+                    split.Panel2Collapsed = true;
+                    collapsedResultsCommands.Show();
+                    LayoutCollapsedResultsBar();
+                };
+                resultCommands.Controls.Add(hideResultsButton);
+            }
+            resultCommands.Resize += (s, e) => LayoutResultCommands();
+            split.Panel2.Controls.Add(grid);
             split.Panel2.Controls.Add(resultCommands);
             split.Panel2.Controls.Add(typeToolTip);
             typeToolTip.BringToFront();
             Controls.Add(split);
             executionTimer.Tick += (sender, args) => UpdateExecutionStatus();
+
+            LayoutEditorCommands();
+            LayoutResultCommands();
+            LayoutCollapsedResultsBar();
+            ApplyTheme();
 
             Disposed += (sender, args) =>
             {
@@ -204,17 +227,106 @@ namespace TabularEditor.UI
                 executionTimer.Dispose();
                 highlight.Dispose();
                 typeIconFont.Dispose();
+                gridHeaderFont?.Dispose();
                 results?.Dispose();
                 codeFont?.Dispose();
             };
         }
 
+        private void LayoutEditorCommands()
+        {
+            if (editorCommands == null) return;
+            var scale = DeviceDpi / 96.0;
+            var btnH = Math.Max(26, (int)Math.Round(28 * scale));
+            var y = (editorCommands.Height - btnH) / 2;
+            var x = editorCommands.Padding.Left;
+            var gap = Math.Max(6, (int)Math.Round(8 * scale));
+
+            runButton.SetBounds(x, y, runButton.PreferredWidth(), btnH);
+            x = runButton.Right + gap;
+            cancelButton.SetBounds(x, y, cancelButton.PreferredWidth(), btnH);
+            if (formatButton != null)
+            {
+                x = cancelButton.Right + gap;
+                formatButton.SetBounds(x, y, formatButton.PreferredWidth(), btnH);
+            }
+        }
+
+        private void LayoutCollapsedResultsBar()
+        {
+            if (collapsedResultsCommands == null || showResultsButton == null) return;
+            var scale = DeviceDpi / 96.0;
+            var btnH = Math.Max(24, (int)Math.Round(26 * scale));
+            var w = showResultsButton.PreferredWidth();
+            showResultsButton.SetBounds(
+                Math.Max(collapsedResultsCommands.Padding.Left, collapsedResultsCommands.Width - collapsedResultsCommands.Padding.Right - w),
+                (collapsedResultsCommands.Height - btnH) / 2, w, btnH);
+        }
+
+        private void LayoutResultCommands()
+        {
+            if (resultCommands == null) return;
+            var scale = DeviceDpi / 96.0;
+            var btnH = Math.Max(26, (int)Math.Round(28 * scale));
+            var y = (resultCommands.Height - btnH) / 2;
+            var x = resultCommands.Padding.Left;
+            var gap = Math.Max(6, (int)Math.Round(8 * scale));
+
+            if (previewQuery != null)
+            {
+                runButton.SetBounds(x, y, runButton.PreferredWidth(), btnH);
+                x = runButton.Right + gap;
+                cancelButton.SetBounds(x, y, cancelButton.PreferredWidth(), btnH);
+                x = cancelButton.Right + gap;
+            }
+
+            exportButton.SetBounds(x, y, exportButton.PreferredWidth(), btnH);
+            x = exportButton.Right + gap;
+
+            if (resultSelector.Visible)
+            {
+                resultSelector.SetBounds(x, y, Math.Max(104, (int)Math.Round(112 * scale)), btnH);
+                x = resultSelector.Right + gap;
+            }
+
+            if (hideResultsButton != null)
+            {
+                var hw = hideResultsButton.PreferredWidth();
+                hideResultsButton.SetBounds(
+                    Math.Max(x + gap, resultCommands.Width - resultCommands.Padding.Right - hw),
+                    y, hw, btnH);
+            }
+
+            var rcSize = rowCount.PreferredSize;
+            rowCount.Location = new Point(x + 4, (resultCommands.Height - rcSize.Height) / 2);
+        }
+
         public void ApplyTheme()
         {
-            AppTheme.ApplyWorkspaceControl(this);
+            var dark = AppTheme.IsDark;
+            BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            split.BackColor = AppTheme.DividerColor;
+            split.Panel1.BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            split.Panel2.BackColor = dark ? AppTheme.Window : SystemColors.Window;
+
+            editorCommands?.ApplyTheme();
+            resultCommands?.ApplyTheme();
+            collapsedResultsCommands?.ApplyTheme();
+            runButton?.ApplyTheme();
+            cancelButton?.ApplyTheme();
+            formatButton?.ApplyTheme();
+            exportButton?.ApplyTheme();
+            hideResultsButton?.ApplyTheme();
+            showResultsButton?.ApplyTheme();
+            resultSelector?.ApplyTheme();
+
+            rowCount.BackColor = resultCommands.BackColor;
+            rowCount.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            ModernUi.StyleGrid(grid, ref gridHeaderFont);
+
             intelliSense?.ApplyTheme();
-            typeToolTip.BackColor = AppTheme.IsDark ? AppTheme.Raised : SystemColors.Info;
-            typeToolTip.ForeColor = AppTheme.IsDark ? AppTheme.Text : SystemColors.InfoText;
+            typeToolTip.BackColor = dark ? AppTheme.Raised : SystemColors.Info;
+            typeToolTip.ForeColor = dark ? AppTheme.Text : SystemColors.InfoText;
             if (editor != null)
             {
                 editor.ApplyTheme();
@@ -224,6 +336,17 @@ namespace TabularEditor.UI
 
         public void Find() => editor.ShowFindDialog();
         public void Replace() => editor.ShowReplaceDialog();
+        public void FormatDax()
+        {
+            if (editor == null || string.IsNullOrWhiteSpace(editor.Text)) return;
+            var formatted = LocalDaxFormatter.Format(
+                editor.Text,
+                Preferences.Current.UseSemicolonsAsSeparators,
+                shortFormat: true,
+                skipSpaceAfterFunctionName: Preferences.Current.DaxFormatterSkipSpaceAfterFunctionName);
+            if (!string.IsNullOrWhiteSpace(formatted) && formatted != editor.Text)
+                editor.Text = formatted;
+        }
         public string ScriptText => editor.Text;
         public event EventHandler ScriptChanged;
         public bool EditorContainsFocus => editor.ContainsFocus;
@@ -294,10 +417,11 @@ namespace TabularEditor.UI
             sortOrder = SortOrder.None;
             results?.Dispose();
             results = null;
-            resultSelector.Items.Clear();
+            resultSelector.SetItems(Array.Empty<string>());
             resultSelector.Visible = false;
-            exportControl.Enabled = false;
+            exportButton.Enabled = false;
             rowCount.Text = string.Empty;
+            LayoutResultCommands();
             executedQuery = string.Empty;
             executionTime = TimeSpan.Zero;
         }
@@ -444,9 +568,11 @@ namespace TabularEditor.UI
             executedQuery = query;
             executionTime = elapsed;
             results = data;
-            for (var i = 0; i < results.Tables.Count; i++) resultSelector.Items.Add($"Result {i + 1}");
+            var labels = Enumerable.Range(1, results.Tables.Count).Select(i => $"Result {i}").ToArray();
+            resultSelector.SetItems(labels, 0);
             resultSelector.Visible = results.Tables.Count > 1;
-            if (results.Tables.Count > 0) resultSelector.SelectedIndex = 0;
+            LayoutResultCommands();
+            if (results.Tables.Count > 0) ShowTable(results.Tables[0]);
             else rowCount.Text = "No result sets";
         }
 
@@ -462,39 +588,7 @@ namespace TabularEditor.UI
                     Math.Min(split.Height * 3 / 5, split.Height - split.Panel2MinSize - split.SplitterWidth));
                 resultsPaneSized = true;
             }
-        }
-
-        private static ToolStripButton ResultsArrow(bool pointsUp, string description, EventHandler click)
-        {
-            var button = new ToolStripButton(description, null, click)
-            {
-                Alignment = ToolStripItemAlignment.Right,
-                AutoSize = false,
-                Size = new Size(26, 20),
-                Margin = Padding.Empty,
-                DisplayStyle = ToolStripItemDisplayStyle.None,
-                AccessibleName = description,
-                AutoToolTip = false,
-                ToolTipText = description
-            };
-            button.Paint += (sender, args) =>
-            {
-                var scale = args.Graphics.DpiX / 96f;
-                var x = button.Width / 2f;
-                var y = button.Height / 2f;
-                var halfWidth = 5 * scale;
-                var halfHeight = (pointsUp ? -2.5f : 2.5f) * scale;
-                using (var pen = new Pen(button.ForeColor, 1.7f * scale))
-                {
-                    args.Graphics.DrawLines(pen, new[]
-                    {
-                        new PointF(x - halfWidth, y - halfHeight),
-                        new PointF(x, y + halfHeight),
-                        new PointF(x + halfWidth, y - halfHeight)
-                    });
-                }
-            };
-            return button;
+            LayoutResultCommands();
         }
 
         private void ShowTable(DataTable result)
@@ -508,17 +602,17 @@ namespace TabularEditor.UI
             sortColumn = -1;
             sortOrder = SortOrder.None;
             table = result;
-            exportControl.Enabled = true;
+            exportButton.Enabled = true;
             foreach (DataColumn column in table.Columns)
             {
                 var columnType = GetResultType(column);
-                var typeIcon = GetTypeIcon(columnType);
-                // The standard header renderer already leaves a small margin before its text.
-                var iconWidth = Math.Max(TypeIconInset, MeasureTypeIcon(typeIcon).Width + TypeIconInset - 6 * DeviceDpi / 96);
+                var typeKind = GetTypeKind(columnType);
+                var iconSize = TypeIconSize(typeKind);
+                var iconWidth = TypeIconInset + iconSize.Width + Math.Max(4, 5 * DeviceDpi / 96);
                 var gridColumn = new DataGridViewTextBoxColumn
                 {
                     HeaderText = DaxQueryWorkbook.ColumnName(column.ColumnName), ValueType = column.DataType,
-                    Tag = (Icon: typeIcon, Name: GetTypeName(columnType)), MinimumWidth = iconWidth + FilterWidth + 16,
+                    Tag = (Kind: typeKind, Name: GetTypeName(columnType)), MinimumWidth = iconWidth + FilterWidth + 20,
                     SortMode = DataGridViewColumnSortMode.NotSortable
                 };
                 var format = ResultFormat(column);
@@ -650,15 +744,47 @@ namespace TabularEditor.UI
             return measure?.FormatString ?? string.Empty;
         }
 
-        private Rectangle FilterButton(Rectangle header) =>
-            new Rectangle(header.Right - FilterWidth - 1, header.Top, FilterWidth, header.Height);
-
-        private Size MeasureTypeIcon(string icon) =>
-            TextRenderer.MeasureText(icon, typeIconFont, new Size(int.MaxValue, int.MaxValue), TypeIconTextFlags);
-
-        private Rectangle TypeIconBounds(Rectangle header, string icon)
+        private enum ColumnTypeKind
         {
-            var size = MeasureTypeIcon(icon);
+            Date,
+            Duration,
+            Boolean,
+            Text,
+            Decimal,
+            WholeNumber,
+            Guid,
+            Binary,
+            Unknown
+        }
+
+        private Rectangle FilterButton(Rectangle header) =>
+            new Rectangle(header.Right - FilterWidth - 3, header.Top, FilterWidth, header.Height);
+
+        private Size TypeIconSize(ColumnTypeKind kind)
+        {
+            var s = DeviceDpi / 96.0;
+            switch (kind)
+            {
+                case ColumnTypeKind.Date:
+                case ColumnTypeKind.Duration:
+                case ColumnTypeKind.Boolean:
+                    return new Size((int)Math.Round(15 * s), (int)Math.Round(15 * s));
+                case ColumnTypeKind.Text:
+                case ColumnTypeKind.WholeNumber:
+                    return new Size((int)Math.Round(24 * s), (int)Math.Round(15 * s));
+                case ColumnTypeKind.Decimal:
+                    return new Size((int)Math.Round(22 * s), (int)Math.Round(15 * s));
+                case ColumnTypeKind.Guid:
+                case ColumnTypeKind.Binary:
+                    return new Size((int)Math.Round(19 * s), (int)Math.Round(15 * s));
+                default:
+                    return new Size((int)Math.Round(15 * s), (int)Math.Round(15 * s));
+            }
+        }
+
+        private Rectangle TypeIconBounds(Rectangle header, ColumnTypeKind kind)
+        {
+            var size = TypeIconSize(kind);
             return new Rectangle(header.Left + TypeIconInset,
                 header.Top + (header.Height - size.Height) / 2, size.Width, size.Height);
         }
@@ -668,9 +794,9 @@ namespace TabularEditor.UI
             var hit = grid.HitTest(args.X, args.Y);
             if (hit.Type == DataGridViewHitTestType.ColumnHeader)
             {
-                var type = ((string Icon, string Name))grid.Columns[hit.ColumnIndex].Tag;
+                var type = ((ColumnTypeKind Kind, string Name))grid.Columns[hit.ColumnIndex].Tag;
                 var header = grid.GetCellDisplayRectangle(hit.ColumnIndex, -1, false);
-                var bounds = TypeIconBounds(header, type.Icon);
+                var bounds = TypeIconBounds(header, type.Kind);
                 var iconRight = bounds.Right;
                 bounds.Inflate(TypeIconHoverPadding, TypeIconHoverPadding);
                 bounds.Intersect(Rectangle.FromLTRB(header.Left, header.Top, iconRight, header.Bottom));
@@ -689,42 +815,190 @@ namespace TabularEditor.UI
 
         private void HideTypeToolTip() => typeToolTip.Hide();
 
+        private void DrawColumnTypeIcon(Graphics g, Rectangle bounds, ColumnTypeKind kind)
+        {
+            var dark = AppTheme.IsDark;
+            var prev = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            try
+            {
+                switch (kind)
+                {
+                    case ColumnTypeKind.Date:
+                    {
+                        var color = dark ? Color.FromArgb(118, 192, 245) : Color.FromArgb(18, 110, 185);
+                        var r = new Rectangle(bounds.X + 1, bounds.Y + 2, bounds.Width - 2, bounds.Height - 3);
+                        using (var path = AppTheme.CreateRoundedRect(r, 2))
+                        using (var pen = new Pen(color, 1.2f))
+                        using (var brush = new SolidBrush(color))
+                        {
+                            g.DrawPath(pen, path);
+                            var headerH = Math.Max(3, r.Height / 3);
+                            g.FillRectangle(brush, r.X, r.Y, r.Width, headerH);
+                            g.DrawLine(pen, r.X + 3, bounds.Y, r.X + 3, r.Y + 1);
+                            g.DrawLine(pen, r.Right - 3, bounds.Y, r.Right - 3, r.Y + 1);
+                            var dotY = r.Y + headerH + 2;
+                            var dotY2 = r.Bottom - 3;
+                            g.FillRectangle(brush, r.X + 3, dotY, 2, 2);
+                            g.FillRectangle(brush, r.X + r.Width / 2 - 1, dotY, 2, 2);
+                            g.FillRectangle(brush, r.Right - 5, dotY, 2, 2);
+                            if (dotY2 > dotY + 2)
+                            {
+                                g.FillRectangle(brush, r.X + 3, dotY2, 2, 2);
+                                g.FillRectangle(brush, r.X + r.Width / 2 - 1, dotY2, 2, 2);
+                            }
+                        }
+                        break;
+                    }
+                    case ColumnTypeKind.Duration:
+                    {
+                        var color = dark ? Color.FromArgb(108, 206, 200) : Color.FromArgb(14, 128, 122);
+                        var r = new Rectangle(bounds.X + 1, bounds.Y + 1, bounds.Width - 3, bounds.Height - 3);
+                        using (var pen = new Pen(color, 1.25f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                        {
+                            g.DrawEllipse(pen, r);
+                            var cx = r.X + r.Width / 2f;
+                            var cy = r.Y + r.Height / 2f;
+                            g.DrawLine(pen, cx, cy, cx, r.Y + 3f);
+                            g.DrawLine(pen, cx, cy, r.Right - 3f, cy + 1f);
+                        }
+                        break;
+                    }
+                    case ColumnTypeKind.Boolean:
+                    {
+                        var color = dark ? Color.FromArgb(178, 148, 240) : Color.FromArgb(110, 68, 190);
+                        var r = new Rectangle(bounds.X + 1, bounds.Y + 1, bounds.Width - 3, bounds.Height - 3);
+                        using (var path = AppTheme.CreateRoundedRect(r, 3))
+                        using (var pen = new Pen(color, 1.25f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                        {
+                            g.DrawPath(pen, path);
+                            g.DrawLines(pen, new[]
+                            {
+                                new PointF(r.X + 3f, r.Y + r.Height * 0.54f),
+                                new PointF(r.X + r.Width * 0.44f, r.Bottom - 3.2f),
+                                new PointF(r.Right - 2.6f, r.Y + 3.2f)
+                            });
+                        }
+                        break;
+                    }
+                    default:
+                    {
+                        string label;
+                        Color fg, pillBg;
+                        switch (kind)
+                        {
+                            case ColumnTypeKind.Text:
+                                label = "Abc";
+                                fg = dark ? Color.FromArgb(128, 206, 162) : Color.FromArgb(20, 122, 72);
+                                pillBg = dark ? Color.FromArgb(32, 128, 206, 162) : Color.FromArgb(24, 20, 122, 72);
+                                break;
+                            case ColumnTypeKind.WholeNumber:
+                                label = "123";
+                                fg = dark ? Color.FromArgb(118, 184, 244) : Color.FromArgb(20, 102, 180);
+                                pillBg = dark ? Color.FromArgb(34, 118, 184, 244) : Color.FromArgb(24, 20, 102, 180);
+                                break;
+                            case ColumnTypeKind.Decimal:
+                                label = "1.2";
+                                fg = dark ? Color.FromArgb(236, 190, 108) : Color.FromArgb(164, 102, 12);
+                                pillBg = dark ? Color.FromArgb(34, 236, 190, 108) : Color.FromArgb(26, 164, 102, 12);
+                                break;
+                            case ColumnTypeKind.Guid:
+                                label = "ID";
+                                fg = dark ? Color.FromArgb(178, 148, 240) : Color.FromArgb(110, 68, 190);
+                                pillBg = dark ? Color.FromArgb(34, 178, 148, 240) : Color.FromArgb(24, 110, 68, 190);
+                                break;
+                            case ColumnTypeKind.Binary:
+                                label = "01";
+                                fg = dark ? Color.FromArgb(168, 176, 190) : Color.FromArgb(88, 98, 112);
+                                pillBg = dark ? Color.FromArgb(34, 168, 176, 190) : Color.FromArgb(26, 88, 98, 112);
+                                break;
+                            default:
+                                label = "?";
+                                fg = dark ? AppTheme.Muted : AppTheme.LightMuted;
+                                pillBg = dark ? Color.FromArgb(30, 160, 170, 185) : Color.FromArgb(24, 110, 120, 134);
+                                break;
+                        }
+                        using (var path = AppTheme.CreateRoundedRect(bounds, 3))
+                        using (var fill = new SolidBrush(pillBg))
+                            g.FillPath(fill, path);
+                        TextRenderer.DrawText(g, label, typeIconFont, bounds, fg,
+                            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                g.SmoothingMode = prev;
+            }
+        }
+
         private void PaintColumnHeader(object sender, DataGridViewCellPaintingEventArgs args)
         {
             if (args.RowIndex != -1 || args.ColumnIndex < 0) return;
             args.Paint(args.ClipBounds, args.PaintParts);
-            var type = ((string Icon, string Name))grid.Columns[args.ColumnIndex].Tag;
-            var foreground = args.CellStyle.ForeColor;
-            var background = args.CellStyle.BackColor;
-            var iconColor = Color.FromArgb((foreground.R * 2 + background.R) / 3,
-                (foreground.G * 2 + background.G) / 3, (foreground.B * 2 + background.B) / 3);
-            TextRenderer.DrawText(args.Graphics, type.Icon, typeIconFont,
-                TypeIconBounds(args.CellBounds, type.Icon), iconColor, TypeIconTextFlags);
+            var type = ((ColumnTypeKind Kind, string Name))grid.Columns[args.ColumnIndex].Tag;
+            DrawColumnTypeIcon(args.Graphics, TypeIconBounds(args.CellBounds, type.Kind), type.Kind);
+
             var button = FilterButton(args.CellBounds);
-            var color = filters.ContainsKey(args.ColumnIndex) || conditions.ContainsKey(args.ColumnIndex)
-                ? (AppTheme.IsDark ? AppTheme.Accent : SystemColors.Highlight)
-                : grid.ColumnHeadersDefaultCellStyle.ForeColor;
-            var x = button.Left + button.Width / 2;
-            var y = button.Top + button.Height / 2;
-            using (var brush = new SolidBrush(color))
+            var isFiltered = filters.ContainsKey(args.ColumnIndex) || conditions.ContainsKey(args.ColumnIndex);
+            var dark = AppTheme.IsDark;
+            var funnelColor = isFiltered
+                ? AppTheme.AccentColor
+                : (dark ? AppTheme.Muted : Color.FromArgb(110, 120, 136));
+            var cx = button.Left + button.Width / 2f;
+            var cy = button.Top + button.Height / 2f;
+
+            var prev = args.Graphics.SmoothingMode;
+            args.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            try
             {
-                args.Graphics.FillPolygon(brush, new[]
+                if (isFiltered)
                 {
-                    new Point(x - 4, y - 3), new Point(x + 4, y - 3),
-                    new Point(x + 1, y + 1), new Point(x + 1, y + 4),
-                    new Point(x - 1, y + 3), new Point(x - 1, y + 1)
-                });
+                    var pill = new Rectangle((int)(cx - 8), (int)(cy - 8), 16, 16);
+                    using (var path = AppTheme.CreateRoundedRect(pill, 4))
+                    using (var bg = new SolidBrush(dark ? Color.FromArgb(46, 86, 156, 214) : Color.FromArgb(32, 0, 103, 192)))
+                        args.Graphics.FillPath(bg, path);
+                }
+
+                var funnelPoints = new[]
+                {
+                    new PointF(cx - 4.5f, cy - 3.8f),
+                    new PointF(cx + 4.5f, cy - 3.8f),
+                    new PointF(cx + 1.3f, cy + 0.4f),
+                    new PointF(cx + 1.3f, cy + 4.2f),
+                    new PointF(cx - 1.3f, cy + 3.1f),
+                    new PointF(cx - 1.3f, cy + 0.4f)
+                };
+                if (isFiltered)
+                {
+                    using (var brush = new SolidBrush(funnelColor))
+                        args.Graphics.FillPolygon(brush, funnelPoints);
+                }
+                else
+                {
+                    using (var pen = new Pen(funnelColor, 1.25f) { LineJoin = LineJoin.Round })
+                        args.Graphics.DrawPolygon(pen, funnelPoints);
+                }
+
                 if (sortColumn == args.ColumnIndex && sortOrder != SortOrder.None)
                 {
-                    var direction = sortOrder == SortOrder.Ascending ? -1 : 1;
-                    var sortX = button.Left - 7;
-                    args.Graphics.FillPolygon(brush, new[]
+                    var direction = sortOrder == SortOrder.Ascending ? -1f : 1f;
+                    var sortX = button.Left - 6.5f;
+                    using (var pen = new Pen(AppTheme.AccentColor, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                     {
-                        new Point(sortX - 3, y - direction * 2),
-                        new Point(sortX + 3, y - direction * 2),
-                        new Point(sortX, y + direction * 3)
-                    });
+                        args.Graphics.DrawLines(pen, new[]
+                        {
+                            new PointF(sortX - 3.2f, cy - direction * 1.6f),
+                            new PointF(sortX, cy + direction * 2.0f),
+                            new PointF(sortX + 3.2f, cy - direction * 1.6f)
+                        });
+                    }
                 }
+            }
+            finally
+            {
+                args.Graphics.SmoothingMode = prev;
             }
             args.Handled = true;
         }
@@ -754,83 +1028,155 @@ namespace TabularEditor.UI
             filters.TryGetValue(column, out var previous);
             var selected = previous == null ? new HashSet<object>(values.Select(value => value.Value)) : new HashSet<object>(previous);
             conditions.TryGetValue(column, out var currentCondition);
-            var search = new TextBox { Dock = DockStyle.Top, AccessibleName = "Search filter values" };
-            search.SetCueBanner("Search…", showWhileFocused: true);
+
+            var dark = AppTheme.IsDark;
+            var titleLabel = new Label
+            {
+                Text = grid.Columns[column].HeaderText,
+                Dock = DockStyle.Top,
+                Height = 22,
+                AutoEllipsis = true,
+                Font = new Font(Font, FontStyle.Bold)
+            };
+
+            var numeric = IsNumeric(table.Columns[column]);
+            var type = GetResultType(table.Columns[column]);
+            var dateColumn = IsDate(type);
+
+            var mode = new ModernDropdown { Dock = DockStyle.Top, Height = 28 };
+            var modeItems = new List<string> { "Basic" };
+            if (numeric || dateColumn || type == typeof(string)) modeItems.Add("Advanced");
+            mode.SetItems(modeItems, 0);
+            mode.Visible = modeItems.Count > 1;
+
+            var search = new ModernSearchBox("Search values...") { Dock = DockStyle.Top, Height = 28 };
+            var all = new CheckBox { Text = "(Select all)", AutoSize = true, AutoCheck = false, ThreeState = true };
+            var countLabel = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
+            var selectBar = new Panel { Dock = DockStyle.Top, Height = 26 };
+            selectBar.Controls.Add(all);
+            selectBar.Controls.Add(countLabel);
+            void LayoutSelectBar()
+            {
+                all.Location = new Point(2, (selectBar.Height - all.PreferredSize.Height) / 2);
+                var cs = countLabel.PreferredSize;
+                countLabel.Location = new Point(Math.Max(all.Right + 6, selectBar.Width - cs.Width - 2), (selectBar.Height - cs.Height) / 2);
+            }
+            selectBar.Resize += (s, e) => LayoutSelectBar();
+
+            var listFrame = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
+            listFrame.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(AppTheme.DividerColor))
+                    e.Graphics.DrawRectangle(pen, 0, 0, Math.Max(0, listFrame.Width - 1), Math.Max(0, listFrame.Height - 1));
+            };
             var list = new CheckedListBox
             {
                 Dock = DockStyle.Fill, CheckOnClick = true, IntegralHeight = false,
                 BorderStyle = BorderStyle.None, AccessibleName = "Filter values"
             };
-            var all = new CheckBox { Text = "(Select all)", Dock = DockStyle.Top, AutoCheck = false, ThreeState = true };
-            var numeric = IsNumeric(table.Columns[column]);
-            var type = GetResultType(table.Columns[column]);
-            var dateColumn = IsDate(type);
-            var mode = new ComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList };
-            mode.Items.Add("Basic");
-            if (numeric || dateColumn || type == typeof(string)) mode.Items.Add("Advanced");
-            var operation = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
+            list.HandleCreated += (s, e) => AppTheme.ApplyScrollBarTheme(list);
+            listFrame.Controls.Add(list);
+
+            var basic = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 0) };
+            basic.Controls.Add(listFrame);
+            basic.Controls.Add(selectBar);
+            basic.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 4 });
+            basic.Controls.Add(search);
+
+            var operation = new ModernDropdown { Dock = DockStyle.Top, Height = 28 };
             if (dateColumn)
-                operation.Items.AddRange(new object[] { "On", "Before", "After", "On or before", "On or after", "Between" });
+                operation.SetItems(new[] { "On", "Before", "After", "On or before", "On or after", "Between" }, 0);
             else if (numeric)
-                operation.Items.AddRange(new object[] { "Equals", "Does not equal", "Greater than", "Greater than or equal", "Less than", "Less than or equal" });
+                operation.SetItems(new[] { "Equals", "Does not equal", "Greater than", "Greater than or equal", "Less than", "Less than or equal" }, 0);
             else
-                operation.Items.AddRange(new object[] { "Contains", "Equals", "Does not contain", "Does not equal", "Starts with", "Ends with" });
-            var operand = dateColumn ? null : new TextBox { Dock = DockStyle.Fill, AccessibleName = "Filter value" };
-            operand?.SetCueBanner("Filter…", showWhileFocused: true);
+                operation.SetItems(new[] { "Contains", "Equals", "Does not contain", "Does not equal", "Starts with", "Ends with" }, 0);
+
+            var operand = dateColumn ? null : new ModernSearchBox("Filter value...") { Dock = DockStyle.Top, Height = 28 };
             var startDate = dateColumn ? new FilterDateField(culture, style.Format, "Filter date") : null;
             var endDate = dateColumn ? new FilterDateField(culture, style.Format, "End date") : null;
             var calendar = dateColumn ? new FilterCalendar(culture) : null;
             FilterDateField calendarTarget = null;
-            var validation = new Label { Dock = DockStyle.Fill, AutoSize = true };
-            var basic = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 6, 0, 0) };
-            basic.Controls.Add(list);
-            basic.Controls.Add(all);
-            basic.Controls.Add(search);
-            var advanced = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(0, 3, 0, 0) };
+            var validation = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 4, 0, 0) };
+
+            var advanced = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(0, 8, 0, 0) };
             advanced.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             advanced.Controls.Add(operation);
+            advanced.Controls.Add(new Panel { Height = 6, Margin = Padding.Empty });
             advanced.Controls.Add(dateColumn ? (Control)startDate : operand);
             if (endDate != null) advanced.Controls.Add(endDate);
             if (calendar != null) advanced.Controls.Add(calendar);
             advanced.Controls.Add(validation);
-            var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
-            var apply = new Button { Text = "Apply", AutoSize = true };
-            var cancel = new Button { Text = "Cancel", AutoSize = true };
-            var clear = new Button { Text = "Clear filter", AutoSize = true, Visible = previous != null || currentCondition != null };
-            buttons.Controls.AddRange(new Control[] { apply, cancel, clear });
-            var panel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8) };
-            panel.Controls.Add(basic);
-            panel.Controls.Add(advanced);
+
+            var footer = new Panel { Dock = DockStyle.Bottom, Height = 38, Padding = new Padding(0, 10, 0, 0) };
+            var apply = new ModernButton("Apply", primary: true);
+            var cancel = new ModernButton("Cancel", primary: false);
+            var clear = new ModernButton("Clear", primary: false) { Visible = previous != null || currentCondition != null };
+            footer.Controls.AddRange(new Control[] { clear, cancel, apply });
+            void LayoutFooter()
+            {
+                var h = 28;
+                var y = footer.Height - h;
+                var aw = Math.Max(68, apply.PreferredWidth());
+                var cw = Math.Max(64, cancel.PreferredWidth());
+                apply.SetBounds(footer.Width - aw, y, aw, h);
+                cancel.SetBounds(apply.Left - 6 - cw, y, cw, h);
+                if (clear.Visible)
+                    clear.SetBounds(0, y, Math.Max(56, clear.PreferredWidth()), h);
+            }
+            footer.Resize += (s, e) => LayoutFooter();
+
+            var bodyContainer = new Panel { Dock = DockStyle.Fill };
+            bodyContainer.Controls.Add(basic);
+            bodyContainer.Controls.Add(advanced);
+
+            var panel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12) };
+            panel.Controls.Add(bodyContainer);
             panel.Controls.Add(mode);
-            panel.Controls.Add(buttons);
+            panel.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 4 });
+            panel.Controls.Add(titleLabel);
+            panel.Controls.Add(footer);
+
             var popup = new Form
             {
                 Text = "Filter " + grid.Columns[column].HeaderText,
                 FormBorderStyle = FormBorderStyle.None,
                 StartPosition = FormStartPosition.Manual,
                 ShowInTaskbar = false,
-                ClientSize = new Size(270, 275),
+                ClientSize = new Size(300, 326),
                 MinimizeBox = false,
                 MaximizeBox = false,
-                AutoScaleMode = AutoScaleMode.Dpi
+                AutoScaleMode = AutoScaleMode.Dpi,
+                KeyPreview = true
             };
             filterPopup = popup;
             popup.Controls.Add(panel);
-            popup.Deactivate += (s, e) => popup.Close();
+            popup.Deactivate += (s, e) =>
+            {
+                if (mode.IsPopupOpen || operation.IsPopupOpen) return;
+                popup.Close();
+            };
             popup.Paint += (s, e) =>
             {
-                using (var pen = new Pen(AppTheme.IsDark ? AppTheme.Border : SystemColors.ControlDark))
+                using (var pen = new Pen(AppTheme.DividerColor))
                     e.Graphics.DrawRectangle(pen, 0, 0, popup.ClientSize.Width - 1, popup.ClientSize.Height - 1);
             };
             popup.Padding = new Padding(1);
             popup.FormClosed += (s, e) =>
             {
+                titleLabel.Font.Dispose();
                 if (ReferenceEquals(filterPopup, popup)) filterPopup = null;
             };
             cancel.Click += (s, e) => popup.Close();
-            popup.CancelButton = cancel;
-            popup.AcceptButton = apply;
-            var position = grid.PointToScreen(new Point(button.Left, header.Bottom));
+            popup.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Escape)
+                {
+                    popup.Close();
+                    e.Handled = true;
+                }
+            };
+
+            var position = grid.PointToScreen(new Point(button.Left, header.Bottom + 2));
             var area = Screen.FromControl(grid).WorkingArea;
             void PositionPopup()
             {
@@ -847,6 +1193,8 @@ namespace TabularEditor.UI
                 all.Enabled = list.Items.Count != 0;
                 all.CheckState = checkedCount == 0 ? CheckState.Unchecked
                     : checkedCount == list.Items.Count ? CheckState.Checked : CheckState.Indeterminate;
+                countLabel.Text = $"{selected.Count:N0} / {values.Length:N0}";
+                LayoutSelectBar();
             }
 
             void RefreshValues()
@@ -854,7 +1202,14 @@ namespace TabularEditor.UI
                 refreshing = true;
                 list.BeginUpdate();
                 list.Items.Clear();
-                foreach (var value in values.Where(value => value.Label.IndexOf(search.Text, StringComparison.CurrentCultureIgnoreCase) >= 0))
+                var text = (search.Text ?? string.Empty).Trim();
+                var terms = string.IsNullOrEmpty(text)
+                    ? Array.Empty<string>()
+                    : PivotView.FuzzySearchTerms.Matches(text).Cast<Match>().Select(m => m.Value).ToArray();
+                var matches = terms.Length == 0
+                    ? values
+                    : values.Where(v => PivotView.MatchesFuzzyInOrder(v.Label, terms, culture.CompareInfo));
+                foreach (var value in matches)
                     list.Items.Add(value, selected.Contains(value.Value));
                 list.EndUpdate();
                 refreshing = false;
@@ -879,10 +1234,9 @@ namespace TabularEditor.UI
                 RefreshValues();
             };
             search.TextChanged += (s, e) => RefreshValues();
-            operation.SelectedIndex = 0;
             if (currentCondition != null)
             {
-                operation.SelectedItem = currentCondition.Operation;
+                operation.SelectItem(currentCondition.Operation);
                 if (dateColumn)
                 {
                     startDate.Input.Text = currentCondition.Text;
@@ -895,13 +1249,14 @@ namespace TabularEditor.UI
                 var isBasic = mode.SelectedIndex == 0;
                 basic.Visible = isBasic;
                 advanced.Visible = !isBasic;
-                var between = dateColumn && operation.Text == "Between";
+                var between = dateColumn && operation.SelectedText == "Between";
                 if (endDate != null) endDate.Visible = between;
                 if (calendar != null) calendar.Visible = !isBasic && calendarTarget != null;
-                var height = (int)Math.Round((isBasic ? 275 : between ? 188 : 160) * popup.DeviceDpi / 96.0);
+                var height = (int)Math.Round((isBasic ? 326 : between ? 228 : 196) * popup.DeviceDpi / 96.0);
                 if (!isBasic && calendarTarget != null)
-                    height += calendar.Height + calendar.Margin.Vertical - (int)Math.Round(14 * popup.DeviceDpi / 96.0);
+                    height += calendar.Height + calendar.Margin.Vertical - (int)Math.Round(10 * popup.DeviceDpi / 96.0);
                 popup.ClientSize = new Size(popup.ClientSize.Width, height);
+                LayoutFooter();
                 PositionPopup();
                 validation.Text = "";
             }
@@ -933,7 +1288,7 @@ namespace TabularEditor.UI
                 SetFilterLayout();
                 if (popup.Visible)
                 {
-                    if (mode.SelectedIndex == 0) search.Focus();
+                    if (mode.SelectedIndex == 0) search.Input.Focus();
                     else operation.Focus();
                 }
             };
@@ -942,7 +1297,9 @@ namespace TabularEditor.UI
                 calendarTarget = null;
                 SetFilterLayout();
             };
-            mode.SelectedIndex = 0;
+            if (currentCondition != null && mode.ItemCount > 1) mode.SelectedIndex = 1;
+            else mode.SelectedIndex = 0;
+
             clear.Click += (s, e) =>
             {
                 filters.Remove(column);
@@ -950,7 +1307,7 @@ namespace TabularEditor.UI
                 ApplyFilters();
                 popup.Close();
             };
-            apply.Click += (s, e) =>
+            void CommitApply()
             {
                 if (mode.SelectedIndex == 0)
                 {
@@ -966,13 +1323,13 @@ namespace TabularEditor.UI
                 else
                 {
                     var filterText = dateColumn ? startDate.Input.Text : operand.Text;
-                    var between = dateColumn && operation.Text == "Between";
+                    var between = dateColumn && operation.SelectedText == "Between";
                     var hasValue = dateColumn ? startDate.HasInput || (between && endDate.HasInput) : filterText.Length > 0;
                     decimal number = 0;
                     if (numeric && hasValue && !decimal.TryParse(filterText, NumberStyles.Number | NumberStyles.AllowExponent, culture, out number))
                     {
                         validation.Text = "Enter a valid number.";
-                        operand.Focus();
+                        operand.Input.Focus();
                         return;
                     }
                     DateTime? date = null;
@@ -1003,25 +1360,58 @@ namespace TabularEditor.UI
                     }
                     filters.Remove(column);
                     if (!hasValue) conditions.Remove(column);
-                    else conditions[column] = new ColumnCondition(operation.Text, filterText, numeric, number, culture,
+                    else conditions[column] = new ColumnCondition(operation.SelectedText, filterText, numeric, number, culture,
                         date, upperDate, between ? endDate.Input.Text : "");
                 }
                 ApplyFilters();
                 popup.Close();
-            };
+            }
+            apply.Click += (s, e) => CommitApply();
+            if (operand != null)
+            {
+                operand.KeyDown += (s, e) =>
+                {
+                    if (e.KeyCode == Keys.Enter) { CommitApply(); e.Handled = true; e.SuppressKeyPress = true; }
+                };
+            }
+
             RefreshValues();
             AppTheme.Apply(popup);
+            popup.BackColor = dark ? AppTheme.Surface : SystemColors.Window;
+            panel.BackColor = popup.BackColor;
+            bodyContainer.BackColor = popup.BackColor;
+            basic.BackColor = popup.BackColor;
+            advanced.BackColor = popup.BackColor;
+            footer.BackColor = popup.BackColor;
+            selectBar.BackColor = popup.BackColor;
+            titleLabel.BackColor = popup.BackColor;
+            titleLabel.ForeColor = dark ? AppTheme.Text : Color.FromArgb(28, 34, 42);
+            all.BackColor = popup.BackColor;
+            all.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            countLabel.BackColor = popup.BackColor;
+            countLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            listFrame.BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            list.BackColor = listFrame.BackColor;
+            list.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+            AppTheme.ApplyScrollBarTheme(list);
+            mode.ApplyTheme();
+            operation.ApplyTheme();
+            search.ApplyTheme();
+            operand?.ApplyTheme();
+            apply.ApplyTheme();
+            cancel.ApplyTheme();
+            clear.ApplyTheme();
             calendar?.ApplyPalette();
-            validation.ForeColor = AppTheme.IsDark ? Color.LightSalmon : Color.Firebrick;
-            PositionPopup();
+            validation.ForeColor = dark ? Color.FromArgb(244, 130, 120) : Color.FromArgb(196, 43, 28);
+            SetFilterLayout();
             // Let the grid finish handling the mouse press before activating the filter.
             BeginInvoke((MethodInvoker)(() =>
             {
                 if (popup.IsDisposed || IsDisposed) return;
                 popup.Show(FindForm());
-                if (mode.SelectedIndex == 0) search.Focus();
+                if (mode.SelectedIndex == 0) search.Input.Focus();
                 else if (dateColumn) startDate.Input.Focus();
-                else operand.Focus();
+                else operand.Input.Focus();
             }));
         }
 
@@ -1098,17 +1488,17 @@ namespace TabularEditor.UI
 
         private static bool IsDate(Type type) => type == typeof(DateTime) || type == typeof(DateTimeOffset);
 
-        private static string GetTypeIcon(Type type)
+        private static ColumnTypeKind GetTypeKind(Type type)
         {
-            if (IsDate(type)) return "▦";
-            if (type == typeof(TimeSpan)) return "◷";
-            if (type == typeof(bool)) return "✓";
-            if (type == typeof(string) || type == typeof(char)) return "abc";
-            if (type == typeof(decimal) || type == typeof(double) || type == typeof(float)) return "1.2";
-            if (IsNumeric(type)) return "#";
-            if (type == typeof(Guid)) return "ID";
-            if (type == typeof(byte[])) return "01";
-            return "?";
+            if (IsDate(type)) return ColumnTypeKind.Date;
+            if (type == typeof(TimeSpan)) return ColumnTypeKind.Duration;
+            if (type == typeof(bool)) return ColumnTypeKind.Boolean;
+            if (type == typeof(string) || type == typeof(char)) return ColumnTypeKind.Text;
+            if (type == typeof(decimal) || type == typeof(double) || type == typeof(float)) return ColumnTypeKind.Decimal;
+            if (IsNumeric(type)) return ColumnTypeKind.WholeNumber;
+            if (type == typeof(Guid)) return ColumnTypeKind.Guid;
+            if (type == typeof(byte[])) return ColumnTypeKind.Binary;
+            return ColumnTypeKind.Unknown;
         }
 
         private static string GetTypeName(Type type)

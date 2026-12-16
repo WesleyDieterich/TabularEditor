@@ -58,7 +58,6 @@ namespace TabularEditor
             this.actUndo = new TabularEditor.UI.Actions.UIUndoRedoAction();
             this.actRedo = new TabularEditor.UI.Actions.UIUndoRedoAction();
             this.actExpressionFormatDAX = new TabularEditor.UI.UIModelAction();
-            this.actExpressionFormatDAXShort = new TabularEditor.UI.UIModelAction();
             this.actGotoDef = new TabularEditor.UI.UIModelAction();
             this.actFind = new TabularEditor.UI.UIModelAction();
             this.actReplace = new TabularEditor.UI.UIModelAction();
@@ -141,9 +140,6 @@ namespace TabularEditor
             this.toolStripButton15 = new System.Windows.Forms.ToolStripButton();
             this.goToDefinitionToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.bestPracticeAnalyzerToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
-            this.longFormatToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
-            this.shortFormatToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
-            this.formatShortLineToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.btnDeleteMacro = new System.Windows.Forms.ToolStripButton();
             this.preferencesToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.toolStrip2 = new System.Windows.Forms.ToolStrip();
@@ -181,7 +177,7 @@ namespace TabularEditor
             this.txtExpression = new TabularEditor.UI.ScintillaCodeEditor();
             this.toolStrip3 = new System.Windows.Forms.ToolStrip();
             this.toolStripSeparator7 = new System.Windows.Forms.ToolStripSeparator();
-            this.btnFormatDAX = new System.Windows.Forms.ToolStripSplitButton();
+            this.btnFormatDAX = new System.Windows.Forms.ToolStripButton();
             this.toolStripSeparator8 = new System.Windows.Forms.ToolStripSeparator();
             this.toolStripSeparator13 = new System.Windows.Forms.ToolStripSeparator();
             this.toolStripSeparator21 = new System.Windows.Forms.ToolStripSeparator();
@@ -293,7 +289,6 @@ namespace TabularEditor
             actionsMain.Actions.Add(this.actUndo);
             actionsMain.Actions.Add(this.actRedo);
             actionsMain.Actions.Add(this.actExpressionFormatDAX);
-            actionsMain.Actions.Add(this.actExpressionFormatDAXShort);
             actionsMain.Actions.Add(this.actGotoDef);
             actionsMain.Actions.Add(this.actFind);
             actionsMain.Actions.Add(this.actReplace);
@@ -544,18 +539,10 @@ namespace TabularEditor
             // actExpressionFormatDAX
             // 
             this.actExpressionFormatDAX.ShortcutKeys = System.Windows.Forms.Keys.F6;
-            this.actExpressionFormatDAX.Text = "Long line (Default)";
-            this.actExpressionFormatDAX.ToolTipText = "Format using www.daxformatter.com (F6)";
+            this.actExpressionFormatDAX.Text = "Format DAX";
+            this.actExpressionFormatDAX.ToolTipText = "Format DAX (F6)";
             this.actExpressionFormatDAX.UpdateEx += new System.EventHandler<TabularEditor.UI.UpdateExEventArgs>(this.actExpression_UpdateEx);
             this.actExpressionFormatDAX.Execute += new System.EventHandler(this.actExpressionFormatDAX_Execute);
-            // 
-            // actExpressionFormatDAXShort
-            // 
-            this.actExpressionFormatDAXShort.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.F6)));
-            this.actExpressionFormatDAXShort.Text = "Short line";
-            this.actExpressionFormatDAXShort.ToolTipText = "Format (short line) using www.daxformatter.com (Ctrl+F6)";
-            this.actExpressionFormatDAXShort.UpdateEx += new System.EventHandler<TabularEditor.UI.UpdateExEventArgs>(this.actExpression_UpdateEx);
-            this.actExpressionFormatDAXShort.Execute += new System.EventHandler(this.actExpressionFormatDAX_Execute);
             // 
             // actGotoDef
             // 
@@ -1057,8 +1044,8 @@ namespace TabularEditor
             this.formatDAXToolStripMenuItem.ShortcutKeyDisplayString = "F6";
             this.formatDAXToolStripMenuItem.ShortcutKeys = System.Windows.Forms.Keys.F6;
             this.formatDAXToolStripMenuItem.Size = new System.Drawing.Size(245, 22);
-            this.formatDAXToolStripMenuItem.Text = "Long line (Default)";
-            this.formatDAXToolStripMenuItem.ToolTipText = "Format using www.daxformatter.com (F6)";
+            this.formatDAXToolStripMenuItem.Text = "Format DAX";
+            this.formatDAXToolStripMenuItem.ToolTipText = "Format DAX (F6)";
             // 
             // btnRun
             // 
@@ -1440,34 +1427,6 @@ namespace TabularEditor
             this.bestPracticeAnalyzerToolStripMenuItem.Size = new System.Drawing.Size(223, 22);
             this.bestPracticeAnalyzerToolStripMenuItem.Text = "&Best Practice Analyzer...";
             this.bestPracticeAnalyzerToolStripMenuItem.Click += new System.EventHandler(this.bestPracticeAnalyzerToolStripMenuItem_Click);
-            // 
-            // longFormatToolStripMenuItem
-            // 
-            actionsMain.SetAction(this.longFormatToolStripMenuItem, this.actExpressionFormatDAX);
-            this.longFormatToolStripMenuItem.Name = "longFormatToolStripMenuItem";
-            this.longFormatToolStripMenuItem.ShortcutKeyDisplayString = "F6";
-            this.longFormatToolStripMenuItem.ShortcutKeys = System.Windows.Forms.Keys.F6;
-            this.longFormatToolStripMenuItem.Size = new System.Drawing.Size(191, 22);
-            this.longFormatToolStripMenuItem.Text = "Long line (Default)";
-            this.longFormatToolStripMenuItem.ToolTipText = "Format using www.daxformatter.com (F6)";
-            // 
-            // shortFormatToolStripMenuItem
-            // 
-            actionsMain.SetAction(this.shortFormatToolStripMenuItem, this.actExpressionFormatDAXShort);
-            this.shortFormatToolStripMenuItem.Name = "shortFormatToolStripMenuItem";
-            this.shortFormatToolStripMenuItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.F6)));
-            this.shortFormatToolStripMenuItem.Size = new System.Drawing.Size(191, 22);
-            this.shortFormatToolStripMenuItem.Text = "Short line";
-            this.shortFormatToolStripMenuItem.ToolTipText = "Format (short line) using www.daxformatter.com (Ctrl+F6)";
-            // 
-            // formatShortLineToolStripMenuItem
-            // 
-            actionsMain.SetAction(this.formatShortLineToolStripMenuItem, this.actExpressionFormatDAXShort);
-            this.formatShortLineToolStripMenuItem.Name = "formatShortLineToolStripMenuItem";
-            this.formatShortLineToolStripMenuItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.F6)));
-            this.formatShortLineToolStripMenuItem.Size = new System.Drawing.Size(245, 22);
-            this.formatShortLineToolStripMenuItem.Text = "Short line";
-            this.formatShortLineToolStripMenuItem.ToolTipText = "Format (short line) using www.daxformatter.com (Ctrl+F6)";
             // 
             // btnDeleteMacro
             // 
@@ -1853,16 +1812,14 @@ namespace TabularEditor
             // 
             // btnFormatDAX
             // 
+            actionsMain.SetAction(this.btnFormatDAX, this.actExpressionFormatDAX);
             this.btnFormatDAX.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
-            this.btnFormatDAX.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
-            this.longFormatToolStripMenuItem,
-            this.shortFormatToolStripMenuItem});
             this.btnFormatDAX.Image = global::TabularEditor.Resources.icon_dax_formatter_16;
             this.btnFormatDAX.ImageTransparentColor = System.Drawing.Color.Magenta;
             this.btnFormatDAX.Name = "btnFormatDAX";
-            this.btnFormatDAX.Size = new System.Drawing.Size(32, 22);
+            this.btnFormatDAX.Size = new System.Drawing.Size(23, 22);
             this.btnFormatDAX.Text = "Format DAX";
-            this.btnFormatDAX.ButtonClick += new System.EventHandler(this.btnFormatDAX_ButtonClick);
+            this.btnFormatDAX.ToolTipText = "Format DAX (F6)";
             // 
             // toolStripSeparator8
             // 
@@ -2234,7 +2191,6 @@ namespace TabularEditor
             // 
             this.dAXExpressionToolStripMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.formatDAXToolStripMenuItem,
-            this.formatShortLineToolStripMenuItem,
             this.goToDefinitionToolStripMenuItem,
             this.toolStripMenuItem11,
             this.commentToolStripMenuItem,
@@ -2695,11 +2651,7 @@ namespace TabularEditor
         private System.Windows.Forms.ToolStripStatusLabel lblBpaRules;
         private System.Windows.Forms.ToolStripMenuItem manageBPARulesToolStripMenuItem;
         public UI.UIModelAction actOpenBPA;
-        private System.Windows.Forms.ToolStripSplitButton btnFormatDAX;
-        private System.Windows.Forms.ToolStripMenuItem longFormatToolStripMenuItem;
-        private System.Windows.Forms.ToolStripMenuItem shortFormatToolStripMenuItem;
-        private UI.UIModelAction actExpressionFormatDAXShort;
-        private System.Windows.Forms.ToolStripMenuItem formatShortLineToolStripMenuItem;
+        private System.Windows.Forms.ToolStripButton btnFormatDAX;
         private System.Windows.Forms.ToolStripButton btnDeleteMacro;
         private Crad.Windows.Forms.Actions.Action actDeleteMacro;
     }

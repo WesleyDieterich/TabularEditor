@@ -634,9 +634,9 @@ namespace TabularEditor.UI.Lineage
         private readonly Button btnClose;
         private readonly ScintillaCodeEditor codeEditor;
         private readonly Panel footerPanel;
-        private readonly Button btnCopy;
-        private readonly Button btnEdit;
-        private readonly Button btnFocus;
+        private readonly ModernButton btnCopy;
+        private readonly ModernButton btnEdit;
+        private readonly ModernButton btnFocus;
         private readonly Timer copyFeedbackTimer = new Timer { Interval = 1300 };
 
         private LineageNode currentNode;
@@ -683,42 +683,18 @@ namespace TabularEditor.UI.Lineage
                 Font = FormMain.CreateWorkspaceFont("Cascadia Mono", "Consolas", 9.25f)
             };
 
-            footerPanel = new Panel { Dock = DockStyle.Bottom, Height = 38, Padding = new Padding(8, 6, 8, 6) };
-            btnCopy = new Button
-            {
-                Text = "Copy",
-                Width = 78,
-                Height = 26,
-                Dock = DockStyle.Left,
-                FlatStyle = FlatStyle.Flat,
-                Cursor = Cursors.Hand
-            };
+            footerPanel = new Panel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(8, 6, 8, 6) };
+            btnCopy = new ModernButton("Copy", primary: false) { Width = 78, Height = 28, Dock = DockStyle.Left };
             btnCopy.Click += OnCopyClick;
 
-            btnFocus = new Button
-            {
-                Text = "Focus Lineage",
-                Width = 104,
-                Height = 26,
-                Dock = DockStyle.Left,
-                FlatStyle = FlatStyle.Flat,
-                Cursor = Cursors.Hand
-            };
+            btnFocus = new ModernButton("Focus Lineage", primary: false) { Width = 112, Height = 28, Dock = DockStyle.Left };
             btnFocus.Click += (s, e) =>
             {
                 if (currentNode?.Target != null)
                     FocusLineageRequested?.Invoke(currentNode.Target);
             };
 
-            btnEdit = new Button
-            {
-                Text = "Edit in Expression Editor",
-                Width = 166,
-                Height = 26,
-                Dock = DockStyle.Right,
-                FlatStyle = FlatStyle.Flat,
-                Cursor = Cursors.Hand
-            };
+            btnEdit = new ModernButton("Edit in Expression Editor", primary: true) { Width = 176, Height = 28, Dock = DockStyle.Right };
             btnEdit.Click += (s, e) =>
             {
                 if (currentNode?.Target is IExpressionObject expr)
@@ -808,29 +784,11 @@ namespace TabularEditor.UI.Lineage
             btnClose.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
             btnClose.FlatAppearance.MouseOverBackColor = dark ? AppTheme.Raised : AppTheme.LightHover;
 
-            StyleSecondaryButton(btnCopy, dark);
-            StyleSecondaryButton(btnFocus, dark);
-            StylePrimaryButton(btnEdit, dark);
+            btnCopy.ApplyTheme();
+            btnFocus.ApplyTheme();
+            btnEdit.ApplyTheme();
 
             codeEditor.ApplyTheme();
-        }
-
-        private static void StyleSecondaryButton(Button btn, bool dark)
-        {
-            btn.BackColor = dark ? AppTheme.Raised : SystemColors.Window;
-            btn.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
-            btn.FlatAppearance.BorderSize = 1;
-            btn.FlatAppearance.BorderColor = dark ? AppTheme.Border : AppTheme.LightBorder;
-            btn.FlatAppearance.MouseOverBackColor = dark ? AppTheme.Selection : AppTheme.LightHover;
-        }
-
-        private static void StylePrimaryButton(Button btn, bool dark)
-        {
-            btn.BackColor = dark ? Color.FromArgb(40, 92, 148) : AppTheme.LightAccent;
-            btn.ForeColor = Color.White;
-            btn.FlatAppearance.BorderSize = 1;
-            btn.FlatAppearance.BorderColor = dark ? Color.FromArgb(86, 144, 206) : AppTheme.LightAccent;
-            btn.FlatAppearance.MouseOverBackColor = dark ? Color.FromArgb(52, 110, 174) : Color.FromArgb(0, 88, 166);
         }
     }
 }

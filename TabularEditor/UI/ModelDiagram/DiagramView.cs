@@ -24,11 +24,17 @@ namespace TabularEditor.UI.ModelDiagram
 
         private readonly Func<TabularModelHandler> getHandler;
         private readonly DiagramCanvas canvas = new DiagramCanvas { Dock = DockStyle.Fill };
-        private readonly ToolStrip toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top };
-        private readonly ToolStrip layoutTabs = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Bottom };
-        private readonly ToolStripLabel zoomLabel = new ToolStripLabel("100%") { AutoSize = false, Width = 48 };
-        private readonly ToolStripTextBox search = new ToolStripTextBox { AutoSize = false, Width = 180 };
-        private readonly ToolStripLabel status = new ToolStripLabel { Alignment = ToolStripItemAlignment.Right };
+        private readonly ModernCommandBar toolbar = new ModernCommandBar();
+        private readonly ToolStrip layoutTabs = new AppTheme.BorderlessToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Bottom, Padding = new Padding(8, 2, 8, 2) };
+        private readonly ModernButton btnZoomOut = new ModernButton("−") { HorizontalPadding = 8 };
+        private readonly Label zoomLabel = new Label { Text = "100%", AutoSize = false, Width = 44, TextAlign = ContentAlignment.MiddleCenter };
+        private readonly ModernButton btnZoomIn = new ModernButton("+") { HorizontalPadding = 8 };
+        private readonly ModernButton btnFit = new ModernButton("Fit");
+        private readonly ModernButton btnArrange = new ModernButton("Arrange all");
+        private readonly ModernButton btnNewRel = new ModernButton("New relationship", primary: true);
+        private readonly ModernSearchBox search = new ModernSearchBox("Find table...") { Width = 190 };
+        private readonly Label status = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
+        private readonly ToolTip toolTip = new ToolTip();
         private readonly ContextMenuStrip menu = new ContextMenuStrip();
         private readonly Timer rebuildTimer = new Timer { Interval = RebuildDelayMs };
         private readonly Timer saveTimer = new Timer { Interval = SaveDelayMs };
@@ -47,28 +53,39 @@ namespace TabularEditor.UI.ModelDiagram
             Dock = DockStyle.Fill;
             layout = layoutFile.AllTablesLayout;
 
-            toolbar.Items.Add(Button("−", "Zoom out (Ctrl+-)", () => canvas.ZoomBy(0.8f)));
-            toolbar.Items.Add(zoomLabel);
-            toolbar.Items.Add(Button("+", "Zoom in (Ctrl++)", () => canvas.ZoomBy(1.25f)));
-            toolbar.Items.Add(Button("Fit", "Fit all tables in the window (Ctrl+0)", () => canvas.FitToWindow()));
-            toolbar.Items.Add(new ToolStripSeparator());
-            toolbar.Items.Add(Button("Arrange all", "Place every table in this layout automatically, replacing the positions you set", ArrangeAll));
-            toolbar.Items.Add(new ToolStripSeparator());
-            toolbar.Items.Add(Button("New relationship", "Create a relationship. You can also drag a column onto a column of another table.", () => NewRelationship()));
-            toolbar.Items.Add(new ToolStripSeparator());
-            toolbar.Items.Add(search);
-            toolbar.Items.Add(status);
-            search.Control.SetCueBanner("Find table");
+            btnZoomOut.Click += (s, e) => canvas.ZoomBy(0.8f);
+            btnZoomIn.Click += (s, e) => canvas.ZoomBy(1.25f);
+            btnFit.Click += (s, e) => canvas.FitToWindow();
+            btnArrange.Click += (s, e) => ArrangeAll();
+            btnNewRel.Click += (s, e) => NewRelationship();
+
+            toolTip.SetToolTip(btnZoomOut, "Zoom out (Ctrl+-)");
+            toolTip.SetToolTip(btnZoomIn, "Zoom in (Ctrl++)");
+            toolTip.SetToolTip(btnFit, "Fit all tables in the window (Ctrl+0)");
+            toolTip.SetToolTip(btnArrange, "Place every table in this layout automatically, replacing the positions you set");
+            toolTip.SetToolTip(btnNewRel, "Create a relationship. You can also drag a column onto a column of another table.");
+
+            toolbar.Controls.AddRange(new Control[]
+            {
+                btnZoomOut, zoomLabel, btnZoomIn, btnFit, btnArrange, btnNewRel, search, status
+            });
+            toolbar.Resize += (s, e) => LayoutToolbar();
+            layoutTabs.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(AppTheme.DividerColor))
+                    e.Graphics.DrawLine(pen, 0, 0, layoutTabs.Width, 0);
+            };
 
             Controls.Add(canvas);
             Controls.Add(toolbar);
             Controls.Add(layoutTabs);
             RefreshLayoutTabs();
+            LayoutToolbar();
 
             canvas.ObjectClicked += Canvas_ObjectClicked;
             canvas.LayoutChanged += (s, e) => ScheduleSave();
             canvas.ViewChanged += (s, e) => { UpdateZoomLabel(); ScheduleSave(); };
-            canvas.HoverChanged += (s, obj) => status.Text = obj is SingleColumnRelationship r ? Describe(r) : StatusText();
+            canvas.HoverChanged += (s, obj) => { status.Text = obj is SingleColumnRelationship r ? Describe(r) : StatusText(); LayoutToolbar(); };
             canvas.ContextMenuRequested += (s, e) => ShowContextMenu(e.Node, e.Edge, e.Location);
             canvas.RelationshipDragged += (s, e) => NewRelationship(RelationshipEdits.Suggest(e.Source, e.Target));
             canvas.EditRequested += (s, r) => EditRelationship(r);
@@ -91,7 +108,38 @@ namespace TabularEditor.UI.ModelDiagram
                 rebuildTimer.Dispose();
                 saveTimer.Dispose();
                 menu.Dispose();
+                toolTip.Dispose();
             };
+        }
+
+        private void LayoutToolbar()
+        {
+            var scale = DeviceDpi / 96.0;
+            var h = Math.Max(26, (int)Math.Round(28 * scale));
+            var y = (toolbar.Height - h) / 2;
+            var x = toolbar.Padding.Left;
+            var gap = Math.Max(6, (int)Math.Round(8 * scale));
+
+            btnZoomOut.SetBounds(x, y, h, h);
+            x = btnZoomOut.Right + 2;
+            zoomLabel.SetBounds(x, y, Math.Max(42, (int)Math.Round(46 * scale)), h);
+            x = zoomLabel.Right + 2;
+            btnZoomIn.SetBounds(x, y, h, h);
+            x = btnZoomIn.Right + gap;
+
+            btnFit.SetBounds(x, y, btnFit.PreferredWidth(), h);
+            x = btnFit.Right + gap;
+            btnArrange.SetBounds(x, y, btnArrange.PreferredWidth(), h);
+            x = btnArrange.Right + gap;
+            btnNewRel.SetBounds(x, y, btnNewRel.PreferredWidth(), h);
+            x = btnNewRel.Right + gap * 2;
+
+            search.SetBounds(x, y, Math.Max(160, (int)Math.Round(190 * scale)), h);
+
+            var statusSize = status.PreferredSize;
+            status.Location = new Point(
+                Math.Max(search.Right + gap, toolbar.Width - toolbar.Padding.Right - statusSize.Width),
+                (toolbar.Height - statusSize.Height) / 2);
         }
 
         private static ToolStripButton Button(string text, string tip, Action click)
@@ -703,7 +751,11 @@ namespace TabularEditor.UI.ModelDiagram
             return graph.Nodes.Count == 0 ? "" : $"{graph.Nodes.Count} tables, {graph.Edges.Count} relationships";
         }
 
-        private void UpdateStatus(string message = null) => status.Text = message ?? StatusText();
+        private void UpdateStatus(string message = null)
+        {
+            status.Text = message ?? StatusText();
+            LayoutToolbar();
+        }
 
         private static string Describe(SingleColumnRelationship r)
         {
@@ -720,8 +772,26 @@ namespace TabularEditor.UI.ModelDiagram
         /// <summary>Repaints with the current theme colours.</summary>
         public void ApplyTheme()
         {
-            AppTheme.ApplyWorkspaceControl(this);
+            var dark = AppTheme.IsDark;
+            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            toolbar.ApplyTheme();
+            btnZoomOut.ApplyTheme();
+            btnZoomIn.ApplyTheme();
+            btnFit.ApplyTheme();
+            btnArrange.ApplyTheme();
+            btnNewRel.ApplyTheme();
+            search.ApplyTheme();
+            zoomLabel.BackColor = toolbar.BackColor;
+            zoomLabel.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            status.BackColor = toolbar.BackColor;
+            status.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            layoutTabs.BackColor = dark ? AppTheme.PaneHeaderBackColor : AppTheme.LightSurface;
+            layoutTabs.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            if (!dark) layoutTabs.Renderer = AppTheme.LightWorkspaceRenderer;
+            AppTheme.ApplyWorkspaceControl(layoutTabs);
+            AppTheme.ApplyToolTip(toolTip);
             canvas.Invalidate();
+            LayoutToolbar();
         }
     }
 }

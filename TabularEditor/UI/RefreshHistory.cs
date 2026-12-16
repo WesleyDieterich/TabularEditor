@@ -21,13 +21,19 @@ namespace TabularEditor.UI
 {
     internal sealed class RefreshHistory : UserControl
     {
+        private readonly ModernCommandBar headerBar = new ModernCommandBar();
+        private readonly ModernButton detailsButton = new ModernButton("View details", primary: false) { Enabled = false };
+        private readonly Label summaryLabel = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
         private readonly DataGridView grid = new QueryResultGrid
         {
             Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
             MultiSelect = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, RowHeadersVisible = false,
+            AllowUserToResizeRows = false, CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+            ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, BorderStyle = BorderStyle.None
         };
-        private readonly Label storageWarning = new Label { Dock = DockStyle.Bottom, AutoSize = true, Visible = false };
+        private Font gridHeaderFont;
+        private readonly Label storageWarning = new Label { Dock = DockStyle.Bottom, AutoSize = true, Visible = false, Padding = new Padding(12, 4, 12, 4) };
         private readonly string historyDirectory;
         private readonly Timer timer = new Timer { Interval = 500 };
         private readonly SemaphoreSlim queue = new SemaphoreSlim(1);
@@ -55,6 +61,15 @@ namespace TabularEditor.UI
             foreach (DataGridViewColumn column in grid.Columns)
                 column.SortMode = DataGridViewColumnSortMode.NotSortable;
 
+            detailsButton.Click += (sender, args) =>
+            {
+                if (grid.CurrentRow != null) ShowDetails(grid.CurrentRow.Index);
+            };
+            headerBar.Controls.AddRange(new Control[] { detailsButton, summaryLabel });
+            headerBar.Resize += (s, e) => LayoutHeaderBar();
+
+            grid.SelectionChanged += (sender, args) => detailsButton.Enabled = grid.CurrentRow != null;
+            grid.CellFormatting += FormatStatusCell;
             grid.CellContentClick += (sender, args) =>
             {
                 if (args.RowIndex >= 0 && args.ColumnIndex == detailsColumn.Index) ShowDetails(args.RowIndex);
@@ -71,9 +86,73 @@ namespace TabularEditor.UI
             };
             timer.Tick += (sender, args) => UpdateRunningDurations();
             Controls.Add(grid);
+            Controls.Add(headerBar);
             Controls.Add(storageWarning);
-            Disposed += (sender, args) => timer.Dispose();
+            Disposed += (sender, args) =>
+            {
+                timer.Dispose();
+                gridHeaderFont?.Dispose();
+            };
             LoadHistory();
+            UpdateSummary();
+            LayoutHeaderBar();
+            ApplyTheme();
+        }
+
+        private void LayoutHeaderBar()
+        {
+            var scale = DeviceDpi / 96.0;
+            var h = Math.Max(26, (int)Math.Round(28 * scale));
+            var y = (headerBar.Height - h) / 2;
+            detailsButton.SetBounds(headerBar.Padding.Left, y, detailsButton.PreferredWidth(), h);
+            var sumSize = summaryLabel.PreferredSize;
+            summaryLabel.Location = new Point(
+                Math.Max(detailsButton.Right + 12, headerBar.Width - headerBar.Padding.Right - sumSize.Width),
+                (headerBar.Height - sumSize.Height) / 2);
+        }
+
+        private void UpdateSummary()
+        {
+            var count = grid.Rows.Count;
+            summaryLabel.Text = count == 0 ? "No refreshes recorded"
+                : count == 1 ? "1 refresh" : $"{count:N0} refreshes";
+            detailsButton.Enabled = grid.CurrentRow != null;
+            LayoutHeaderBar();
+        }
+
+        private void FormatStatusCell(object sender, DataGridViewCellFormattingEventArgs e)
+        {
+            if (e.ColumnIndex != 3 || e.RowIndex < 0 || !(e.Value is string status)) return;
+            var dark = AppTheme.IsDark;
+            switch (status)
+            {
+                case "Completed":
+                    e.CellStyle.ForeColor = dark ? Color.FromArgb(106, 209, 134) : Color.FromArgb(16, 124, 65);
+                    break;
+                case "Failed":
+                    e.CellStyle.ForeColor = dark ? Color.FromArgb(244, 118, 118) : Color.FromArgb(196, 43, 28);
+                    break;
+                case "Completed with warnings":
+                    e.CellStyle.ForeColor = dark ? Color.FromArgb(240, 190, 90) : Color.FromArgb(157, 93, 0);
+                    break;
+                case "Running":
+                    e.CellStyle.ForeColor = AppTheme.AccentColor;
+                    break;
+            }
+        }
+
+        public void ApplyTheme()
+        {
+            var dark = AppTheme.IsDark;
+            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            headerBar.ApplyTheme();
+            detailsButton.ApplyTheme();
+            summaryLabel.BackColor = headerBar.BackColor;
+            summaryLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            storageWarning.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            storageWarning.ForeColor = dark ? Color.FromArgb(240, 190, 90) : Color.FromArgb(157, 93, 0);
+            ModernUi.StyleGrid(grid, ref gridHeaderFont, minRowHeight: 28, minHeaderHeight: 28);
+            LayoutHeaderBar();
         }
 
         public static string ModeName(RefreshType type)
@@ -141,6 +220,7 @@ namespace TabularEditor.UI
                 entry.Mode, entry.Status, entry.StartTime?.ToString("g"), entry.Duration);
             var row = grid.Rows[index];
             row.Tag = entry;
+            UpdateSummary();
             return row;
         }
 

@@ -3,9 +3,9 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Data;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -23,28 +23,57 @@ namespace TabularEditor.UI
         private const int GroupLimit = 10000;
         private const int ColumnLimit = 250;
         private readonly Func<TabularModelHandler> getHandler;
-        private readonly FieldShelf rows = new FieldShelf("Rows", axis: true);
-        private readonly FieldShelf columns = new FieldShelf("Columns", axis: true);
-        private readonly FieldShelf filters = new FieldShelf("Filters", isFilter: true);
-        private readonly FieldShelf measures = new FieldShelf("Measures");
+        private readonly FieldShelf rows = new FieldShelf("Rows", "Add row...", axis: true);
+        private readonly FieldShelf columns = new FieldShelf("Columns", "Add column...", axis: true);
+        private readonly FieldShelf filters = new FieldShelf("Filters", "Add filter...", isFilter: true);
+        private readonly FieldShelf measures = new FieldShelf("Measures", "Add measure...");
         private readonly TableLayoutPanel shelves = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, Height = 165, ColumnCount = 4, RowCount = 1
+            Dock = DockStyle.Top,
+            Height = 188,
+            ColumnCount = 4,
+            RowCount = 1,
+            Padding = new Padding(10, 10, 10, 8),
+            Margin = Padding.Empty
+        };
+        private readonly Panel commandBar = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 42,
+            Padding = new Padding(14, 0, 14, 0)
         };
         private readonly MatrixGrid grid = new MatrixGrid
         {
-            Dock = DockStyle.Fill, ReadOnly = true, VirtualMode = true, RowHeadersVisible = false,
-            AllowUserToAddRows = false, AllowUserToDeleteRows = false,
-            AllowUserToOrderColumns = true, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            VirtualMode = true,
+            RowHeadersVisible = false,
+            AllowUserToAddRows = false,
+            AllowUserToDeleteRows = false,
+            AllowUserToResizeRows = false,
+            AllowUserToOrderColumns = true,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None,
+            BorderStyle = BorderStyle.None,
+            CellBorderStyle = DataGridViewCellBorderStyle.Single,
+            ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
+            SelectionMode = DataGridViewSelectionMode.CellSelect,
+            EnableHeadersVisualStyles = false
         };
-        private readonly Label status = new Label { AutoSize = true, Margin = new Padding(8, 8, 0, 0) };
-        private readonly Button run = new Button { Text = "Calculate", AutoSize = true };
-        private readonly Button cancel = new Button { Text = "Cancel", AutoSize = true, Enabled = false };
+        private readonly PivotActionButton run = new PivotActionButton("Calculate", primary: true);
+        private readonly PivotActionButton cancel = new PivotActionButton("Cancel", primary: false) { Enabled = false };
+        private readonly PivotActionButton clearAll = new PivotActionButton("Clear", primary: false);
         private readonly CheckBox useLocalMeasures = new CheckBox
         {
-            Text = "Use local measure expressions", AutoSize = true, Margin = new Padding(8, 7, 0, 0),
+            Text = "Use local measure expressions",
+            AutoSize = true,
             AccessibleDescription = "Use measure edits applied in Tabular Editor for this query. Clear to use measures saved on the server."
         };
+        private readonly Label status = new Label
+        {
+            AutoSize = true,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        private readonly ToolTip toolTip = new ToolTip();
         private readonly List<Dictionary<int, object>> matrix = new List<Dictionary<int, object>>();
         private CancellationTokenSource execution;
         private Task cancellation;
@@ -54,29 +83,131 @@ namespace TabularEditor.UI
         {
             this.getHandler = getHandler;
             Dock = DockStyle.Fill;
+            DoubleBuffered = true;
+
             foreach (var shelf in new[] { rows, columns, filters, measures })
             {
                 shelves.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
                 shelves.Controls.Add(shelf);
                 shelf.PickerOpening += RefreshFields;
-                shelf.Changed += ClearResults;
+                shelf.Changed += OnShelfChanged;
             }
+            shelves.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             filters.EditFilter = EditFilter;
 
-            var commands = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 34, WrapContents = false };
-            commands.Controls.AddRange(new Control[] { run, cancel, useLocalMeasures, status });
+            toolTip.SetToolTip(run, "Calculate pivot table (F5)");
+            toolTip.SetToolTip(cancel, "Cancel running query");
+            toolTip.SetToolTip(clearAll, "Clear all fields and results");
+
+            commandBar.Paint += PaintCommandBar;
+            commandBar.Resize += (s, e) => LayoutCommandBar();
+            commandBar.Controls.AddRange(new Control[] { run, cancel, clearAll, useLocalMeasures, status });
+
             Controls.Add(grid);
-            Controls.Add(commands);
+            Controls.Add(commandBar);
             Controls.Add(shelves);
+
             run.Click += async (sender, args) => await ExecuteAsync();
             cancel.Click += (sender, args) => CancelExecution();
+            clearAll.Click += (sender, args) => ClearAllShelves();
             useLocalMeasures.CheckedChanged += (sender, args) => ClearResults();
             grid.CellValueNeeded += (sender, args) =>
             {
-                if (matrix[args.RowIndex].TryGetValue(args.ColumnIndex, out var value)) args.Value = value;
+                if (args.RowIndex >= 0 && args.RowIndex < matrix.Count &&
+                    matrix[args.RowIndex].TryGetValue(args.ColumnIndex, out var value))
+                    args.Value = value;
             };
-            Disposed += (sender, args) => CancelExecution();
+            Disposed += (sender, args) =>
+            {
+                CancelExecution();
+                toolTip.Dispose();
+            };
+
+            LayoutCommandBar();
+            ApplyTheme();
             ClearResults();
+            UpdateButtons();
+        }
+
+        private void PaintCommandBar(object sender, PaintEventArgs e)
+        {
+            using (var pen = new Pen(AppTheme.DividerColor))
+            {
+                e.Graphics.DrawLine(pen, 0, 0, commandBar.Width, 0);
+                e.Graphics.DrawLine(pen, 0, commandBar.Height - 1, commandBar.Width, commandBar.Height - 1);
+            }
+        }
+
+        private void LayoutCommandBar()
+        {
+            var scale = DeviceDpi / 96.0;
+            var btnH = Math.Max(26, (int)Math.Round(28 * scale));
+            var y = (commandBar.Height - btnH) / 2;
+            var x = commandBar.Padding.Left;
+            var gap = Math.Max(6, (int)Math.Round(8 * scale));
+
+            run.SetBounds(x, y, Math.Max(84, (int)Math.Round(90 * scale)), btnH);
+            x = run.Right + gap;
+
+            cancel.SetBounds(x, y, Math.Max(68, (int)Math.Round(74 * scale)), btnH);
+            x = cancel.Right + gap;
+
+            clearAll.SetBounds(x, y, Math.Max(62, (int)Math.Round(66 * scale)), btnH);
+            x = clearAll.Right + gap * 2;
+
+            var cbSize = useLocalMeasures.PreferredSize;
+            useLocalMeasures.SetBounds(x, (commandBar.Height - cbSize.Height) / 2, cbSize.Width, cbSize.Height);
+            x = useLocalMeasures.Right + gap * 2;
+
+            var statusSize = status.PreferredSize;
+            status.Location = new Point(x, (commandBar.Height - statusSize.Height) / 2);
+        }
+
+        public void ApplyTheme()
+        {
+            var dark = AppTheme.IsDark;
+            BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            shelves.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            commandBar.BackColor = dark ? AppTheme.PaneHeaderBackColor : AppTheme.LightSurface;
+            useLocalMeasures.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            useLocalMeasures.BackColor = commandBar.BackColor;
+            status.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            status.BackColor = commandBar.BackColor;
+
+            foreach (var shelf in new[] { rows, columns, filters, measures })
+                shelf.ApplyTheme();
+
+            run.ApplyTheme();
+            cancel.ApplyTheme();
+            clearAll.ApplyTheme();
+            grid.ApplyTheme();
+            AppTheme.ApplyToolTip(toolTip);
+            commandBar.Invalidate();
+            Invalidate(true);
+        }
+
+        private void OnShelfChanged()
+        {
+            ClearResults();
+            UpdateButtons();
+        }
+
+        private void UpdateButtons()
+        {
+            var running = execution != null;
+            var hasAny = rows.Fields.Length > 0 || columns.Fields.Length > 0 ||
+                filters.Fields.Length > 0 || measures.Fields.Length > 0;
+            run.Enabled = !running;
+            cancel.Enabled = running;
+            clearAll.Enabled = !running && hasAny;
+        }
+
+        private void ClearAllShelves()
+        {
+            foreach (var shelf in new[] { rows, columns, filters, measures }) shelf.Reset();
+            ClearResults();
+            UpdateButtons();
         }
 
         public void ResetModel()
@@ -85,6 +216,7 @@ namespace TabularEditor.UI
             CancelExecution();
             foreach (var shelf in new[] { rows, columns, filters, measures }) shelf.Reset();
             ClearResults();
+            UpdateButtons();
         }
 
         private void RefreshFields(FieldShelf shelf)
@@ -116,11 +248,12 @@ namespace TabularEditor.UI
         {
             grid.RowCount = 0;
             grid.Columns.Clear();
-            grid.SetColumnLevels(Array.Empty<string>());
+            grid.SetColumnLevels(Array.Empty<string>(), 0);
             matrix.Clear();
             status.Text = getHandler()?.IsConnected == true
-                ? "Add measures and calculate the pivot table."
+                ? "Add measures and click Calculate (F5)."
                 : "Connect to a semantic model to calculate the pivot table.";
+            LayoutCommandBar();
         }
 
         public async Task ExecuteAsync()
@@ -139,15 +272,17 @@ namespace TabularEditor.UI
             if (fields.Any(field => field.Object.IsRemoved))
             {
                 status.Text = "Remove fields that are no longer in the model.";
+                LayoutCommandBar();
                 return;
             }
 
             var version = modelVersion;
             var previewLocal = useLocalMeasures.Checked;
             var tokenSource = execution = new CancellationTokenSource();
-            run.Enabled = shelves.Enabled = useLocalMeasures.Enabled = false;
-            cancel.Enabled = true;
+            shelves.Enabled = useLocalMeasures.Enabled = false;
+            UpdateButtons();
             status.Text = "Calculating…";
+            LayoutCommandBar();
             try
             {
                 var catalog = handler.Database.Name;
@@ -160,6 +295,7 @@ namespace TabularEditor.UI
                     if (valueFields.Length == 0)
                     {
                         status.Text = "The selected field parameters contain no matching measures.";
+                        LayoutCommandBar();
                         return;
                     }
                 }
@@ -189,6 +325,7 @@ namespace TabularEditor.UI
                 if (CanShowResult(handler, version) && cancellation == null)
                 {
                     status.Text = "Calculation failed.";
+                    LayoutCommandBar();
                     AppMessageBox.Show(this, error.GetBaseException().Message, "Pivot table",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
@@ -212,8 +349,9 @@ namespace TabularEditor.UI
                 tokenSource.Dispose();
                 if (!IsDisposed && !Disposing)
                 {
-                    run.Enabled = shelves.Enabled = useLocalMeasures.Enabled = true;
-                    cancel.Enabled = false;
+                    shelves.Enabled = useLocalMeasures.Enabled = true;
+                    UpdateButtons();
+                    LayoutCommandBar();
                 }
             }
         }
@@ -229,6 +367,7 @@ namespace TabularEditor.UI
             if (IsDisposed || Disposing) return;
             cancel.Enabled = false;
             status.Text = "Canceling…";
+            LayoutCommandBar();
         }
 
         private static string DefineLocalMeasures(Field[] fields, string query)
@@ -294,24 +433,11 @@ namespace TabularEditor.UI
         private PivotFilterDialog.Filter EditFilter(Column column, PivotFilterDialog.Filter previous)
         {
             var handler = getHandler();
-            var loadValuesFromModel = previous?.LoadModelValues ?? false;
-            if (previous == null)
-            {
-                var load = AppMessageBox.Show(this, $"Load values from the model for {column.Name}?",
-                    "Add filter", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
-                if (load != DialogResult.Yes && load != DialogResult.No) return null;
-                loadValuesFromModel = load == DialogResult.Yes;
-            }
+            var loadValuesFromModel = handler?.IsConnected == true && (previous == null || previous.LoadModelValues);
 
             Func<CancellationToken, Task<object[]>> loadValues = null;
             if (loadValuesFromModel)
             {
-                if (handler?.IsConnected != true)
-                {
-                    AppMessageBox.Show(this, "Connect to a semantic model to load filter values.", "Filter",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return null;
-                }
                 var connection = handler.GetQueryConnectionString(handler.Database.Name);
                 var tokenProvider = handler.AccessTokenProvider;
                 var order = AxisOrder(new[] { new Field(column, column.DaxObjectFullName) });
@@ -441,6 +567,7 @@ namespace TabularEditor.UI
             if (data.Rows.Count > GroupLimit)
             {
                 status.Text = $"More than {GroupLimit:N0} combinations. Apply filters or remove fields.";
+                LayoutCommandBar();
                 return;
             }
 
@@ -478,6 +605,7 @@ namespace TabularEditor.UI
                     if (firstValueColumn + valueFields.Length > ColumnLimit)
                     {
                         status.Text = $"More than {ColumnLimit:N0} result columns. Apply filters or remove fields.";
+                        LayoutCommandBar();
                         return;
                     }
                     columnKeys.Add(columnKey, firstValueColumn);
@@ -502,17 +630,27 @@ namespace TabularEditor.UI
             if (result.Count == 0)
             {
                 status.Text = "No results.";
+                LayoutCommandBar();
                 return;
             }
-            grid.SetColumnLevels(columnFields.Select(field => field.Object.Name).ToArray());
+            grid.SetColumnLevels(columnFields.Select(field => field.Object.Name).ToArray(), rowFields.Length);
             for (var index = 0; index < headers.Count; index++)
             {
                 columnHeaders.TryGetValue(index, out var header);
-                grid.Columns.Add(new DataGridViewTextBoxColumn
+                var isValueCol = index >= rowFields.Length;
+                var col = new DataGridViewTextBoxColumn
                 {
-                    HeaderText = headers[index], Tag = header, SortMode = DataGridViewColumnSortMode.NotSortable,
-                    DefaultCellStyle = new DataGridViewCellStyle { FormatProvider = culture }
-                });
+                    HeaderText = headers[index],
+                    Tag = header,
+                    SortMode = DataGridViewColumnSortMode.NotSortable,
+                    DefaultCellStyle = new DataGridViewCellStyle
+                    {
+                        FormatProvider = culture,
+                        Alignment = isValueCol ? DataGridViewContentAlignment.MiddleRight : DataGridViewContentAlignment.MiddleLeft
+                    }
+                };
+                col.HeaderCell.Style.Alignment = isValueCol ? DataGridViewContentAlignment.MiddleRight : DataGridViewContentAlignment.MiddleLeft;
+                grid.Columns.Add(col);
             }
             // The query is ordered by the row axis first. A column group may first appear in a later row.
             var columnComparer = Comparer<object[]>.Create((left, right) => CompareSortKeys(left, right, culture));
@@ -523,7 +661,8 @@ namespace TabularEditor.UI
             matrix.AddRange(result);
             grid.RowCount = matrix.Count;
             grid.FitColumns(matrix, culture);
-            status.Text = $"{matrix.Count:N0} rows";
+            status.Text = $"{matrix.Count:N0} rows · {headers.Count:N0} columns";
+            LayoutCommandBar();
         }
 
         private static int CompareSortKeys(object[] left, object[] right, CultureInfo culture)
@@ -561,29 +700,190 @@ namespace TabularEditor.UI
             public object[][] Keys { get; }
         }
 
+        private sealed class PivotActionButton : Control
+        {
+            private readonly bool primary;
+            private bool hovered;
+            private bool pressed;
+
+            public PivotActionButton(string text, bool primary)
+            {
+                this.primary = primary;
+                Text = text;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+                Cursor = Cursors.Hand;
+                TabStop = true;
+            }
+
+            public void ApplyTheme() => Invalidate();
+
+            protected override void OnEnabledChanged(EventArgs e)
+            {
+                base.OnEnabledChanged(e);
+                Cursor = Enabled ? Cursors.Hand : Cursors.Default;
+                if (!Enabled) { hovered = false; pressed = false; }
+                Invalidate();
+            }
+
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); if (Enabled) { hovered = true; Invalidate(); } }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovered = false; pressed = false; Invalidate(); }
+            protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (Enabled && e.Button == MouseButtons.Left) { pressed = true; Invalidate(); } }
+            protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (pressed) { pressed = false; Invalidate(); } }
+            protected override void OnKeyDown(KeyEventArgs e)
+            {
+                base.OnKeyDown(e);
+                if (Enabled && (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter))
+                {
+                    OnClick(EventArgs.Empty);
+                    e.Handled = true;
+                }
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var dark = AppTheme.IsDark;
+                e.Graphics.Clear(Parent?.BackColor ?? (dark ? AppTheme.PaneHeaderBackColor : AppTheme.LightSurface));
+
+                Color fill, border, fg;
+                if (primary)
+                {
+                    if (!Enabled)
+                    {
+                        fill = dark ? AppTheme.Raised : Color.FromArgb(214, 222, 232);
+                        border = AppTheme.DividerColor;
+                        fg = dark ? AppTheme.Muted : AppTheme.LightMuted;
+                    }
+                    else
+                    {
+                        fill = pressed
+                            ? Color.FromArgb(42, 114, 188)
+                            : hovered
+                                ? Color.FromArgb(72, 152, 232)
+                                : AppTheme.AccentColor;
+                        border = fill;
+                        fg = Color.White;
+                    }
+                }
+                else
+                {
+                    if (!Enabled)
+                    {
+                        fill = dark ? AppTheme.Surface : AppTheme.LightSurface;
+                        border = AppTheme.DividerColor;
+                        fg = dark ? AppTheme.Muted : AppTheme.LightMuted;
+                    }
+                    else
+                    {
+                        fill = pressed
+                            ? (dark ? AppTheme.Selection : AppTheme.LightSelection)
+                            : hovered
+                                ? (dark ? AppTheme.Raised : AppTheme.LightHover)
+                                : (dark ? AppTheme.Window : SystemColors.Window);
+                        border = hovered ? AppTheme.AccentColor : AppTheme.DividerColor;
+                        fg = dark ? AppTheme.Text : SystemColors.ControlText;
+                    }
+                }
+
+                var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+                var prev = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                try
+                {
+                    using (var path = AppTheme.CreateRoundedRect(rect, 4))
+                    {
+                        using (var brush = new SolidBrush(fill))
+                            e.Graphics.FillPath(brush, path);
+                        using (var pen = new Pen(border))
+                            e.Graphics.DrawPath(pen, path);
+                    }
+                }
+                finally
+                {
+                    e.Graphics.SmoothingMode = prev;
+                }
+
+                using (var font = new Font(Font, primary ? FontStyle.Bold : FontStyle.Regular))
+                {
+                    TextRenderer.DrawText(e.Graphics, Text, font, new Rectangle(0, 0, Width, Height), fg,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                }
+            }
+        }
+
         private sealed class MatrixGrid : QueryResultGrid
         {
             private const TextFormatFlags HeaderTextFlags = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix |
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.PreserveGraphicsClipping;
             private string[] levels = Array.Empty<string>();
+            private int rowAxisCount;
             private int headerRowHeight;
-            private int CellPadding => Math.Max(8, 12 * DeviceDpi / 96);
+            private Font headerFont;
+            private int CellPadding => Math.Max(12, 16 * DeviceDpi / 96);
 
-            public void SetColumnLevels(string[] labels)
+            public MatrixGrid()
             {
-                levels = labels;
+                RowTemplate.Height = Math.Max(26, Font.Height + 10);
+                DefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
+                ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
+                HandleCreated += (s, e) => ModernUi.ApplyGridScrollBarTheme(this);
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) headerFont?.Dispose();
+                base.Dispose(disposing);
+            }
+
+            public void ApplyTheme()
+            {
+                var dark = AppTheme.IsDark;
+                headerFont?.Dispose();
+                headerFont = new Font(Font, FontStyle.Bold);
+
+                BackgroundColor = dark ? AppTheme.Window : SystemColors.Window;
+                GridColor = dark ? Color.FromArgb(48, 54, 64) : Color.FromArgb(228, 232, 238);
+                EnableHeadersVisualStyles = false;
+
+                DefaultCellStyle.BackColor = dark ? AppTheme.Window : SystemColors.Window;
+                DefaultCellStyle.ForeColor = dark ? AppTheme.Text : Color.FromArgb(28, 34, 42);
+                DefaultCellStyle.SelectionBackColor = dark ? AppTheme.Selection : AppTheme.LightSelection;
+                DefaultCellStyle.SelectionForeColor = dark ? AppTheme.Text : Color.FromArgb(20, 26, 34);
+                DefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
+
+                AlternatingRowsDefaultCellStyle.BackColor = dark ? Color.FromArgb(30, 34, 40) : Color.FromArgb(248, 250, 252);
+                AlternatingRowsDefaultCellStyle.ForeColor = DefaultCellStyle.ForeColor;
+                AlternatingRowsDefaultCellStyle.SelectionBackColor = DefaultCellStyle.SelectionBackColor;
+                AlternatingRowsDefaultCellStyle.SelectionForeColor = DefaultCellStyle.SelectionForeColor;
+
+                ColumnHeadersDefaultCellStyle.BackColor = dark ? AppTheme.Raised : Color.FromArgb(241, 244, 248);
+                ColumnHeadersDefaultCellStyle.ForeColor = dark ? AppTheme.Text : Color.FromArgb(38, 46, 58);
+                ColumnHeadersDefaultCellStyle.SelectionBackColor = ColumnHeadersDefaultCellStyle.BackColor;
+                ColumnHeadersDefaultCellStyle.SelectionForeColor = ColumnHeadersDefaultCellStyle.ForeColor;
+                ColumnHeadersDefaultCellStyle.Font = headerFont;
+                ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
+
+                RowTemplate.Height = Math.Max(26, Font.Height + 10);
+                ModernUi.ApplyGridScrollBarTheme(this);
+                SetColumnLevels(levels, rowAxisCount);
+                Invalidate();
+            }
+
+            public void SetColumnLevels(string[] labels, int rowAxisColumns)
+            {
+                levels = labels ?? Array.Empty<string>();
+                rowAxisCount = rowAxisColumns;
                 ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-                headerRowHeight = Math.Max(Font.Height, ColumnHeadersDefaultCellStyle.Font?.Height ?? 0) + CellPadding / 2;
+                headerRowHeight = Math.Max(28, Math.Max(Font.Height, ColumnHeadersDefaultCellStyle.Font?.Height ?? 0) + 12);
                 ColumnHeadersHeight = headerRowHeight * (levels.Length + 1);
             }
 
             public void FitColumns(IEnumerable<Dictionary<int, object>> rows, CultureInfo culture)
             {
-                var headerFont = ColumnHeadersDefaultCellStyle.Font ?? Font;
+                var hFont = ColumnHeadersDefaultCellStyle.Font ?? Font;
                 var cellFont = DefaultCellStyle.Font ?? Font;
                 int Measure(string text, Font font) =>
-                    TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + CellPadding;
-                var widths = Columns.Cast<DataGridViewColumn>().Select(column => Measure(column.HeaderText, headerFont)).ToArray();
+                    TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + CellPadding + 8;
+                var widths = Columns.Cast<DataGridViewColumn>().Select(column => Measure(column.HeaderText, hFont)).ToArray();
                 var measured = new Dictionary<string, int>(StringComparer.Ordinal);
                 foreach (var row in rows)
                     foreach (var cell in row)
@@ -598,74 +898,95 @@ namespace TabularEditor.UI
                 var ordered = OrderedColumns();
                 for (var level = 0; level < levels.Length; level++)
                 {
-                    if (ordered[0].Tag == null)
-                        widths[ordered[0].Index] = Math.Max(widths[ordered[0].Index], Measure(levels[level], headerFont));
+                    if (ordered.Length > 0 && ordered[0].Tag == null)
+                        widths[ordered[0].Index] = Math.Max(widths[ordered[0].Index], Measure(levels[level], hFont));
                     foreach (var span in HeaderSpans(ordered, level))
                     {
                         var width = 0;
                         for (var index = span.First; index <= span.Last; index++) width += widths[ordered[index].Index];
-                        widths[ordered[span.First].Index] += Math.Max(0, Measure(span.Label, headerFont) - width);
+                        widths[ordered[span.First].Index] += Math.Max(0, Measure(span.Label, hFont) - width);
                     }
                 }
                 foreach (DataGridViewColumn column in Columns)
-                    column.Width = Math.Min(65536, Math.Max(column.MinimumWidth, widths[column.Index]));
+                    column.Width = Math.Min(65536, Math.Max(Math.Max(70, column.MinimumWidth), widths[column.Index]));
             }
 
             protected override void OnScroll(ScrollEventArgs e)
             {
                 base.OnScroll(e);
-                if (levels.Length > 0 && e.ScrollOrientation == ScrollOrientation.HorizontalScroll)
+                if (e.ScrollOrientation == ScrollOrientation.HorizontalScroll)
                     Invalidate(new Rectangle(0, 0, ClientSize.Width, ColumnHeadersHeight + 2));
             }
 
             protected override void OnPaint(PaintEventArgs e)
             {
                 base.OnPaint(e);
-                if (levels.Length == 0 || e.ClipRectangle.Top >= ColumnHeadersHeight + 2) return;
-
                 var ordered = OrderedColumns();
                 if (ordered.Length == 0) return;
-                var bounds = ordered.Select(column => GetCellDisplayRectangle(column.Index, -1, true)).ToArray();
-                var style = ColumnHeadersDefaultCellStyle;
-                var font = style.Font ?? Font;
-                using (var background = new SolidBrush(style.BackColor))
-                using (var border = new Pen(GridColor))
+
+                if (levels.Length > 0 && e.ClipRectangle.Top < ColumnHeadersHeight + 2)
                 {
-                    void Draw(Rectangle rect, string label)
+                    var bounds = ordered.Select(column => GetCellDisplayRectangle(column.Index, -1, true)).ToArray();
+                    var style = ColumnHeadersDefaultCellStyle;
+                    var font = style.Font ?? Font;
+                    var dark = AppTheme.IsDark;
+                    var groupBg = dark ? AppTheme.PaneHeaderBackColor : Color.FromArgb(234, 239, 245);
+                    using (var background = new SolidBrush(style.BackColor))
+                    using (var groupBackground = new SolidBrush(groupBg))
+                    using (var border = new Pen(GridColor))
                     {
-                        if (rect.Width <= 0 || rect.Height <= 0 || !e.ClipRectangle.IntersectsWith(rect)) return;
-                        e.Graphics.FillRectangle(background, rect);
-                        e.Graphics.DrawLine(border, rect.Left, rect.Bottom - 1, rect.Right - 1, rect.Bottom - 1);
-                        e.Graphics.DrawLine(border, rect.Right - 1, rect.Top, rect.Right - 1, rect.Bottom - 1);
-                        var text = Rectangle.Inflate(rect, -CellPadding / 2, 0);
-                        if (text.Width > 0 && !string.IsNullOrEmpty(label))
-                            TextRenderer.DrawText(e.Graphics, label, font, text, style.ForeColor, HeaderTextFlags);
-                    }
-
-                    for (var index = 0; index < ordered.Length; index++)
-                    {
-                        var rect = bounds[index];
-                        if (rect.Width <= 0) continue;
-                        Draw(new Rectangle(rect.Left, rect.Top + levels.Length * headerRowHeight, rect.Width, headerRowHeight),
-                            ordered[index].HeaderText);
-                        if (ordered[index].Tag != null) continue;
-                        for (var level = 0; level < levels.Length; level++)
-                            Draw(new Rectangle(rect.Left, rect.Top + level * headerRowHeight, rect.Width, headerRowHeight),
-                                index == 0 ? levels[level] : string.Empty);
-                    }
-
-                    for (var level = 0; level < levels.Length; level++)
-                        foreach (var span in HeaderSpans(ordered, level))
+                        void Draw(Rectangle rect, string label, bool isGroup, bool rightAlign)
                         {
-                            var first = span.First;
-                            var last = span.Last;
-                            while (first <= last && bounds[first].Width <= 0) first++;
-                            while (last >= first && bounds[last].Width <= 0) last--;
-                            if (first > last) continue;
-                            var rect = bounds[first];
-                            Draw(new Rectangle(rect.Left, rect.Top + level * headerRowHeight,
-                                bounds[last].Right - rect.Left, headerRowHeight), span.Label);
+                            if (rect.Width <= 0 || rect.Height <= 0 || !e.ClipRectangle.IntersectsWith(rect)) return;
+                            e.Graphics.FillRectangle(isGroup ? groupBackground : background, rect);
+                            e.Graphics.DrawLine(border, rect.Left, rect.Bottom - 1, rect.Right - 1, rect.Bottom - 1);
+                            e.Graphics.DrawLine(border, rect.Right - 1, rect.Top, rect.Right - 1, rect.Bottom - 1);
+                            var text = Rectangle.Inflate(rect, -CellPadding / 2, 0);
+                            if (text.Width > 0 && !string.IsNullOrEmpty(label))
+                            {
+                                var flags = HeaderTextFlags | (rightAlign ? TextFormatFlags.Right : TextFormatFlags.Left);
+                                TextRenderer.DrawText(e.Graphics, label, font, text, style.ForeColor, flags);
+                            }
                         }
+
+                        for (var index = 0; index < ordered.Length; index++)
+                        {
+                            var rect = bounds[index];
+                            if (rect.Width <= 0) continue;
+                            var isValueCol = ordered[index].Index >= rowAxisCount;
+                            Draw(new Rectangle(rect.Left, rect.Top + levels.Length * headerRowHeight, rect.Width, headerRowHeight),
+                                ordered[index].HeaderText, false, isValueCol);
+                            if (ordered[index].Tag != null) continue;
+                            for (var level = 0; level < levels.Length; level++)
+                                Draw(new Rectangle(rect.Left, rect.Top + level * headerRowHeight, rect.Width, headerRowHeight),
+                                    index == 0 ? levels[level] : string.Empty, true, false);
+                        }
+
+                        for (var level = 0; level < levels.Length; level++)
+                            foreach (var span in HeaderSpans(ordered, level))
+                            {
+                                var first = span.First;
+                                var last = span.Last;
+                                while (first <= last && bounds[first].Width <= 0) first++;
+                                while (last >= first && bounds[last].Width <= 0) last--;
+                                if (first > last) continue;
+                                var rect = bounds[first];
+                                Draw(new Rectangle(rect.Left, rect.Top + level * headerRowHeight,
+                                    bounds[last].Right - rect.Left, headerRowHeight), span.Label, true, false);
+                            }
+                    }
+                }
+
+                // Draw a crisp bottom border under the header band and a subtle divider between row axis and values
+                using (var dividerPen = new Pen(AppTheme.DividerColor))
+                {
+                    e.Graphics.DrawLine(dividerPen, 0, ColumnHeadersHeight - 1, ClientSize.Width, ColumnHeadersHeight - 1);
+                    if (rowAxisCount > 0 && rowAxisCount < ordered.Length)
+                    {
+                        var lastAxisRect = GetCellDisplayRectangle(ordered[rowAxisCount - 1].Index, -1, true);
+                        if (lastAxisRect.Width > 0)
+                            e.Graphics.DrawLine(dividerPen, lastAxisRect.Right - 1, 0, lastAxisRect.Right - 1, ClientSize.Height);
+                    }
                 }
             }
 
@@ -691,6 +1012,21 @@ namespace TabularEditor.UI
             }
         }
 
+        internal static bool MatchesFuzzyInOrder(string label, string[] terms, CompareInfo comparison)
+        {
+            if (string.IsNullOrEmpty(label)) return false;
+            var start = 0;
+            foreach (var term in terms)
+            {
+                var index = comparison.IndexOf(label, term, start, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace);
+                if (index < 0) return false;
+                start = Math.Min(label.Length, index + term.Length);
+            }
+            return true;
+        }
+
+        internal static readonly Regex FuzzySearchTerms = new Regex(@"[\p{L}\p{M}\p{N}]+", RegexOptions.Compiled);
+
         private sealed class Field
         {
             public Field(TabularNamedObject item, string label, PivotFilterDialog.Filter filter = null, string displayName = null)
@@ -708,84 +1044,470 @@ namespace TabularEditor.UI
             public override string ToString() => Filter == null ? Label : $"{Label} {Filter.Summary}";
         }
 
-        private sealed class FieldShelf : GroupBox
+        private sealed class DoubleBufferedListBox : ListBox
         {
-            private static readonly Regex SearchTerms = new Regex(@"[\p{L}\p{M}\p{N}]+", RegexOptions.Compiled);
-            private readonly ComboBox picker = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };
-            private readonly ListBox list = new ListBox
+            public DoubleBufferedListBox()
             {
-                Dock = DockStyle.Fill, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, AllowDrop = true
-            };
-            private readonly Button addFilter;
+                DoubleBuffered = true;
+                HandleCreated += (s, e) => AppTheme.ApplyScrollBarTheme(this);
+            }
+
+            protected override void OnPaintBackground(PaintEventArgs pevent)
+            {
+                // Handled per-item / empty area in WndProc or DrawItem to eliminate flicker
+            }
+        }
+
+        /// <summary>
+        /// Rounded searchable dropdown matching the Workspace / Semantic Model dropdowns in PowerBiBrowserPanel,
+        /// with built-in fuzzy (MatchesInOrder) search.
+        /// </summary>
+        private sealed class FieldPickerDropdown : Control
+        {
+            private readonly ToolStripDropDown popup;
+            private readonly ToolStripControlHost popupHost;
+            private readonly Panel popupContent;
+            private readonly Panel searchHost;
+            private readonly TextBox searchBox;
+            private readonly DoubleBufferedListBox listBox;
+            private readonly string placeholder;
+            private List<Field> allItems = new List<Field>();
+            private List<Field> filteredItems = new List<Field>();
+            private bool hovered;
+            private int hoveredListIndex = -1;
+
+            public event Action PopupOpening;
+            public event Action<Field> ItemChosen;
+
+            public FieldPickerDropdown(string placeholder)
+            {
+                this.placeholder = placeholder;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+                Cursor = Cursors.Hand;
+                Height = 27;
+                TabStop = true;
+
+                searchBox = new TextBox
+                {
+                    BorderStyle = BorderStyle.None,
+                    Anchor = AnchorStyles.Left | AnchorStyles.Right
+                };
+                searchHost = new Panel
+                {
+                    Dock = DockStyle.Top,
+                    Height = 28
+                };
+                searchHost.Controls.Add(searchBox);
+                searchHost.Paint += PaintSearchHost;
+                searchHost.Resize += (s, e) => CenterSearchBox();
+                searchBox.FontChanged += (s, e) => CenterSearchBox();
+                CenterSearchBox();
+
+                listBox = new DoubleBufferedListBox
+                {
+                    Dock = DockStyle.Fill,
+                    BorderStyle = BorderStyle.None,
+                    IntegralHeight = false,
+                    DrawMode = DrawMode.OwnerDrawFixed,
+                    ItemHeight = 24
+                };
+
+                var spacer = new Panel { Dock = DockStyle.Top, Height = 5 };
+                popupContent = new Panel { Padding = new Padding(6) };
+                popupContent.Controls.Add(listBox);
+                popupContent.Controls.Add(spacer);
+                popupContent.Controls.Add(searchHost);
+
+                popupHost = new ToolStripControlHost(popupContent)
+                {
+                    Margin = Padding.Empty,
+                    Padding = Padding.Empty,
+                    AutoSize = false
+                };
+                popup = new ToolStripDropDown
+                {
+                    Padding = new Padding(1),
+                    AutoSize = true,
+                    DropShadowEnabled = true
+                };
+                popup.Items.Add(popupHost);
+                popup.Opened += (s, e) =>
+                {
+                    searchBox.Text = string.Empty;
+                    ApplyFilter();
+                    searchBox.Focus();
+                    Invalidate();
+                };
+                popup.Closed += (s, e) =>
+                {
+                    hoveredListIndex = -1;
+                    Invalidate();
+                };
+
+                searchBox.TextChanged += (s, e) => ApplyFilter();
+                searchBox.KeyDown += OnSearchKeyDown;
+                listBox.DrawItem += OnDrawListItem;
+                listBox.MouseMove += OnListMouseMove;
+                listBox.MouseLeave += (s, e) =>
+                {
+                    var prev = hoveredListIndex;
+                    hoveredListIndex = -1;
+                    InvalidateListItem(prev);
+                };
+                listBox.MouseClick += (s, e) => CommitSelectionFromIndex(listBox.IndexFromPoint(e.Location));
+                listBox.KeyDown += (s, e) =>
+                {
+                    if (e.KeyCode == Keys.Enter)
+                    {
+                        CommitSelectionFromIndex(listBox.SelectedIndex);
+                        e.Handled = true;
+                    }
+                    else if (e.KeyCode == Keys.Escape)
+                    {
+                        popup.Close();
+                        e.Handled = true;
+                    }
+                };
+
+                Disposed += (s, e) => popup.Dispose();
+                ApplyTheme();
+            }
+
+            public void SetItems(IEnumerable<Field> items)
+            {
+                allItems = items?.ToList() ?? new List<Field>();
+                ApplyFilter();
+            }
+
+            public void ClosePopup()
+            {
+                if (popup.Visible) popup.Close();
+            }
+
+            public void ApplyTheme()
+            {
+                var dark = AppTheme.IsDark;
+                popup.BackColor = AppTheme.DividerColor;
+                popupContent.BackColor = dark ? AppTheme.Surface : SystemColors.Window;
+                searchHost.BackColor = popupContent.BackColor;
+                searchBox.BackColor = dark ? AppTheme.Window : SystemColors.Window;
+                searchBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+                CenterSearchBox();
+                listBox.BackColor = dark ? AppTheme.Surface : SystemColors.Window;
+                listBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+                AppTheme.ApplyScrollBarTheme(listBox);
+                searchBox.SetCueBanner("Search fields...");
+                Invalidate();
+                popupContent.Invalidate(true);
+            }
+
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hovered = true; Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovered = false; Invalidate(); }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                if (e.Button != MouseButtons.Left || !Enabled) return;
+                Focus();
+                TogglePopup();
+            }
+
+            protected override void OnKeyDown(KeyEventArgs e)
+            {
+                base.OnKeyDown(e);
+                if (!Enabled) return;
+                if (e.KeyCode == Keys.Down || e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
+                {
+                    TogglePopup();
+                    e.Handled = true;
+                }
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var dark = AppTheme.IsDark;
+                var bg = !Enabled
+                    ? (dark ? AppTheme.Surface : AppTheme.LightSurface)
+                    : (popup.Visible || hovered)
+                        ? (dark ? AppTheme.Raised : AppTheme.LightHover)
+                        : (dark ? AppTheme.Surface : Color.FromArgb(248, 250, 252));
+                var border = popup.Visible
+                    ? AppTheme.AccentColor
+                    : hovered
+                        ? (dark ? Color.FromArgb(90, 102, 118) : Color.FromArgb(180, 192, 206))
+                        : AppTheme.DividerColor;
+
+                e.Graphics.Clear(Parent?.BackColor ?? (dark ? AppTheme.Window : SystemColors.Window));
+                var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+                var prev = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                try
+                {
+                    using (var path = AppTheme.CreateRoundedRect(rect, 4))
+                    {
+                        using (var fill = new SolidBrush(bg))
+                            e.Graphics.FillPath(fill, path);
+                        using (var pen = new Pen(border))
+                            e.Graphics.DrawPath(pen, path);
+                    }
+
+                    var arrowColor = !Enabled
+                        ? (dark ? AppTheme.Muted : AppTheme.LightMuted)
+                        : (dark ? AppTheme.Muted : Color.FromArgb(90, 100, 114));
+                    var cx = Width - 13;
+                    var cy = Height / 2;
+                    using (var pen = new Pen(arrowColor, 1.35f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                        e.Graphics.DrawLines(pen, new[] { new PointF(cx - 3.5f, cy - 1.5f), new PointF(cx, cy + 2f), new PointF(cx + 3.5f, cy - 1.5f) });
+                }
+                finally
+                {
+                    e.Graphics.SmoothingMode = prev;
+                }
+
+                var textColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+                var textBounds = new Rectangle(8, 1, Math.Max(0, Width - 26), Math.Max(0, Height - 2));
+                TextRenderer.DrawText(e.Graphics, placeholder, Font, textBounds, textColor,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            }
+
+            private void TogglePopup()
+            {
+                if (popup.Visible)
+                {
+                    popup.Close();
+                    return;
+                }
+
+                PopupOpening?.Invoke();
+                var scale = DeviceDpi / 96.0;
+                listBox.ItemHeight = Math.Max(22, (int)Math.Round(24 * scale));
+                var maxTextWidth = allItems.Select(f => TextRenderer.MeasureText(f.Label, Font).Width + 32)
+                    .DefaultIfEmpty(Width).Max();
+                var popupWidth = Math.Min((int)Math.Round(420 * scale), Math.Max(Width, Math.Max((int)Math.Round(240 * scale), maxTextWidth)));
+                var visibleRows = Math.Max(1, Math.Min(10, Math.Max(filteredItems.Count, allItems.Count)));
+                var popupHeight = searchHost.Height + 5 + visibleRows * listBox.ItemHeight + 14;
+                popupContent.Size = new Size(popupWidth, popupHeight);
+                popupHost.Size = popupContent.Size;
+                ApplyTheme();
+                popup.Show(this, new Point(0, Height + 2));
+            }
+
+            private void ApplyFilter()
+            {
+                var text = (searchBox.Text ?? string.Empty).Trim();
+                var terms = string.IsNullOrEmpty(text)
+                    ? Array.Empty<string>()
+                    : FuzzySearchTerms.Matches(text).Cast<Match>().Select(m => m.Value).ToArray();
+                var comparison = CultureInfo.CurrentCulture.CompareInfo;
+
+                filteredItems = terms.Length == 0
+                    ? allItems.ToList()
+                    : allItems.Where(item => MatchesFuzzyInOrder(item.Label, terms, comparison)).ToList();
+
+                listBox.BeginUpdate();
+                try
+                {
+                    listBox.Items.Clear();
+                    foreach (var item in filteredItems)
+                        listBox.Items.Add(item);
+                    if (filteredItems.Count > 0)
+                        listBox.SelectedIndex = 0;
+                }
+                finally
+                {
+                    listBox.EndUpdate();
+                }
+            }
+
+            private void OnSearchKeyDown(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Down)
+                {
+                    if (listBox.Items.Count > 0)
+                        listBox.SelectedIndex = Math.Min(listBox.Items.Count - 1, listBox.SelectedIndex + 1);
+                    e.Handled = true;
+                }
+                else if (e.KeyCode == Keys.Up)
+                {
+                    if (listBox.Items.Count > 0)
+                        listBox.SelectedIndex = Math.Max(0, listBox.SelectedIndex - 1);
+                    e.Handled = true;
+                }
+                else if (e.KeyCode == Keys.Enter)
+                {
+                    CommitSelectionFromIndex(listBox.SelectedIndex);
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                }
+                else if (e.KeyCode == Keys.Escape)
+                {
+                    popup.Close();
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                }
+            }
+
+            private void CommitSelectionFromIndex(int index)
+            {
+                if (index < 0 || index >= filteredItems.Count) return;
+                var chosen = filteredItems[index];
+                popup.Close();
+                ItemChosen?.Invoke(chosen);
+            }
+
+            private void OnListMouseMove(object sender, MouseEventArgs e)
+            {
+                var idx = listBox.IndexFromPoint(e.Location);
+                if (idx != hoveredListIndex)
+                {
+                    var prev = hoveredListIndex;
+                    hoveredListIndex = idx;
+                    InvalidateListItem(prev);
+                    InvalidateListItem(idx);
+                }
+            }
+
+            private void InvalidateListItem(int index)
+            {
+                if (index >= 0 && index < listBox.Items.Count)
+                    listBox.Invalidate(listBox.GetItemRectangle(index));
+            }
+
+            private void OnDrawListItem(object sender, DrawItemEventArgs e)
+            {
+                var dark = AppTheme.IsDark;
+                var bg = dark ? AppTheme.Surface : SystemColors.Window;
+                using (var clear = new SolidBrush(bg))
+                    e.Graphics.FillRectangle(clear, e.Bounds);
+
+                if (e.Index < 0 || e.Index >= filteredItems.Count) return;
+
+                var isSelected = (e.State & DrawItemState.Selected) != 0;
+                var isHovered = e.Index == hoveredListIndex;
+                if (isSelected || isHovered)
+                {
+                    var fill = isSelected
+                        ? (dark ? AppTheme.Selection : AppTheme.LightSelection)
+                        : (dark ? AppTheme.Raised : AppTheme.LightHover);
+                    var pill = new Rectangle(e.Bounds.X + 2, e.Bounds.Y + 1, Math.Max(1, e.Bounds.Width - 5), Math.Max(1, e.Bounds.Height - 2));
+                    var prev = e.Graphics.SmoothingMode;
+                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    try
+                    {
+                        using (var path = AppTheme.CreateRoundedRect(pill, 4))
+                        using (var brush = new SolidBrush(fill))
+                            e.Graphics.FillPath(brush, path);
+                    }
+                    finally
+                    {
+                        e.Graphics.SmoothingMode = prev;
+                    }
+                }
+
+                var textColor = dark ? AppTheme.Text : SystemColors.WindowText;
+                var textRect = new Rectangle(e.Bounds.X + 8, e.Bounds.Y, Math.Max(0, e.Bounds.Width - 14), e.Bounds.Height);
+                TextRenderer.DrawText(e.Graphics, filteredItems[e.Index].Label, Font, textRect, textColor,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            }
+
+            private void CenterSearchBox()
+            {
+                const int padX = 8;
+                var tbHeight = searchBox.PreferredHeight;
+                var y = Math.Max(2, (searchHost.Height - tbHeight) / 2);
+                searchBox.SetBounds(padX, y, Math.Max(20, searchHost.Width - padX * 2), tbHeight);
+            }
+
+            private void PaintSearchHost(object sender, PaintEventArgs e)
+            {
+                var dark = AppTheme.IsDark;
+                var rect = new Rectangle(0, 0, Math.Max(1, searchHost.Width - 1), Math.Max(1, searchHost.Height - 1));
+                var prev = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                try
+                {
+                    using (var path = AppTheme.CreateRoundedRect(rect, 4))
+                    {
+                        using (var fill = new SolidBrush(dark ? AppTheme.Window : SystemColors.Window))
+                            e.Graphics.FillPath(fill, path);
+                        using (var pen = new Pen(AppTheme.DividerColor))
+                            e.Graphics.DrawPath(pen, path);
+                    }
+                }
+                finally
+                {
+                    e.Graphics.SmoothingMode = prev;
+                }
+            }
+        }
+
+        private sealed class FieldShelf : Panel
+        {
+            private readonly string title;
+            private readonly bool isFilter;
             private readonly bool axis;
+            private readonly FieldPickerDropdown picker;
+            private readonly DoubleBufferedListBox list;
             private Point dragStart;
             private int dragIndex = -1;
             private int insertionIndex = -1;
-            private bool updatingPicker;
+            private int hoveredIndex = -1;
+            private int hoveredAction; // 0 = none, 1 = remove, 2 = edit
+            private Rectangle clearBounds;
+            private bool clearHovered;
             private Field pendingChoice;
 
-            public FieldShelf(string title, bool isFilter = false, bool axis = false)
+            public FieldShelf(string title, string placeholder, bool isFilter = false, bool axis = false)
             {
+                this.title = title;
+                this.isFilter = isFilter;
                 this.axis = axis;
-                Text = title;
+
+                DoubleBuffered = true;
                 Dock = DockStyle.Fill;
-                var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = isFilter ? 2 : 1, RowCount = 2 };
-                layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                layout.Controls.Add(picker, 0, 0);
-                if (isFilter)
+                Margin = new Padding(4, 0, 4, 0);
+                Padding = new Padding(10, 30, 10, 8);
+
+                picker = new FieldPickerDropdown(placeholder) { Dock = DockStyle.Top };
+                var spacer = new Panel { Dock = DockStyle.Top, Height = 6 };
+                list = new DoubleBufferedListBox
                 {
-                    layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-                    addFilter = new Button { Text = "Add", AutoSize = true, Enabled = false };
-                    layout.Controls.Add(addFilter, 1, 0);
-                    addFilter.Click += (sender, args) => CommitChoice(FilterChoice);
-                    picker.SelectedIndexChanged += (sender, args) => UpdateAddFilter();
-                    picker.TextChanged += (sender, args) => UpdateAddFilter();
-                }
-                layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-                layout.Controls.Add(list, 0, 1);
-                layout.SetColumnSpan(list, layout.ColumnCount);
-                Controls.Add(layout);
+                    Dock = DockStyle.Fill,
+                    BorderStyle = BorderStyle.None,
+                    IntegralHeight = false,
+                    DrawMode = DrawMode.OwnerDrawFixed,
+                    AllowDrop = true
+                };
+
+                Controls.Add(list);
+                Controls.Add(spacer);
+                Controls.Add(picker);
 
                 picker.AccessibleName = $"Search {title.ToLowerInvariant()} fields";
-                picker.HandleCreated += (sender, args) => picker.SetCueBanner("Search fields");
                 list.AccessibleName = "Selected " + title.ToLowerInvariant();
                 list.AccessibleDescription = isFilter
                     ? "Press Enter to edit the selected filter or Delete to remove it."
                     : "Drag to reorder fields. Press Delete to remove the selected field.";
-                picker.TextUpdate += (sender, args) =>
-                {
-                    if (updatingPicker) return;
-                    var text = picker.Text;
-                    // Let the native combo box finish committing its selection before deciding to reopen the list.
-                    picker.BeginInvoke((Action)(() =>
-                    {
-                        if (picker.IsDisposed || pendingChoice != null || !picker.ContainsFocus ||
-                            picker.Text != text || SelectedChoice != null) return;
-                        RefreshSearch();
-                        RestoreSearchCursor();
-                    }));
-                };
-                picker.KeyDown += (sender, args) =>
-                {
-                    if (args.KeyCode != Keys.Enter) return;
-                    if (isFilter) return;
-                    var choice = (picker.DroppedDown ? CurrentChoice : SelectedChoice) ??
-                        (picker.Items.Count == 1 && !string.IsNullOrWhiteSpace(picker.Text) ? (Field)picker.Items[0] : null);
-                    if (choice == null) return;
-                    CommitChoice(choice);
-                    args.SuppressKeyPress = true;
-                };
-                picker.DropDown += (sender, args) =>
-                {
-                    if (!updatingPicker) PickerOpening?.Invoke(this);
-                };
-                if (!isFilter) picker.SelectionChangeCommitted += (sender, args) => CommitChoice(CurrentChoice);
-                list.FontChanged += (sender, args) => list.ItemHeight = list.Font.Height + 8;
-                list.ItemHeight = list.Font.Height + 8;
+
+                picker.PopupOpening += () => PickerOpening?.Invoke(this);
+                picker.ItemChosen += CommitChoice;
+
+                list.FontChanged += (sender, args) => list.ItemHeight = Math.Max(26, list.Font.Height + 10);
+                list.ItemHeight = Math.Max(26, list.Font.Height + 10);
                 list.DrawItem += DrawField;
                 list.MouseDown += StartDrag;
-                list.MouseMove += DragField;
+                list.MouseDoubleClick += OnListDoubleClick;
+                list.MouseMove += OnListMouseMove;
+                list.MouseLeave += (sender, args) =>
+                {
+                    if (hoveredIndex != -1 || hoveredAction != 0)
+                    {
+                        var prev = hoveredIndex;
+                        hoveredIndex = -1;
+                        hoveredAction = 0;
+                        InvalidateListItem(prev);
+                    }
+                };
                 list.MouseUp += (sender, args) => dragIndex = -1;
                 list.DragOver += UpdateDropTarget;
                 list.DragLeave += (sender, args) => SetInsertionIndex(-1);
@@ -798,43 +1520,259 @@ namespace TabularEditor.UI
                     else return;
                     args.SuppressKeyPress = true;
                 };
+                list.Paint += (s, e) => DrawEmptyHint(e.Graphics);
+
+                MouseMove += OnHeaderMouseMove;
+                MouseLeave += (s, e) =>
+                {
+                    if (clearHovered) { clearHovered = false; Cursor = Cursors.Default; Invalidate(); }
+                };
+                MouseDown += OnHeaderMouseDown;
             }
 
-            private static Rectangle RemoveBounds(Rectangle item) =>
-                new Rectangle(item.Right - item.Height, item.Top, item.Height, item.Height);
+            public void ApplyTheme()
+            {
+                var dark = AppTheme.IsDark;
+                BackColor = dark ? AppTheme.Window : SystemColors.Window;
+                ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+                list.BackColor = BackColor;
+                list.ForeColor = ForeColor;
+                foreach (Control c in Controls)
+                    if (c is Panel) c.BackColor = BackColor;
+                AppTheme.ApplyScrollBarTheme(list);
+                picker.ApplyTheme();
+                Invalidate(true);
+            }
 
-            private static Rectangle EditBounds(Rectangle item) =>
-                new Rectangle(item.Right - 2 * item.Height, item.Top, item.Height, item.Height);
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var dark = AppTheme.IsDark;
+                var outerBg = Parent?.BackColor ?? (dark ? AppTheme.Surface : AppTheme.LightSurface);
+                e.Graphics.Clear(outerBg);
+
+                var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+                var prev = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                try
+                {
+                    using (var path = AppTheme.CreateRoundedRect(rect, 6))
+                    {
+                        using (var fill = new SolidBrush(BackColor))
+                            e.Graphics.FillPath(fill, path);
+                        using (var pen = new Pen(AppTheme.DividerColor))
+                            e.Graphics.DrawPath(pen, path);
+                    }
+                }
+                finally
+                {
+                    e.Graphics.SmoothingMode = prev;
+                }
+
+                // Card header title + count pill + Clear action
+                var headerRect = new Rectangle(10, 6, Math.Max(0, Width - 20), 20);
+                using (var titleFont = new Font(Font, FontStyle.Bold))
+                {
+                    var titleColor = dark ? AppTheme.Text : Color.FromArgb(38, 46, 58);
+                    TextRenderer.DrawText(e.Graphics, title, titleFont, headerRect, titleColor,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+
+                    if (list.Items.Count > 0)
+                    {
+                        var titleSize = TextRenderer.MeasureText(e.Graphics, title, titleFont, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                        var countText = list.Items.Count.ToString(CultureInfo.InvariantCulture);
+                        var pillW = Math.Max(18, TextRenderer.MeasureText(countText, Font).Width + 6);
+                        var pillRect = new Rectangle(headerRect.Left + titleSize.Width + 2, headerRect.Top + 2, pillW, 16);
+                        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                        using (var pillPath = AppTheme.CreateRoundedRect(pillRect, 8))
+                        using (var pillBrush = new SolidBrush(dark ? AppTheme.Selection : AppTheme.LightSelection))
+                            e.Graphics.FillPath(pillBrush, pillPath);
+                        e.Graphics.SmoothingMode = prev;
+                        TextRenderer.DrawText(e.Graphics, countText, Font, pillRect,
+                            dark ? AppTheme.AccentColor : Color.FromArgb(30, 95, 168),
+                            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+
+                        var clearSize = TextRenderer.MeasureText("Clear", Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                        clearBounds = new Rectangle(headerRect.Right - clearSize.Width - 2, headerRect.Top, clearSize.Width + 2, headerRect.Height);
+                        var clearColor = clearHovered ? AppTheme.AccentColor : (dark ? AppTheme.Muted : AppTheme.LightMuted);
+                        TextRenderer.DrawText(e.Graphics, "Clear", Font, clearBounds, clearColor,
+                            TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                    }
+                    else
+                    {
+                        clearBounds = Rectangle.Empty;
+                    }
+                }
+            }
+
+            private void OnHeaderMouseMove(object sender, MouseEventArgs e)
+            {
+                var hit = !clearBounds.IsEmpty && clearBounds.Contains(e.Location);
+                if (hit != clearHovered)
+                {
+                    clearHovered = hit;
+                    Cursor = hit ? Cursors.Hand : Cursors.Default;
+                    Invalidate(clearBounds);
+                }
+            }
+
+            private void OnHeaderMouseDown(object sender, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left && !clearBounds.IsEmpty && clearBounds.Contains(e.Location))
+                {
+                    list.Items.Clear();
+                    Invalidate();
+                    PickerOpening?.Invoke(this);
+                    Changed?.Invoke();
+                }
+            }
+
+            private void DrawEmptyHint(Graphics g)
+            {
+                if (list.Items.Count > 0) return;
+                var hint = isFilter ? "No filters applied" : "No fields selected";
+                var color = AppTheme.IsDark ? Color.FromArgb(100, 110, 124) : Color.FromArgb(152, 162, 176);
+                TextRenderer.DrawText(g, hint, Font, list.ClientRectangle, color,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            }
+
+            private static Rectangle ChipBounds(Rectangle item) =>
+                new Rectangle(item.Left, item.Top + 2, Math.Max(1, item.Width - 2), Math.Max(1, item.Height - 4));
+
+            private static Rectangle RemoveBounds(Rectangle item)
+            {
+                var chip = ChipBounds(item);
+                var size = chip.Height - 2;
+                return new Rectangle(chip.Right - size - 2, chip.Top + 1, size, size);
+            }
+
+            private static Rectangle EditBounds(Rectangle item)
+            {
+                var remove = RemoveBounds(item);
+                return new Rectangle(remove.Left - remove.Width - 2, remove.Top, remove.Width, remove.Height);
+            }
 
             private void DrawField(object sender, DrawItemEventArgs args)
             {
-                if (args.Index < 0) return;
-                var selected = (args.State & DrawItemState.Selected) != 0;
                 var dark = AppTheme.IsDark;
-                var background = selected ? (dark ? AppTheme.Selection : SystemColors.Highlight) : list.BackColor;
-                var foreground = selected && !dark ? SystemColors.HighlightText : list.ForeColor;
-                using (var brush = new SolidBrush(background)) args.Graphics.FillRectangle(brush, args.Bounds);
+                using (var clear = new SolidBrush(list.BackColor))
+                    args.Graphics.FillRectangle(clear, args.Bounds);
+
+                if (args.Index < 0 || args.Index >= list.Items.Count) return;
+
+                var selected = (args.State & DrawItemState.Selected) != 0;
+                var hovered = args.Index == hoveredIndex;
+                var chip = ChipBounds(args.Bounds);
+                var chipFill = selected
+                    ? (dark ? AppTheme.Selection : AppTheme.LightSelection)
+                    : hovered
+                        ? (dark ? AppTheme.Raised : AppTheme.LightHover)
+                        : (dark ? AppTheme.Surface : Color.FromArgb(245, 247, 250));
+                var chipBorder = selected
+                    ? AppTheme.AccentColor
+                    : AppTheme.DividerColor;
+                var foreground = dark ? AppTheme.Text : Color.FromArgb(28, 34, 42);
+
+                var prev = args.Graphics.SmoothingMode;
+                args.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                try
+                {
+                    using (var path = AppTheme.CreateRoundedRect(chip, 4))
+                    {
+                        using (var fill = new SolidBrush(chipFill))
+                            args.Graphics.FillPath(fill, path);
+                        using (var pen = new Pen(chipBorder))
+                            args.Graphics.DrawPath(pen, path);
+                    }
+                }
+                finally
+                {
+                    args.Graphics.SmoothingMode = prev;
+                }
+
                 var remove = RemoveBounds(args.Bounds);
                 var field = (Field)list.Items[args.Index];
                 var edit = EditBounds(args.Bounds);
-                var label = Rectangle.FromLTRB(args.Bounds.Left + 4, args.Bounds.Top,
-                    field.Filter == null ? remove.Left : edit.Left, args.Bounds.Bottom);
+                var label = Rectangle.FromLTRB(chip.Left + 8, chip.Top,
+                    (field.Filter == null ? remove.Left : edit.Left) - 2, chip.Bottom);
                 var textFlags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
                 if (label.Width > 0)
                     TextRenderer.DrawText(args.Graphics, field.ToString(), args.Font, label, foreground,
                         textFlags | TextFormatFlags.EndEllipsis);
-                TextRenderer.DrawText(args.Graphics, "×", args.Font, remove, foreground,
+
+                if (hovered && hoveredAction == 1)
+                {
+                    using (var hoverBrush = new SolidBrush(dark ? Color.FromArgb(90, 220, 76, 76) : Color.FromArgb(35, 210, 50, 50)))
+                        args.Graphics.FillRectangle(hoverBrush, remove);
+                }
+                var removeColor = (hovered && hoveredAction == 1)
+                    ? (dark ? Color.FromArgb(255, 130, 130) : Color.FromArgb(196, 43, 28))
+                    : (dark ? AppTheme.Muted : AppTheme.LightMuted);
+                TextRenderer.DrawText(args.Graphics, "×", args.Font, remove, removeColor,
                     textFlags | TextFormatFlags.HorizontalCenter);
+
                 if (field.Filter != null)
-                    TextRenderer.DrawText(args.Graphics, "✎", args.Font, edit, foreground,
+                {
+                    if (hovered && hoveredAction == 2)
+                    {
+                        using (var hoverBrush = new SolidBrush(dark ? Color.FromArgb(70, 86, 156, 214) : Color.FromArgb(30, 0, 103, 192)))
+                            args.Graphics.FillRectangle(hoverBrush, edit);
+                    }
+                    var editColor = (hovered && hoveredAction == 2)
+                        ? AppTheme.AccentColor
+                        : (dark ? AppTheme.Muted : AppTheme.LightMuted);
+                    TextRenderer.DrawText(args.Graphics, "✎", args.Font, edit, editColor,
                         textFlags | TextFormatFlags.HorizontalCenter);
+                }
+
                 if (insertionIndex == args.Index || (insertionIndex == list.Items.Count && args.Index == list.Items.Count - 1))
                 {
-                    var y = insertionIndex == args.Index ? args.Bounds.Top : args.Bounds.Bottom - 1;
-                    using (var pen = new Pen(dark ? AppTheme.Accent : SystemColors.Highlight, 2))
-                        args.Graphics.DrawLine(pen, args.Bounds.Left, y, args.Bounds.Right, y);
+                    var y = insertionIndex == args.Index ? args.Bounds.Top + 1 : args.Bounds.Bottom - 2;
+                    using (var pen = new Pen(AppTheme.AccentColor, 2))
+                        args.Graphics.DrawLine(pen, args.Bounds.Left + 2, y, args.Bounds.Right - 4, y);
                 }
-                args.DrawFocusRectangle();
+            }
+
+            private void InvalidateListItem(int index)
+            {
+                if (index >= 0 && index < list.Items.Count)
+                    list.Invalidate(list.GetItemRectangle(index));
+            }
+
+            private void OnListMouseMove(object sender, MouseEventArgs args)
+            {
+                if (dragIndex >= 0 && args.Button == MouseButtons.Left)
+                {
+                    DragField(sender, args);
+                    return;
+                }
+
+                var idx = list.IndexFromPoint(args.Location);
+                var action = 0;
+                if (idx >= 0 && idx < list.Items.Count)
+                {
+                    var bounds = list.GetItemRectangle(idx);
+                    var field = (Field)list.Items[idx];
+                    if (RemoveBounds(bounds).Contains(args.Location)) action = 1;
+                    else if (field.Filter != null && EditBounds(bounds).Contains(args.Location)) action = 2;
+                }
+
+                if (idx != hoveredIndex || action != hoveredAction)
+                {
+                    var prev = hoveredIndex;
+                    hoveredIndex = idx;
+                    hoveredAction = action;
+                    list.Cursor = action != 0 ? Cursors.Hand : Cursors.Default;
+                    InvalidateListItem(prev);
+                    InvalidateListItem(idx);
+                }
+            }
+
+            private void OnListDoubleClick(object sender, MouseEventArgs args)
+            {
+                if (!isFilter) return;
+                var idx = list.IndexFromPoint(args.Location);
+                if (idx >= 0 && idx < list.Items.Count)
+                    QueueFilterEdit((Field)list.Items[idx]);
             }
 
             private void StartDrag(object sender, MouseEventArgs args)
@@ -904,6 +1842,8 @@ namespace TabularEditor.UI
                 drag.Source.list.Items.RemoveAt(source);
                 list.Items.Insert(target, drag.Field);
                 list.SelectedIndex = target;
+                drag.Source.Invalidate();
+                Invalidate();
                 drag.Source.PickerOpening?.Invoke(drag.Source);
                 if (drag.Source != this) PickerOpening?.Invoke(this);
                 Changed?.Invoke();
@@ -920,6 +1860,7 @@ namespace TabularEditor.UI
             {
                 list.Items.RemoveAt(index);
                 if (list.Items.Count > 0) list.SelectedIndex = Math.Min(index, list.Items.Count - 1);
+                Invalidate();
                 PickerOpening?.Invoke(this);
                 Changed?.Invoke();
             }
@@ -956,150 +1897,37 @@ namespace TabularEditor.UI
             public event Action Changed;
             public Func<Column, PivotFilterDialog.Filter, PivotFilterDialog.Filter> EditFilter { get; set; }
 
-            private Field CurrentChoice
-            {
-                get
-                {
-                    var index = picker.SelectedIndex;
-                    if (index < 0 || index >= picker.Items.Count) return null;
-                    return (Field)picker.Items[index];
-                }
-            }
-
-            private Field SelectedChoice => CurrentChoice is Field selected && picker.Text == selected.Label ? selected : null;
-
-            private Field FilterChoice => SelectedChoice ??
-                (picker.Items.Count == 1 && !string.IsNullOrWhiteSpace(picker.Text) ? (Field)picker.Items[0] : null);
-
-            private void UpdateAddFilter()
-            {
-                if (addFilter != null && !updatingPicker) addFilter.Enabled = FilterChoice != null;
-            }
-
             private void CommitChoice(Field choice)
             {
-                if (updatingPicker || pendingChoice != null || choice == null) return;
+                if (pendingChoice != null || choice == null) return;
                 pendingChoice = choice;
-                // Let the native popup finish closing before resetting its items and text.
-                picker.BeginInvoke((Action)(() =>
+                BeginInvoke((Action)(() =>
                 {
                     if (IsDisposed || !ReferenceEquals(pendingChoice, choice)) return;
                     pendingChoice = null;
-                    PickerOpening?.Invoke(this);
-                    if (!picker.Items.Cast<Field>().Any(field => ReferenceEquals(field.Object, choice.Object))) return;
                     var filter = EditFilter?.Invoke((Column)choice.Object, null);
                     if (EditFilter != null && filter == null) return;
                     list.SelectedIndex = list.Items.Add(new Field(choice.Object, choice.Label, filter));
-                    ClearPicker();
+                    Invalidate();
                     PickerOpening?.Invoke(this);
                     Changed?.Invoke();
                 }));
             }
 
-            [DllImport("user32.dll")]
-            private static extern IntPtr WindowFromPoint(Point point);
-
-            private void RestoreSearchCursor()
-            {
-                if (Cursor.Current != null) return;
-                var info = new DarkSelectorChrome.ComboBoxInfo { Size = Marshal.SizeOf<DarkSelectorChrome.ComboBoxInfo>() };
-                if (!DarkSelectorChrome.GetComboBoxInfo(picker.Handle, ref info)) return;
-                var target = WindowFromPoint(Cursor.Position);
-                if (target == IntPtr.Zero) return;
-                // Restore only the cursor over this search control, without changing the Windows pointer setting.
-                if (target == info.EditHandle) Cursor.Current = Cursors.IBeam;
-                else if (target == info.ComboHandle || target == info.ListHandle) Cursor.Current = Cursors.Arrow;
-            }
-
-            private void RefreshSearch()
-            {
-                if (updatingPicker) return;
-                var text = picker.Text;
-                var caret = picker.SelectionStart;
-                PickerOpening?.Invoke(this);
-                updatingPicker = true;
-                try
-                {
-                    var showResults = picker.Items.Count > 0;
-                    if (picker.DroppedDown != showResults) picker.DroppedDown = showResults;
-                    if (picker.SelectedIndex >= picker.Items.Count) picker.SelectedIndex = -1;
-                    picker.Text = text;
-                    picker.SelectionStart = Math.Min(caret, text.Length);
-                    picker.SelectionLength = 0;
-                }
-                finally
-                {
-                    updatingPicker = false;
-                }
-                UpdateAddFilter();
-            }
-
             public void SetChoices(IEnumerable<Field> choices)
             {
-                var selected = SelectedChoice;
-                var text = picker.Text;
-                var caret = picker.SelectionStart;
-                var selectionLength = picker.SelectionLength;
-                var terms = selected == null ? SearchTerms.Matches(text).Cast<Match>().Select(match => match.Value).ToArray()
-                    : Array.Empty<string>();
-                var comparison = CultureInfo.CurrentCulture.CompareInfo;
-                var added = Fields.Select(field => field.Object).ToArray();
-                var available = choices.Where(field => !added.Contains(field.Object) &&
-                    MatchesInOrder(field.Label, terms, comparison)).ToArray();
-                if (available.Length == picker.Items.Count && available.Zip(picker.Items.Cast<Field>(),
-                    (next, current) => ReferenceEquals(next.Object, current.Object) && next.Label == current.Label).All(same => same))
-                    return;
-                updatingPicker = true;
-                picker.BeginUpdate();
-                try
-                {
-                    // Closing the native list can restore its old selection. Close it before discarding all choices.
-                    if (available.Length == 0 && picker.DroppedDown) picker.DroppedDown = false;
-                    picker.SelectedIndex = -1;
-                    picker.Items.Clear();
-                    picker.Items.AddRange(available);
-                    picker.SelectedItem = available.FirstOrDefault(field => ReferenceEquals(field.Object, selected?.Object));
-                    picker.Text = text;
-                    picker.SelectionStart = Math.Min(caret, text.Length);
-                    picker.SelectionLength = Math.Min(selectionLength, text.Length - picker.SelectionStart);
-                    picker.DropDownWidth = Math.Max(picker.Width, available.Select(field =>
-                        TextRenderer.MeasureText(field.Label, picker.Font).Width + 24)
-                        .DefaultIfEmpty(picker.Width).Max());
-                }
-                finally
-                {
-                    picker.EndUpdate();
-                    updatingPicker = false;
-                }
-                UpdateAddFilter();
-            }
-
-            private static bool MatchesInOrder(string label, string[] terms, CompareInfo comparison)
-            {
-                var start = 0;
-                foreach (var term in terms)
-                {
-                    var index = comparison.IndexOf(label, term, start, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace);
-                    if (index < 0) return false;
-                    start = Math.Min(label.Length, index + term.Length);
-                }
-                return true;
-            }
-
-            private void ClearPicker()
-            {
-                picker.DroppedDown = false;
-                picker.SelectedIndex = -1;
-                picker.Items.Clear();
-                picker.Text = string.Empty;
-                UpdateAddFilter();
+                var added = new HashSet<TabularNamedObject>(Fields.Select(field => field.Object));
+                var available = choices.Where(field => !added.Contains(field.Object)).ToArray();
+                picker.SetItems(available);
             }
 
             public void Reset()
             {
                 pendingChoice = null;
-                ClearPicker();
+                picker.ClosePopup();
+                picker.SetItems(Array.Empty<Field>());
                 list.Items.Clear();
+                Invalidate();
             }
         }
     }

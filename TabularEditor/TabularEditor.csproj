@@ -308,6 +308,7 @@
     <Compile Include="TextServices\DaxFunctionCatalog.cs" />
     <Compile Include="TextServices\ColorLiterals.cs" />
     <Compile Include="TextServices\ExpressionParser.cs" />
+    <Compile Include="TextServices\LocalDaxFormatter.cs" />
     <Compile Include="UI\DaxIntelliSense.cs" />
     <Compile Include="UI\DaxQueryEditor.cs" />
     <Compile Include="UI\FilterCalendar.cs" />
@@ -337,6 +338,7 @@
     <Compile Include="UI\ModelDiagram\LayoutNameDialog.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="UI\ModernControls.cs" />
     <Compile Include="UI\PivotView.cs" />
     <Compile Include="UI\PivotFilterDialog.cs" />
     <Compile Include="UI\RefreshHistory.cs" />

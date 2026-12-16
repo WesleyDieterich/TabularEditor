@@ -106,6 +106,7 @@
     <Compile Include="TabularUITree\LinqFilterTests.cs" />
     <Compile Include="TabularUITree\GetPathTests.cs" />
     <Compile Include="CLITests.cs" />
+    <Compile Include="LocalDaxFormatterTests.cs" />
     <Compile Include="ScriptHelperTests.cs" />
     <Compile Include="UpdateServiceTests.cs" />
     <None Include="packages.config" />

@@ -221,11 +221,11 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             AppTheme.ApplyContextMenu(tvModel.ContextMenuStrip);
             UI.ApplyEditorTheme();
             daxQueryTabs.ApplyTheme();
-            AppTheme.ApplyWorkspaceControl(pivotView);
+            pivotView.ApplyTheme();
             modelDiagram.ApplyTheme();
             lineageView.ApplyTheme();
             exploreDataTabs.ApplyTheme();
-            AppTheme.ApplyWorkspaceControl(refreshHistory);
+            refreshHistory.ApplyTheme();
             workspaceTabs.ApplyTheme();
             powerBiBrowser?.ApplyTheme();
             txtFilter.ApplyTheme();
@@ -1167,29 +1167,27 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private void actExpressionFormatDAX_Execute(object sender, EventArgs e)
         {
-            if (Policies.Instance.DisableWebDaxFormatter || string.IsNullOrEmpty(txtExpression.Text)) return;
+            if (string.IsNullOrEmpty(txtExpression.Text)) return;
 
-            using (var hg = new Hourglass())
+            var newline = txtExpression.Text.StartsWith("\n") || txtExpression.Text.StartsWith("\r\n");
+            try
             {
-                var textToFormat = ScriptHelper.PrepareForDaxFormatter(txtExpression.Text, UI.ExpressionEditor_Current is Function, out var firstComments);
-                var newline = txtExpression.Text.StartsWith("\n") || txtExpression.Text.StartsWith("\r\n");
-                try
+                var formatted = TextServices.LocalDaxFormatter.Format(
+                    txtExpression.Text,
+                    Preferences.Current.UseSemicolonsAsSeparators,
+                    shortFormat: true,
+                    skipSpaceAfterFunctionName: Preferences.Current.DaxFormatterSkipSpaceAfterFunctionName);
+                if (string.IsNullOrWhiteSpace(formatted))
                 {
-                    var result = TabularEditor.Dax.DaxFormatterProxy.Instance.FormatDax(textToFormat, Preferences.Current.UseSemicolonsAsSeparators, sender == actExpressionFormatDAXShort, Preferences.Current.DaxFormatterSkipSpaceAfterFunctionName).FormattedDax;
-                    if (string.IsNullOrWhiteSpace(result))
-                    {
-                        lblStatus.Text = "Could not format DAX (invalid syntax).";
-                        return;
-                    }
-                    lblStatus.Text = "DAX formatted successfully";
-                    txtExpression.Text = (newline ? "\n" : "") +
-                        ScriptHelper.ExtractFromDaxFormatter(result, UI.ExpressionEditor_Current is Function, firstComments);
-                    result.Substring(6).Trim();
+                    lblStatus.Text = "Could not format DAX.";
+                    return;
                 }
-                catch (Exception ex)
-                {
-                    lblStatus.Text = "Could not format DAX (" + ex.Message + ").";
-                }
+                lblStatus.Text = "DAX formatted successfully";
+                txtExpression.Text = (newline ? "\n" : "") + formatted;
+            }
+            catch (Exception ex)
+            {
+                lblStatus.Text = "Could not format DAX (" + ex.Message + ").";
             }
         }
 
@@ -1380,11 +1378,6 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private void FormMain_Shown(object sender, EventArgs e)
         {
-            if (Policies.Instance.DisableWebDaxFormatter)
-            {
-                formatDAXToolStripMenuItem.Visible = false;
-                btnFormatDAX.Visible = false;
-            }
             if (Policies.Instance.DisableCSharpScripts)
             {
                 tabCodeEditors.TabPages.Remove(pgCSharpScript);
@@ -1624,6 +1617,11 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 _ = daxQueryEditor.ExecuteAsync();
                 return true;
             }
+            if (keyData == Keys.F6 && tabCodeEditors.SelectedTab == pgDaxScript)
+            {
+                daxQueryEditor?.FormatDax();
+                return true;
+            }
 
             if (keyData == Keys.F5 && tabCodeEditors.SelectedTab == pgPivot)
             {
@@ -1745,9 +1743,5 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             BPAForm.ShowBPA();
         }
 
-        private void btnFormatDAX_ButtonClick(object sender, EventArgs e)
-        {
-            actExpressionFormatDAX.DoExecute();
-        }
     }
 }

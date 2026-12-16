@@ -79,12 +79,14 @@ namespace TabularEditor.UI.Lineage
         private LineageTab menuTab;
         private bool syncingToolbar;
 
-        private readonly ToolStrip toolbar;
-        private readonly ToolStripComboBox cmbDirection;
-        private readonly ToolStripComboBox cmbDepth;
-        private readonly ToolStripButton btnFit;
-        private readonly ToolStripButton btnRefresh;
-        private readonly ToolStripLabel lblStats;
+        private readonly ModernCommandBar toolbar;
+        private readonly Label lblDir;
+        private readonly ModernDropdown cmbDirection;
+        private readonly Label lblDepth;
+        private readonly ModernDropdown cmbDepth;
+        private readonly ModernButton btnFit;
+        private readonly ModernButton btnRefresh;
+        private readonly Label lblStats;
         private readonly LineageCanvas canvas;
 
         public LineageView(Func<TabularModelHandler> getHandler)
@@ -111,22 +113,11 @@ namespace TabularEditor.UI.Lineage
 
             InitTabMenu();
 
-            toolbar = new AppTheme.BorderlessToolStrip
-            {
-                Dock = DockStyle.Top,
-                GripStyle = ToolStripGripStyle.Hidden,
-                Padding = new Padding(8, 3, 8, 3)
-            };
+            toolbar = new ModernCommandBar();
 
-            var lblDir = new ToolStripLabel("Direction:") { Margin = new Padding(0, 1, 4, 1) };
-            cmbDirection = new ToolStripComboBox
-            {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Width = 105,
-                Margin = new Padding(0, 1, 8, 1)
-            };
-            cmbDirection.Items.AddRange(new object[] { "Both", "Upstream", "Downstream" });
-            cmbDirection.SelectedIndex = 0;
+            lblDir = new Label { Text = "Direction", AutoSize = true };
+            cmbDirection = new ModernDropdown();
+            cmbDirection.SetItems(new[] { "Both", "Upstream", "Downstream" }, 0);
             cmbDirection.SelectedIndexChanged += (s, e) =>
             {
                 if (syncingToolbar || activeTab == null) return;
@@ -134,15 +125,9 @@ namespace TabularEditor.UI.Lineage
                 RebuildActiveTabGraph();
             };
 
-            var lblDepth = new ToolStripLabel("Depth:") { Margin = new Padding(4, 1, 4, 1) };
-            cmbDepth = new ToolStripComboBox
-            {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Width = 86,
-                Margin = new Padding(0, 1, 8, 1)
-            };
-            cmbDepth.Items.AddRange(new object[] { "Full", "1 level", "2 levels", "3 levels" });
-            cmbDepth.SelectedIndex = 0;
+            lblDepth = new Label { Text = "Depth", AutoSize = true };
+            cmbDepth = new ModernDropdown();
+            cmbDepth.SetItems(new[] { "Full", "1 level", "2 levels", "3 levels" }, 0);
             cmbDepth.SelectedIndexChanged += (s, e) =>
             {
                 if (syncingToolbar || activeTab == null) return;
@@ -150,34 +135,18 @@ namespace TabularEditor.UI.Lineage
                 RebuildActiveTabGraph();
             };
 
-            btnFit = new ToolStripButton("Fit to View", null, (s, e) => canvas.FitToView())
-            {
-                Padding = new Padding(6, 2, 6, 2),
-                Margin = new Padding(4, 1, 4, 1)
-            };
-            btnRefresh = new ToolStripButton("Refresh", null, (s, e) => RebuildActiveTabGraph())
-            {
-                Padding = new Padding(6, 2, 6, 2),
-                Margin = new Padding(4, 1, 4, 1)
-            };
+            btnFit = new ModernButton("Fit to View", primary: false);
+            btnFit.Click += (s, e) => canvas.FitToView();
+            btnRefresh = new ModernButton("Refresh", primary: false);
+            btnRefresh.Click += (s, e) => RebuildActiveTabGraph();
 
-            lblStats = new ToolStripLabel(string.Empty)
-            {
-                Alignment = ToolStripItemAlignment.Right,
-                Margin = new Padding(0, 1, 4, 1)
-            };
+            lblStats = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
 
-            toolbar.Items.AddRange(new ToolStripItem[]
+            toolbar.Controls.AddRange(new Control[]
             {
-                lblDir, cmbDirection,
-                new ToolStripSeparator(),
-                lblDepth, cmbDepth,
-                new ToolStripSeparator(),
-                btnFit,
-                new ToolStripSeparator(),
-                btnRefresh,
-                lblStats
+                lblDir, cmbDirection, lblDepth, cmbDepth, btnFit, btnRefresh, lblStats
             });
+            toolbar.Resize += (s, e) => LayoutToolbar();
 
             canvas = new LineageCanvas();
             canvas.FocusObjectRequested += obj => ShowLineage(obj);
@@ -194,7 +163,38 @@ namespace TabularEditor.UI.Lineage
 
             Disposed += (s, e) => tabMenu.Dispose();
 
+            LayoutToolbar();
             ApplyTheme();
+        }
+
+        private void LayoutToolbar()
+        {
+            var scale = DeviceDpi / 96.0;
+            var h = Math.Max(26, (int)Math.Round(28 * scale));
+            var y = (toolbar.Height - h) / 2;
+            var x = toolbar.Padding.Left;
+            var gap = Math.Max(6, (int)Math.Round(8 * scale));
+
+            var dirSize = lblDir.PreferredSize;
+            lblDir.Location = new Point(x, (toolbar.Height - dirSize.Height) / 2);
+            x = lblDir.Right + 6;
+            cmbDirection.SetBounds(x, y, Math.Max(104, (int)Math.Round(112 * scale)), h);
+            x = cmbDirection.Right + gap * 2;
+
+            var depthSize = lblDepth.PreferredSize;
+            lblDepth.Location = new Point(x, (toolbar.Height - depthSize.Height) / 2);
+            x = lblDepth.Right + 6;
+            cmbDepth.SetBounds(x, y, Math.Max(88, (int)Math.Round(94 * scale)), h);
+            x = cmbDepth.Right + gap * 2;
+
+            btnFit.SetBounds(x, y, btnFit.PreferredWidth(), h);
+            x = btnFit.Right + gap;
+            btnRefresh.SetBounds(x, y, btnRefresh.PreferredWidth(), h);
+
+            var statsSize = lblStats.PreferredSize;
+            lblStats.Location = new Point(
+                Math.Max(btnRefresh.Right + gap, toolbar.Width - toolbar.Padding.Right - statsSize.Width),
+                (toolbar.Height - statsSize.Height) / 2);
         }
 
         private void InitTabMenu()
@@ -346,16 +346,26 @@ namespace TabularEditor.UI.Lineage
 
         public void ApplyTheme()
         {
-            BackColor = AppTheme.IsDark ? AppTheme.Window : SystemColors.Control;
+            var dark = AppTheme.IsDark;
+            BackColor = dark ? AppTheme.Window : SystemColors.Control;
             tabStrip.BackColor = DaxQueryTabs.TabBackColor(false);
             AppTheme.ApplyScrollBarTheme(tabStrip);
             tabStrip.Invalidate();
-            if (!AppTheme.IsDark)
-                toolbar.Renderer = AppTheme.LightWorkspaceRenderer;
-            AppTheme.ApplyWorkspaceControl(this);
+            toolbar.ApplyTheme();
+            lblDir.BackColor = toolbar.BackColor;
+            lblDir.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblDepth.BackColor = toolbar.BackColor;
+            lblDepth.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblStats.BackColor = toolbar.BackColor;
+            lblStats.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            cmbDirection.ApplyTheme();
+            cmbDepth.ApplyTheme();
+            btnFit.ApplyTheme();
+            btnRefresh.ApplyTheme();
             AppTheme.ApplyContextMenu(tabMenu);
             foreach (var tab in tabs) UpdateTabVisual(tab);
             canvas.ApplyTheme();
+            LayoutToolbar();
         }
 
         private LineageDirection SelectedDirection
@@ -408,6 +418,7 @@ namespace TabularEditor.UI.Lineage
             var graph = tab.Graph;
             lblStats.Text = $"{graph.Nodes.Count} object{(graph.Nodes.Count == 1 ? "" : "s")} · {graph.Edges.Count} link{(graph.Edges.Count == 1 ? "" : "s")}" +
                 (graph.Truncated ? " (truncated)" : "");
+            LayoutToolbar();
             canvas.SetGraph(graph, fitToView: true);
         }
     }

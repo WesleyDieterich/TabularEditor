@@ -25,26 +25,9 @@ namespace TabularEditor
             var measures = GetModelWithMeasures(5);
 
             var timer = DateTime.Now;
-            ScriptHelper.FormatDax(measures[0].Expression);
-            Assert.IsTrue((DateTime.Now - timer).TotalSeconds < 0.1, "No throttling for first few calls");
-
-            timer = DateTime.Now;
-            ScriptHelper.FormatDax(measures[1].Expression);
-            Assert.IsTrue((DateTime.Now - timer).TotalSeconds < 0.1, "No throttling for first few calls");
-
-            timer = DateTime.Now;
-            ScriptHelper.FormatDax(measures[2].Expression);
-            Assert.IsTrue((DateTime.Now - timer).TotalSeconds < 0.1, "No throttling for first few calls");
-
-            timer = DateTime.Now;
-            ScriptHelper.FormatDax(measures[3].Expression);
-            Assert.IsTrue((DateTime.Now - timer).TotalSeconds > 1.5, "Throttling after first 3 calls");
-
-            timer = DateTime.Now;
-            ScriptHelper.FormatDax(measures[4].Expression);
-            Assert.IsTrue((DateTime.Now - timer).TotalSeconds > 1.5, "Throttling after first 3 calls");
-
-            mockCommandLine.Verify(c => c.Warning(It.IsAny<string>()), Times.Once, "Deprecation warning must have been called exactly once");
+            for (var i = 0; i < measures.Count; i++)
+                ScriptHelper.FormatDax(measures[i].Expression);
+            Assert.IsTrue((DateTime.Now - timer).TotalSeconds < 1.0, "Offline formatting should not throttle");
         }
 
         [TestMethod]

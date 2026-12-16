@@ -226,27 +226,6 @@ namespace TabularEditor.Scripting
         [ScriptMethod][Obsolete]
         public static string FormatDax(string dax, bool shortFormat = false, bool skipSpaceAfterFunctionName = false)
         {
-            if (Policies.Instance.DisableWebDaxFormatter) throw new Exception("DAX formatting disabled through policy.");
-
-            daxFormatterDirectCalls++;
-            if(daxFormatterDirectCalls > 3 && !daxFormatterWarningShown)
-            {
-                if(Program.CommandLineMode)
-                    Warning("This script is making multiple calls to the \"FormatDax\" method, which has been deprecated! Calls will be throttled to not overload the DaxFormatter.com service. To avoid throttling, please change your script to use the FormatDax extension method going forward. For more information, see: https://docs.tabulareditor.com/FormatDax.html");
-                else
-                {
-                    var mr = MessageBox.Show("This script is making multiple calls to the \"FormatDax\" method, which has been deprecated! Calls will be throttled to not overload the DaxFormatter.com service. To avoid throttling, please change your script to use the FormatDax extension method going forward.\n\nFor more information, see:\n\nhttps://docs.tabulareditor.com/FormatDax\n\nContinue script execution?", "FormatDax method deprecated!", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                    if (mr == DialogResult.No) throw new ScriptCanceledException();
-                }
-                daxFormatterWarningShown = true;
-            }
-            // To avoid overloading the DaxFormatter service, let's add a 5 second delay if less than 5 seconds have passed since the last call:
-            if(daxFormatterWarningShown && (DateTime.Now - daxFormatterLastCall).TotalSeconds < 5.0)
-            {
-                Thread.Sleep(5000);
-            }
-            daxFormatterLastCall = DateTime.Now;
-
             var textToFormat = PrepareForDaxFormatter(dax, false, out var firstComments);
             try
             {
@@ -265,8 +244,6 @@ namespace TabularEditor.Scripting
 
         public static void BeforeScriptExecution()
         {
-            daxFormatterWarningShown = false;
-            daxFormatterDirectCalls = 0;
             objectsFlaggedForFormatting.Clear();
         }
         public static void AfterScriptExecution()
@@ -277,9 +254,6 @@ namespace TabularEditor.Scripting
             }
             objectsFlaggedForFormatting.Clear();
         }
-        private static bool daxFormatterWarningShown = false;
-        private static int daxFormatterDirectCalls = 0;
-        private static DateTime daxFormatterLastCall = DateTime.MinValue;
         private static HashSet<IDaxDependantObject> objectsFlaggedForFormatting = new HashSet<IDaxDependantObject>();
 
         [ScriptMethod]
