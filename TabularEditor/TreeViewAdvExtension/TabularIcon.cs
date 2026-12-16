@@ -42,7 +42,8 @@ namespace TabularEditor.UI.Tree
         protected override Image GetIcon(TreeNodeAdv node)
         {
             var iconIndex = GetIconIndex(node.Tag as ITabularNamedObject, node.IsExpanded);
-            return iconIndex >= 0 ? Images[iconIndex] : base.GetIcon(node);
+            if (iconIndex < 0) return base.GetIcon(node);
+            return ModernIcons.GetTreeIcon(iconIndex) ?? Images[iconIndex];
         }
 
         public static int GetIconIndex(ITabularObject obj, bool isExpanded = false)
@@ -93,11 +94,13 @@ namespace TabularEditor.UI.Tree
             var needsVal = (node.Tag as IExpressionObject)?.NeedsValidation ?? false;
             if (needsVal)
             {
-                context.Graphics.DrawImage(Images[TabularIcons.ICON_QUESTION], 4 + context.Bounds.Left, 3 + context.Bounds.Top);
+                var badge = ModernIcons.GetTreeIcon(TabularIcons.ICON_QUESTION) ?? Images[TabularIcons.ICON_QUESTION];
+                context.Graphics.DrawImage(badge, 4 + context.Bounds.Left, 3 + context.Bounds.Top);
             }
             else if (!string.IsNullOrEmpty(err))
             {
-                context.Graphics.DrawImage(Images[TabularIcons.ICON_WARNING], 3 + context.Bounds.Left, 3 + context.Bounds.Top);
+                var badge = ModernIcons.GetTreeIcon(TabularIcons.ICON_WARNING) ?? Images[TabularIcons.ICON_WARNING];
+                context.Graphics.DrawImage(badge, 3 + context.Bounds.Left, 3 + context.Bounds.Top);
             }
         }
 

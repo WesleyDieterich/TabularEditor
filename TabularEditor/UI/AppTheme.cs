@@ -546,6 +546,36 @@ namespace TabularEditor.UI
             protected abstract Color CheckedBorder { get; }
             protected abstract Color StripBorder { get; }
             protected abstract Color SeparatorColor { get; }
+            protected abstract Color CheckGlyphColor { get; }
+
+            protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+            {
+                var box = Rectangle.Inflate(e.ImageRectangle, 2, 2);
+                FillRoundedButton(e.Graphics, box, CheckedFill, CheckedBorder, 4);
+                if (e.Item.Image != null) return;
+
+                var prev = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                try
+                {
+                    var r = e.ImageRectangle;
+                    var cx = r.Left + r.Width / 2f;
+                    var cy = r.Top + r.Height / 2f;
+                    using (var pen = new Pen(CheckGlyphColor, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    {
+                        e.Graphics.DrawLines(pen, new[]
+                        {
+                            new PointF(cx - 3.6f, cy + 0.2f),
+                            new PointF(cx - 1.0f, cy + 2.8f),
+                            new PointF(cx + 3.8f, cy - 2.6f)
+                        });
+                    }
+                }
+                finally
+                {
+                    e.Graphics.SmoothingMode = prev;
+                }
+            }
 
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
             {
@@ -634,6 +664,7 @@ namespace TabularEditor.UI
             protected override Color CheckedBorder => SystemInformation.HighContrast ? SystemColors.HighlightText : Color.FromArgb(166, 198, 232);
             protected override Color StripBorder => SystemInformation.HighContrast ? SystemColors.ControlDark : LightBorder;
             protected override Color SeparatorColor => SystemInformation.HighContrast ? SystemColors.ControlDark : LightBorder;
+            protected override Color CheckGlyphColor => SystemColors.ControlText;
         }
 
         private sealed class LightColors : ProfessionalColorTable
@@ -686,10 +717,12 @@ namespace TabularEditor.UI
             protected override Color CheckedBorder => Color.FromArgb(88, 128, 170);
             protected override Color StripBorder => Border;
             protected override Color SeparatorColor => Border;
+            protected override Color CheckGlyphColor => Text;
 
             protected override void OnRenderItemImage(ToolStripItemImageRenderEventArgs e)
             {
-                if (e.Image is Bitmap bitmap && bitmap.Width <= 32 && bitmap.Height <= 32)
+                if (e.Image is Bitmap bitmap && !ReferenceEquals(bitmap.Tag, ModernIcons.GeneratedTag) &&
+                    bitmap.Width <= 32 && bitmap.Height <= 32)
                 {
                     var image = softenedIcons.GetValue(bitmap, SoftenIconHighlights);
                     if (!ReferenceEquals(image, bitmap))
@@ -774,6 +807,9 @@ namespace TabularEditor.UI
             public override Color ButtonPressedGradientBegin => Selection;
             public override Color ButtonPressedGradientMiddle => Selection;
             public override Color ButtonPressedGradientEnd => Selection;
+            public override Color CheckBackground => Selection;
+            public override Color CheckPressedBackground => Selection;
+            public override Color CheckSelectedBackground => Selection;
         }
     }
 

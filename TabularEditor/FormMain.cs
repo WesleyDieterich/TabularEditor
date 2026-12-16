@@ -207,10 +207,71 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             exploreDataTabs.ApplyTheme();
             AppTheme.ApplyWorkspaceControl(refreshHistory);
             workspaceTabs.ApplyTheme();
+            ApplyModernIcons();
             splitContainer1.Invalidate();
             splitContainer2.Invalidate();
             lblModelPane.Invalidate();
             lblPropertyContext.Invalidate();
+        }
+
+        internal int ToolbarIconSize => Math.Max(18, (int)Math.Round(18 * DeviceDpi / 96.0));
+
+        private void ApplyModernIcons()
+        {
+            var iconSize = ToolbarIconSize;
+            foreach (var strip in new ToolStrip[] { toolStrip2, toolModelSearch, toolStrip3, toolStrip4, toolPropertiesPane })
+                strip.ImageScalingSize = new Size(iconSize, iconSize);
+
+            actOpenFile.Image = ModernIcons.Get(IconKind.OpenFile, iconSize);
+            actOpenDB.Image = ModernIcons.Get(IconKind.OpenDatabase, iconSize);
+            var saveKind = UI?.File_SaveMode == ModelSourceType.Database ? IconKind.SaveToDB
+                : (UI?.File_SaveMode == ModelSourceType.Folder || UI?.File_SaveMode == ModelSourceType.TMDL) ? IconKind.SaveFolder
+                : IconKind.Save;
+            actSave.Image = ModernIcons.Get(saveKind, iconSize);
+            actDeploy.Image = ModernIcons.Get(IconKind.Deploy, iconSize);
+            actDelete.Image = ModernIcons.Get(IconKind.Delete, iconSize);
+            actUndo.Image = ModernIcons.Get(IconKind.Undo, iconSize);
+            actRedo.Image = ModernIcons.Get(IconKind.Redo, iconSize);
+            actExpressionAcceptEdit.Image = ModernIcons.Get(IconKind.Accept, iconSize);
+            actExpressionCancelEdit.Image = ModernIcons.Get(IconKind.Cancel, iconSize);
+            actGotoDef.Image = ModernIcons.Get(IconKind.GoToDef, iconSize);
+            actFind.Image = ModernIcons.Get(IconKind.Find, iconSize);
+            actReplace.Image = ModernIcons.Get(IconKind.Replace, iconSize);
+            actComment.Image = ModernIcons.Get(IconKind.Comment, iconSize);
+            actUncomment.Image = ModernIcons.Get(IconKind.Uncomment, iconSize);
+            actBack.Image = ModernIcons.Get(IconKind.Back, iconSize);
+            actForward.Image = ModernIcons.Get(IconKind.Forward, iconSize);
+            actExecuteScript.Image = ModernIcons.Get(IconKind.Run, iconSize);
+            actSaveMacro.Image = ModernIcons.Get(IconKind.Add, iconSize);
+            actOpenScript.Image = ModernIcons.Get(IconKind.OpenFile, iconSize);
+            actSaveScript.Image = ModernIcons.Get(IconKind.Save, iconSize);
+            actToggleFilter.Image = ModernIcons.Get(IconKind.Filter, iconSize);
+            actSearchFlat.Image = ModernIcons.Get(IconKind.FlatList, iconSize);
+            actSearchParent.Image = ModernIcons.Get(IconKind.SearchParent, iconSize);
+            actSearchChild.Image = ModernIcons.Get(IconKind.SearchChild, iconSize);
+            actExpandAll.Image = ModernIcons.Get(IconKind.ExpandAll, iconSize);
+            actCollapseAll.Image = ModernIcons.Get(IconKind.CollapseAll, iconSize);
+            actToggleOrderByName.Image = ModernIcons.Get(IconKind.SortAlpha, iconSize);
+            actToggleHidden.Image = ModernIcons.Get(IconKind.Hidden, iconSize);
+            actToggleDisplayFolders.Image = ModernIcons.Get(IconKind.FolderOpen, iconSize);
+            actToggleMeasures.Image = ModernIcons.Get(IconKind.Measure, iconSize);
+            actToggleColumns.Image = ModernIcons.Get(IconKind.Column, iconSize);
+            actToggleHierarchies.Image = ModernIcons.Get(IconKind.Hierarchy, iconSize);
+            actToggleAllObjectTypes.Image = ModernIcons.Get(IconKind.AllObjectTypes, iconSize);
+            actToggleInfoColumns.Image = ModernIcons.Get(IconKind.InfoColumns, iconSize);
+            actTogglePartitions.Image = ModernIcons.Get(IconKind.Partition, iconSize);
+            actToggleCalendars.Image = ModernIcons.Get(IconKind.Calendar, iconSize);
+            actCut.Image = ModernIcons.Get(IconKind.Cut, iconSize);
+            actCopy.Image = ModernIcons.Get(IconKind.Copy, iconSize);
+            actPaste.Image = ModernIcons.Get(IconKind.Paste, iconSize);
+            actOpenBPA.Image = ModernIcons.Get(IconKind.Bpa, iconSize);
+
+            btnFormatDAX.Image = ModernIcons.Get(IconKind.FormatDax, iconSize);
+            formatDAXToolStripMenuItem.Image = ModernIcons.Get(IconKind.FormatDax, iconSize);
+            btnUndoErrors.Image = ModernIcons.Get(IconKind.Undo, iconSize);
+            btnDeleteMacro.Image = ModernIcons.Get(IconKind.Delete, iconSize);
+
+            tvModel.Invalidate();
         }
 
         internal void DefineInDaxQuery(string definition)
@@ -755,8 +816,8 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private void FormMain_Load(object sender, EventArgs e)
         {
-            actTogglePartitions.Image = tabularTreeImages.Images["partition"];
-            actToggleCalendars.Image = tabularTreeImages.Images["calendar"];
+            actTogglePartitions.Image = ModernIcons.Get(IconKind.Partition, ToolbarIconSize);
+            actToggleCalendars.Image = ModernIcons.Get(IconKind.Calendar, ToolbarIconSize);
 
             // Populate list of recent files...
             PopulateRecentFilesList();

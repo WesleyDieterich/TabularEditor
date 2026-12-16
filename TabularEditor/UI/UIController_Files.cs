@@ -163,32 +163,33 @@ namespace TabularEditor.UI
                 _file_SaveMode = value;
 
                 var actSave = UI.FormMain.actSave;
+                var iconSize = UI.FormMain.ToolbarIconSize;
                 switch (_file_SaveMode)
                 {
                     case TOMWrapper.ModelSourceType.Database:
                         actSave.Text = "&Save";
                         actSave.ToolTipText = "Saves the changes to the connected database (Ctrl+S)";
-                        actSave.Image = Resources.SaveToDB;
+                        actSave.Image = ModernIcons.Get(IconKind.SaveToDB, iconSize);
                         break;
                     case TOMWrapper.ModelSourceType.File:
                         actSave.Text = "&Save";
                         actSave.ToolTipText = "Saves the changes back to the currently loaded .bim file (Ctrl+S)";
-                        actSave.Image = Resources.SaveToFile;
+                        actSave.Image = ModernIcons.Get(IconKind.Save, iconSize);
                         break;
                     case TOMWrapper.ModelSourceType.Folder:
                         actSave.Text = "&Save";
                         actSave.ToolTipText = "Saves the changes back to the currently loaded model folder structure (Ctrl+S)";
-                        actSave.Image = Resources.SaveFolderTree;
+                        actSave.Image = ModernIcons.Get(IconKind.SaveFolder, iconSize);
                         break;
                     case TOMWrapper.ModelSourceType.TMDL:
                         actSave.Text = "&Save";
                         actSave.ToolTipText = "Saves the changes back to the currently loaded TMDL folder structure (Ctrl+S)";
-                        actSave.Image = Resources.SaveFolderTree;
+                        actSave.Image = ModernIcons.Get(IconKind.SaveFolder, iconSize);
                         break;
                     case TOMWrapper.ModelSourceType.Pbit:
                         actSave.Text = "&Save";
                         actSave.ToolTipText = "Saves the changes back to the currently loaded Power BI Template (Ctrl+S)";
-                        actSave.Image = Resources.SaveToPBI;
+                        actSave.Image = ModernIcons.Get(IconKind.Save, iconSize);
                         break;
                 }
             }

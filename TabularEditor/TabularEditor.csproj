@@ -306,6 +306,7 @@
     <Compile Include="UI\FilterDump.cs" />
     <Compile Include="UI\DaxQueryTabs.cs" />
     <Compile Include="UI\WorkspaceTabManager.cs" />
+    <Compile Include="UI\ModernIcons.cs" />
     <Compile Include="UI\EditorScrollBars.cs" />
     <Compile Include="UI\EditorWordWrap.cs" />
     <Compile Include="UI\ColorChipStyle.cs" />
