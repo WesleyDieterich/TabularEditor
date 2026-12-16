@@ -49,7 +49,7 @@ namespace TabularEditor.UI.Actions
 
         protected override void OnUpdate(EventArgs e)
         {
-            Enabled = (ActiveTextBox != null && ActiveTextBox.SelectionLength > 0) || 
+            Enabled = (ActiveTextBox != null && ActiveTextBox.HasSelection) || 
                 (TreeHasFocus && UIController.Current.Selection.All(obj => obj is IClonableObject));
             base.OnUpdate(e);
         }

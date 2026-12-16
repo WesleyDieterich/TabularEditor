@@ -153,8 +153,9 @@
     <Reference Include="Crad.Windows.Forms.Actions, Version=2.0.0.0, Culture=neutral, PublicKeyToken=81de48f2c6979a5b, processorArchitecture=MSIL">
       <HintPath>..\packages\ActionListWinForms.2.0.0\lib\net45\Crad.Windows.Forms.Actions.dll</HintPath>
     </Reference>
-    <Reference Include="FastColoredTextBox, Version=2.16.24.0, Culture=neutral, PublicKeyToken=fb8aa12b994ef61b, processorArchitecture=MSIL">
-      <HintPath>..\packages\FCTB.2.16.24\lib\FastColoredTextBox.dll</HintPath>
+    <Reference Include="ScintillaNET, Version=3.6.3.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>..\packages\jacobslusser.ScintillaNET.3.6.3\lib\net40\ScintillaNET.dll</HintPath>
+      <Private>True</Private>
     </Reference>
     <Reference Include="Microsoft.Data.ConnectionUI.Dialog, Version=0.0.0.0, Culture=neutral, PublicKeyToken=f4ca07f51760da93, processorArchitecture=MSIL">
       <HintPath>..\packages\DataConnectionDialog.1.2\lib\Microsoft.Data.ConnectionUI.Dialog.dll</HintPath>
@@ -309,9 +310,7 @@
     <Compile Include="UI\WorkspaceTabManager.cs" />
     <Compile Include="UI\ModernIcons.cs" />
     <Compile Include="UI\PowerBiBrowserPanel.cs" />
-    <Compile Include="UI\EditorScrollBars.cs" />
     <Compile Include="UI\EditorWordWrap.cs" />
-    <Compile Include="UI\ColorChipStyle.cs" />
     <Compile Include="UI\ColorPickerPopup.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -510,16 +509,14 @@
     <Compile Include="UI\Extensions\DoubleBufferedGridView.cs">
       <SubType>Component</SubType>
     </Compile>
-    <Compile Include="UI\Extensions\FCTB\FastColoredTextBox.cs">
-      <SubType>UserControl</SubType>
+    <Compile Include="UI\Extensions\WatermarkTextBox.cs" />
+    <Compile Include="UI\EditorCompletionPopup.cs" />
+    <Compile Include="UI\ScintillaCodeEditor.cs">
+      <SubType>Component</SubType>
     </Compile>
-    <Compile Include="UI\Extensions\FCTB\ReplaceForm.cs">
+    <Compile Include="UI\EditorFindReplaceDialog.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="UI\Extensions\FCTB\ReplaceForm.Designer.cs">
-      <DependentUpon>ReplaceForm.cs</DependentUpon>
-    </Compile>
-    <Compile Include="UI\Extensions\WatermarkTextBox.cs" />
     <Compile Include="UI\Hourglass.cs" />
     <Compile Include="UI\SaveAsDialog.cs" />
     <Compile Include="UI\Dialogs\SchemaDiffDialog.cs">
@@ -807,9 +804,6 @@
     </EmbeddedResource>
     <EmbeddedResource Include="UI\Dialogs\SelectDatabaseForm.resx">
       <DependentUpon>SelectDatabaseForm.cs</DependentUpon>
-    </EmbeddedResource>
-    <EmbeddedResource Include="UI\Extensions\FCTB\ReplaceForm.resx">
-      <DependentUpon>ReplaceForm.cs</DependentUpon>
     </EmbeddedResource>
     <None Include="app.config" />
     <None Include="packages.config">

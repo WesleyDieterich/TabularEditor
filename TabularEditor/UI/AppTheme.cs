@@ -6,7 +6,6 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
-using FastColoredTextBoxNS;
 using TabularEditor.UIServices;
 
 namespace TabularEditor.UI
@@ -48,71 +47,6 @@ namespace TabularEditor.UI
         private static readonly ToolStripRenderer Renderer = new DarkRenderer();
         private static readonly ToolStripRenderer LightMenuRenderer = new ModernLightRenderer();
         internal static ToolStripRenderer LightWorkspaceRenderer => LightMenuRenderer;
-        private static readonly ToolStripRenderer CompletionRenderer = new AutocompleteRenderer();
-        private static readonly ConditionalWeakTable<TextStyle, Brush> LightBrushes = new ConditionalWeakTable<TextStyle, Brush>();
-
-        internal static void ApplySyntaxColor(Style style, Brush darkBrush)
-        {
-            if (!(style is TextStyle textStyle)) return;
-            var lightBrush = LightBrushes.GetValue(textStyle, key => key.ForeBrush ?? SystemBrushes.WindowText);
-            textStyle.ForeBrush = IsDark ? darkBrush : lightBrush;
-        }
-
-        internal static void ApplyAutocomplete(AutocompleteMenu menu)
-        {
-            menu.Renderer = CompletionRenderer;
-            menu.DropShadowEnabled = false;
-            menu.BackColor = IsDark ? Surface : SystemColors.Window;
-            menu.Items.BackColor = menu.BackColor;
-            menu.Items.ForeColor = IsDark ? Text : SystemColors.WindowText;
-            // FastColoredTextBox uses a gradient for SelectedColor. Highlight the item itself instead.
-            menu.SelectedColor = Color.Transparent;
-            menu.HoveredColor = Color.Transparent;
-
-            var tip = menu.ToolTip;
-            tip.OwnerDraw = IsDark;
-            tip.BackColor = IsDark ? Raised : SystemColors.Window;
-            tip.ForeColor = IsDark ? Text : SystemColors.WindowText;
-            tip.Draw -= DrawAutocompleteToolTip;
-            tip.Draw += DrawAutocompleteToolTip;
-        }
-
-        private static Color CompletionBorder => IsDark ? Border : SystemColors.ControlDark;
-
-        private static void DrawAutocompleteToolTip(object sender, DrawToolTipEventArgs e)
-        {
-            e.DrawBackground();
-            using (var pen = new Pen(CompletionBorder))
-                e.Graphics.DrawRectangle(pen, e.Bounds.Left, e.Bounds.Top, e.Bounds.Width - 1, e.Bounds.Height - 1);
-            e.DrawText(TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-        }
-
-        private sealed class AutocompleteRenderer : ToolStripSystemRenderer
-        {
-            protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
-            {
-                using (var brush = new SolidBrush(e.ToolStrip.BackColor))
-                    e.Graphics.FillRectangle(brush, e.AffectedBounds);
-            }
-
-            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
-            {
-                var size = e.ToolStrip.ClientSize;
-                using (var pen = new Pen(CompletionBorder))
-                    e.Graphics.DrawRectangle(pen, 0, 0, size.Width - 1, size.Height - 1);
-            }
-        }
-
-        internal static Color AutocompleteItemBackground(AutocompleteItem item)
-        {
-            if (item.Parent?.Items.FocussedItem != item) return Color.Transparent;
-            return SystemInformation.HighContrast ? SystemColors.Highlight
-                : IsDark ? Selection : Color.FromArgb(222, 235, 249);
-        }
-
-        internal static Color AutocompleteItemForeground(AutocompleteItem item) =>
-            SystemInformation.HighContrast && item.Parent?.Items.FocussedItem == item
-                ? SystemColors.HighlightText : Color.Transparent;
 
         internal static void ApplyOpenForms(object sender, EventArgs e)
         {
@@ -245,7 +179,7 @@ namespace TabularEditor.UI
                 if (!visited.Add(control)) return;
 
                 // Capture ambient colors before changing the parent.
-                if (control is PropertyGrid || control is FastColoredTextBox)
+                if (control is PropertyGrid || control is ScintillaCodeEditor)
                     ApplyNestedScrollBars(control);
                 else
                     foreach (Control child in control.Controls)
@@ -319,17 +253,10 @@ namespace TabularEditor.UI
                     StyleGridCells(grid.ColumnHeadersDefaultCellStyle, Raised);
                     StyleGridCells(grid.RowHeadersDefaultCellStyle, Raised);
                 }
-                else if (control is FastColoredTextBox editor)
+                else if (control is ScintillaCodeEditor editor)
                 {
-                    editor.BackColor = Window;
-                    Set(editor.IndentBackColor, value => editor.IndentBackColor = value, Surface);
-                    Set(editor.LineNumberColor, value => editor.LineNumberColor = value, Muted);
-                    Set(editor.CaretColor, value => editor.CaretColor = value, Text);
-                    Set(editor.SelectionColor, value => editor.SelectionColor = value, Color.FromArgb(125, Selection));
-                    Set(editor.CurrentLineColor, value => editor.CurrentLineColor = value, Surface);
-                    Set(editor.PaddingBackColor, value => editor.PaddingBackColor = value, Window);
-                    Set(editor.ServiceLinesColor, value => editor.ServiceLinesColor = value, Border);
-                    Set(editor.FoldingIndicatorColor, value => editor.FoldingIndicatorColor = value, Muted);
+                    editor.ApplyTheme();
+                    restore.Add(() => { if (!editor.IsDisposed) editor.ApplyTheme(); });
                 }
                 else if (control is Button button)
                 {

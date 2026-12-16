@@ -42,7 +42,7 @@ namespace TabularEditor.UI.Actions
             {
                 var x = UIHelper.GetFocusedControl(ActionList.ContainerControl);
                 if (x is TextBoxBase) return new TextboxWrapper(x as TextBoxBase);
-                if (x is FastColoredTextBoxNS.FastColoredTextBox) return new TextboxWrapper(x as FastColoredTextBoxNS.FastColoredTextBox);
+                if (x is ScintillaCodeEditor sci) return new TextboxWrapper(sci);
                 return null;
             }
         }

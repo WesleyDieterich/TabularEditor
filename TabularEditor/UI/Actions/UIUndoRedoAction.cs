@@ -27,10 +27,10 @@ namespace TabularEditor.UI.Actions
             {
                 // Property grids handle undo/redo on their own
             }
-            else if(ctr is FastColoredTextBoxNS.FastColoredTextBox)
+            else if (ctr is ScintillaCodeEditor sci)
             {
-                if (Kind == UndoRedo.Undo) (ctr as FastColoredTextBoxNS.FastColoredTextBox).Undo();
-                else (ctr as FastColoredTextBoxNS.FastColoredTextBox).Redo();
+                if (Kind == UndoRedo.Undo) sci.Undo();
+                else sci.Redo();
             } else if(ctr is TextBoxBase)
             {
                 if (Kind == UndoRedo.Undo) (ctr as TextBoxBase).Undo();
@@ -54,11 +54,10 @@ namespace TabularEditor.UI.Actions
 
             var ctr = UIHelper.GetFocusedControl(Application.OpenForms[0]);
 
-            if (ctr is FastColoredTextBoxNS.FastColoredTextBox)
+            if (ctr is ScintillaCodeEditor sci)
             {
-                var c = ctr as FastColoredTextBoxNS.FastColoredTextBox;
                 Text = Kind == UndoRedo.Undo ? "Undo" : "Redo";
-                Enabled = Kind == UndoRedo.Undo ? c.UndoEnabled : c.RedoEnabled;
+                Enabled = Kind == UndoRedo.Undo ? sci.UndoEnabled : sci.RedoEnabled;
             } else if (ctr is TextBoxBase)
             {
                 Text = Kind == UndoRedo.Undo ? "Undo" : "Redo";

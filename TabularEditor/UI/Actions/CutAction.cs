@@ -48,7 +48,7 @@ namespace TabularEditor.UI.Actions
 
         protected override void OnUpdate(EventArgs e)
         {
-            Enabled = (ActiveTextBox != null && ActiveTextBox.SelectionLength > 0 && !ActiveTextBox.ReadOnly)
+            Enabled = (ActiveTextBox != null && ActiveTextBox.HasSelection && !ActiveTextBox.ReadOnly)
                 || (TreeHasFocus && UIController.Current.Selection.All(obj => obj.CanDelete() && obj is IClonableObject));
             base.OnUpdate(e);
         }

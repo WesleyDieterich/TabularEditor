@@ -10,6 +10,7 @@ namespace TabularEditor.UI.Actions
         bool ReadOnly { get; }
         string SelectedText { get; set; }
         int SelectionLength { get; }
+        bool HasSelection { get; }
         string Text { get; set; }
 
         void Clear();

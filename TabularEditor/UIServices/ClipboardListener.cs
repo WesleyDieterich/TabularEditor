@@ -11,8 +11,19 @@ namespace TabularEditor.UIServices
 {
     public static class ClipboardHelper
     {
+        private const uint CF_TEXT = 1;
         private const uint CF_UNICODETEXT = 13;
         private const uint GMEM_MOVEABLE = 0x0002;
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsClipboardFormatAvailable(uint format);
+
+        /// <summary>
+        /// Lock-free O(1) check for text on the Windows clipboard (never opens the clipboard or spawns a thread).
+        /// </summary>
+        public static bool HasText() =>
+            IsClipboardFormatAvailable(CF_UNICODETEXT) || IsClipboardFormatAvailable(CF_TEXT);
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]

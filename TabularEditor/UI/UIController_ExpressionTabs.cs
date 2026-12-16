@@ -88,6 +88,7 @@ namespace TabularEditor.UI
             var previous = activeExpressionTab;
             if (previous != tab)
             {
+                FlushActiveExpressionDraft();
                 LoadExpressionTab(tab);
                 if (previous != null) UpdateExpressionTab(previous);
             }
@@ -138,6 +139,7 @@ namespace TabularEditor.UI
         /// <returns>False when the drafts could not be applied (an error was shown).</returns>
         private bool SaveExpressionTabs(ExpressionTab[] candidates)
         {
+            FlushActiveExpressionDraft();
             var pending = candidates.Where(tab => tab.IsDirty).ToArray();
             if (pending.Length == 0) return true;
 
@@ -184,6 +186,7 @@ namespace TabularEditor.UI
             foreach (var tab in pending)
             {
                 tab.Drafts.Clear();
+                tab.HasPendingEdit = false;
                 tab.NewName = null;
                 UpdateExpressionTab(tab);
             }
@@ -212,6 +215,7 @@ namespace TabularEditor.UI
 
         private void CloseExpressionTab(ExpressionTab tab)
         {
+            if (tab == activeExpressionTab) FlushActiveExpressionDraft();
             if (tab.IsDirty && MessageBox.Show(UI.FormMain, $"Close “{tab.Name}” without saving?",
                 "Close expression", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 return;
@@ -224,6 +228,7 @@ namespace TabularEditor.UI
 
         private void CloseExpressionTabs(ExpressionTab[] closing, ExpressionTab keep, string prompt)
         {
+            FlushActiveExpressionDraft();
             if (closing.Length == 0) return;
             if (closing.Any(tab => tab.IsDirty)) prompt += "\r\n\r\nUnsaved changes will be lost.";
             if (MessageBox.Show(UI.FormMain, prompt, "Close expressions", MessageBoxButtons.YesNo,
@@ -251,11 +256,14 @@ namespace TabularEditor.UI
             LoadExpressionTab(null);
         }
 
-        internal bool CancelDiscardingExpressionDrafts() =>
-            expressionTabs.Any(tab => tab.IsDirty) &&
-            MessageBox.Show(UI.FormMain, "Continue without saving the changes in your expression tabs?",
-                "Unsaved expressions", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning,
-                MessageBoxDefaultButton.Button2) == DialogResult.Cancel;
+        internal bool CancelDiscardingExpressionDrafts()
+        {
+            FlushActiveExpressionDraft();
+            return expressionTabs.Any(tab => tab.IsDirty) &&
+                MessageBox.Show(UI.FormMain, "Continue without saving the changes in your expression tabs?",
+                    "Unsaved expressions", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) == DialogResult.Cancel;
+        }
 
         private sealed class ExpressionTab
         {
@@ -267,8 +275,9 @@ namespace TabularEditor.UI
             public DAXProperty Property { get; set; }
             public string NewName { get; set; }
             public Dictionary<DAXProperty, string> Drafts { get; } = new Dictionary<DAXProperty, string>();
+            public bool HasPendingEdit { get; set; }
             public string Name => NewName ?? Object.Name;
-            public bool IsDirty => NewName != null || Drafts.Count != 0;
+            public bool IsDirty => NewName != null || HasPendingEdit || Drafts.Count != 0;
 
             public ExpressionTab(IExpressionObject obj)
             {

@@ -1,93 +1,159 @@
 ﻿using Aga.Controls.Tree;
-using FastColoredTextBoxNS;
 using Microsoft.CSharp;
 using System;
 using System.CodeDom;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Drawing;
 using System.Linq;
 using System.Reflection;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 using TabularEditor.TOMWrapper;
 using TabularEditor.UI.Tree;
-using System.Collections;
 using TabularEditor.Scripting;
 
 namespace TabularEditor.UI
 {
     public partial class UIController
     {
-        AutocompleteMenu popupMenu;
+        private EditorCompletionPopup scriptCompletion;
+        private bool scriptEditorErrorsVisible;
+        private int scriptDotAnchor = -1;
+
+        readonly IntellisenseCollection currentContext = new IntellisenseCollection();
 
         private void ApplyScriptEditorTheme()
         {
-            var syntax = UI.ScriptEditor.SyntaxHighlighter;
-            AppTheme.ApplySyntaxColor(syntax.KeywordStyle, AppTheme.CodeKeyword);
-            AppTheme.ApplySyntaxColor(syntax.CommentStyle, AppTheme.CodeComment);
-            AppTheme.ApplySyntaxColor(syntax.CommentTagStyle, AppTheme.CodeComment);
-            AppTheme.ApplySyntaxColor(syntax.StringStyle, AppTheme.CodeLiteral);
-            AppTheme.ApplySyntaxColor(syntax.NumberStyle, AppTheme.CodeLiteral);
-            AppTheme.ApplySyntaxColor(syntax.ClassNameStyle, AppTheme.CodeType);
-            AppTheme.ApplySyntaxColor(syntax.AttributeStyle, AppTheme.CodeType);
-            AppTheme.ApplyAutocomplete(popupMenu);
-            AppTheme.ApplyToolTip(UI.ScriptEditor.ToolTip);
+            scriptCompletion?.ApplyTheme();
         }
-
-        private int WAVY_STYLE;
-        private bool scriptEditorErrorsVisible;
-
-        IntellisenseCollection currentContext = new IntellisenseCollection();
 
         private void ScriptEditor_Init()
         {
             UI.ScriptEditor.DragEnter += ScriptEditor_DragEnter;
             UI.ScriptEditor.DragLeave += ScriptEditor_DragLeave;
             UI.ScriptEditor.TextChanged += ScriptEditor_TextChanged;
+            UI.ScriptEditor.KeyDown += ScriptEditor_KeyDown;
+            UI.ScriptEditor.LostFocus += (s, e) => scriptCompletion?.Close();
+            UI.ScriptEditor.MouseDown += (s, e) => scriptCompletion?.Close();
 
-            WAVY_STYLE = 1 << UI.ScriptEditor.AddStyle(new WavyLineStyle(255, System.Drawing.Color.Red));
-
-            popupMenu = new AutocompleteMenu(UI.ScriptEditor);
-            popupMenu.AppearInterval = 100;
-            popupMenu.SearchPattern = @"[\w\]\)\.]";
-            popupMenu.AllowTabKey = true;
-            popupMenu.ImageList = FormMain.Singleton.tabularTreeImages;
-            //popupMenu.Items.SetAutocompleteItems(new DynamicCollection(popupMenu, UI.ScriptEditor).OrderBy(m => m.Text));
-            popupMenu.Items.SetAutocompleteItems(currentContext);
+            scriptCompletion = new EditorCompletionPopup(UI.ScriptEditor)
+            {
+                ImageList = FormMain.Singleton.tabularTreeImages
+            };
+            scriptCompletion.ItemAccepted += ScriptEditor_CompletionAccepted;
         }
 
         public void ScriptEditor_HideErrors()
         {
             if (scriptEditorErrorsVisible)
             {
-                UI.ScriptEditor.ClearStyle((StyleIndex)WAVY_STYLE);
+                UI.ScriptEditor.ClearErrorHighlights();
                 scriptEditorErrorsVisible = false;
             }
         }
 
-        private void ScriptEditor_TextChanged(object sender, TextChangedEventArgs e)
+        private void ScriptEditor_KeyDown(object sender, KeyEventArgs e)
         {
-            ScriptEditor_HideErrors();
+            if (scriptCompletion != null && scriptCompletion.HandleKeyDown(e))
+                return;
 
-            // Determine context:
-            if (UI.ScriptEditor.Selection.CharBeforeStart == '.')
+            if (e.Control && !e.Alt && !e.Shift && e.KeyCode == Keys.Space)
             {
-                currentContext.Update(UI.ScriptEditor.Text, UI.ScriptEditor.PlaceToPosition(UI.ScriptEditor.Selection.Start));
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                ShowScriptCompletion();
             }
         }
 
+        private void ScriptEditor_TextChanged(object sender, EventArgs e)
+        {
+            ScriptEditor_HideErrors();
+
+            var pos = UI.ScriptEditor.CurrentPosition;
+            if (pos > 0 && UI.ScriptEditor.GetCharAt(pos - 1) == '.')
+            {
+                scriptDotAnchor = pos;
+                currentContext.Update(UI.ScriptEditor.Text, pos);
+                if (currentContext.Count > 0)
+                    scriptCompletion.Show(currentContext, pos);
+                else
+                    scriptCompletion.Close();
+                return;
+            }
+
+            if (scriptCompletion != null && scriptCompletion.IsOpen)
+            {
+                if (scriptDotAnchor < 0 || pos < scriptDotAnchor || pos > UI.ScriptEditor.TextLength)
+                {
+                    scriptCompletion.Close();
+                    return;
+                }
+                var prefix = UI.ScriptEditor.GetTextRange(scriptDotAnchor, pos - scriptDotAnchor);
+                if (prefix.Any(c => !char.IsLetterOrDigit(c) && c != '_'))
+                {
+                    scriptCompletion.Close();
+                    return;
+                }
+                var filtered = currentContext
+                    .Where(item => item.DisplayText.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (filtered.Count > 0)
+                    scriptCompletion.Show(filtered, scriptDotAnchor);
+                else
+                    scriptCompletion.Close();
+            }
+        }
+
+        private void ShowScriptCompletion()
+        {
+            var pos = UI.ScriptEditor.CurrentPosition;
+            var text = UI.ScriptEditor.Text;
+            var start = pos;
+            while (start > 0 && (char.IsLetterOrDigit(text[start - 1]) || text[start - 1] == '_'))
+                start--;
+            if (start > 0 && text[start - 1] == '.')
+            {
+                scriptDotAnchor = start;
+                currentContext.Update(text, start);
+                var prefix = text.Substring(start, pos - start);
+                var filtered = string.IsNullOrEmpty(prefix)
+                    ? currentContext.ToList()
+                    : currentContext.Where(item => item.DisplayText.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (filtered.Count > 0)
+                    scriptCompletion.Show(filtered, start);
+                else
+                    scriptCompletion.Close();
+            }
+        }
+
+        private void ScriptEditor_CompletionAccepted(EditorCompletionItem item)
+        {
+            if (scriptDotAnchor < 0) return;
+            var pos = UI.ScriptEditor.CurrentPosition;
+            if (pos < scriptDotAnchor || pos > UI.ScriptEditor.TextLength) return;
+
+            var replacement = item.AppendParentheses ? item.InsertText + "()" : item.InsertText;
+            UI.ScriptEditor.BeginUndoAction();
+            try
+            {
+                UI.ScriptEditor.SetSelection(pos, scriptDotAnchor);
+                UI.ScriptEditor.ReplaceSelection(replacement);
+                if (item.AppendParentheses)
+                    UI.ScriptEditor.GotoPosition(scriptDotAnchor + replacement.Length - 1);
+            }
+            finally
+            {
+                UI.ScriptEditor.EndUndoAction();
+            }
+            scriptDotAnchor = -1;
+        }
 
         #region Drag drop operations
-        private void ScriptEditor_DragEnter(object sender, System.Windows.Forms.DragEventArgs e)
+        private void ScriptEditor_DragEnter(object sender, DragEventArgs e)
         {
             Tree_CurrentDragObject = e.Data;
             if (draggedNodes != null)
             {
-                // To be able to drag objects into the Expression Editor, we must temporarily swap the String contents of the Drag Data object with the DAX name to be inserted.
-                // But first, backup the current string contents, to make sure we can still retrieve it if the drag operation leaves the Expression Editor.
                 Tree_DragBackup = (string)e.Data.GetData("Text");
                 if (draggedNodes.Any(n => n.Tag is TabularNamedObject))
                 {
@@ -103,7 +169,6 @@ namespace TabularEditor.UI
 
         private void ScriptEditor_DragLeave(object sender, EventArgs e)
         {
-            // If a drag backup was set, restore the backup
             if (Tree_DragBackup != null)
             {
                 Tree_CurrentDragObject.SetData(Tree_DragBackup);
@@ -112,7 +177,7 @@ namespace TabularEditor.UI
         #endregion
 
         public bool ScriptEditor_IsExecuting { get; private set; }
-        
+
         public void ExecuteScript(string script, int offset = 0, bool undoErrors = false)
         {
             var dyn = ScriptEngine.CompileScript(script, out var compilerResults);
@@ -124,8 +189,7 @@ namespace TabularEditor.UI
                     var line = error.Line + offset - 1;
                     if (line >= 0 && line < UI.ScriptEditor.LinesCount)
                     {
-                        UI.ScriptEditor.GetLine(line).SetStyle((StyleIndex)WAVY_STYLE);
-                        UI.ScriptEditor.Refresh();
+                        UI.ScriptEditor.HighlightErrorLine(line);
                         scriptEditorErrorsVisible = true;
                         outputMessages.Add($"({ line + 1 },{ error.Column }) {(error.IsWarning ? "warning" : "error") } { error.ErrorNumber }: { error.ErrorText }");
                     }
@@ -167,8 +231,7 @@ namespace TabularEditor.UI
                     if (line >= 0 && line < UI.ScriptEditor.LinesCount)
                     {
                         msg = string.Format("Error on line {0}\n\n{1}\n{2}", line + 1, ex.GetType().Name, msg);
-                        UI.ScriptEditor.GetLine(line).SetStyle((StyleIndex)WAVY_STYLE);
-                        UI.ScriptEditor.Refresh();
+                        UI.ScriptEditor.HighlightErrorLine(line);
                         scriptEditorErrorsVisible = true;
                     }
                 }
@@ -192,49 +255,50 @@ namespace TabularEditor.UI
                 ScriptEditor_HideErrors();
                 Scripting.ScriptOutputForm.Reset();
 
-                var script = !string.IsNullOrEmpty(UI.ScriptEditor.SelectedText) ? UI.ScriptEditor.SelectedText : UI.ScriptEditor.Text;
-                var offset = (!string.IsNullOrEmpty(UI.ScriptEditor.SelectedText) ? UI.ScriptEditor.Selection.FromLine : 0);
+                var hasSelection = UI.ScriptEditor.HasSelection;
+                var script = hasSelection ? UI.ScriptEditor.SelectedText : UI.ScriptEditor.Text;
+                var offset = hasSelection
+                    ? UI.ScriptEditor.LineFromPosition(Math.Min(UI.ScriptEditor.SelectionStart, UI.ScriptEditor.SelectionEnd))
+                    : 0;
 
                 ExecuteScript(script, offset, undoErrors);
-
             }
         }
-
-
     }
 
-    internal sealed class StyledMethodAutocompleteItem : MethodAutocompleteItem
+    internal class IntellisenseCollection : List<EditorCompletionItem>
     {
-        public StyledMethodAutocompleteItem(string text) : base(text) { }
-        public override Color BackColor => AppTheme.AutocompleteItemBackground(this);
-        public override Color ForeColor => AppTheme.AutocompleteItemForeground(this);
-    }
+        readonly TextServices.ScriptParser parser;
 
-    public class MethodAutocompleteItemParen: MethodAutocompleteItem
-    {
-        public override Color BackColor => AppTheme.AutocompleteItemBackground(this);
-        public override Color ForeColor => AppTheme.AutocompleteItemForeground(this);
-        public MethodAutocompleteItemParen(string text) : base(text)
+        private static readonly Dictionary<Type, string> TypeAliases = new Dictionary<Type, string>
         {
+            { typeof(bool), "bool" },
+            { typeof(byte), "byte" },
+            { typeof(char), "char" },
+            { typeof(decimal), "decimal" },
+            { typeof(double), "double" },
+            { typeof(float), "float" },
+            { typeof(int), "int" },
+            { typeof(long), "long" },
+            { typeof(object), "object" },
+            { typeof(sbyte), "sbyte" },
+            { typeof(short), "short" },
+            { typeof(string), "string" },
+            { typeof(uint), "uint" },
+            { typeof(ulong), "ulong" },
+            { typeof(void), "void" }
+        };
+
+        private static string TypeNameOrAlias(Type type) =>
+            TypeAliases.TryGetValue(type, out var alias) ? alias : type.Name;
+
+        internal static string ParameterDisplayName(ParameterInfo info)
+        {
+            var isParams = info.GetCustomAttributes(typeof(ParamArrayAttribute), false).Length > 0;
+            if (info.IsOptional) return $"[{TypeNameOrAlias(info.ParameterType)} {info.Name}]";
+            return $"{(isParams ? "params " : "")}{TypeNameOrAlias(info.ParameterType)} {info.Name}";
         }
 
-        public override void OnSelected(AutocompleteMenu popupMenu, SelectedEventArgs e)
-        {
-            base.OnSelected(popupMenu, e);
-            var x = e.Tb.PlaceToPosition(e.Tb.Selection.Start) - 1;
-            e.Tb.Selection = e.Tb.GetRange(x,x);
-        }
-
-        public override string GetTextForReplace()
-        {
-            var s = base.GetTextForReplace();
-            return s + "()";
-        }
-    }
-
-    internal class IntellisenseCollection : List<AutocompleteItem>
-    {
-        TextServices.ScriptParser parser;
         public IntellisenseCollection()
         {
             parser = new TextServices.ScriptParser();
@@ -254,143 +318,137 @@ namespace TabularEditor.UI
 
         public void PopulateFromType(Type type)
         {
-            this.Clear();
+            Clear();
             if (type == null) return;
             var compiler = new CSharpCodeProvider();
-            MethodAutocompleteItem last = null;
+            EditorCompletionItem last = null;
 
-            if(type.IsEnum)
+            if (type.IsEnum)
             {
-                AddRange(type.GetEnumNames().Select(s => new StyledMethodAutocompleteItem(s) { ImageIndex = TabularIcons.ICON_ENUM }));
-                Add(new StyledMethodAutocompleteItem("HasFlag")
+                AddRange(type.GetEnumNames().Select(s => new EditorCompletionItem(s) { ImageIndex = TabularIcons.ICON_ENUM }));
+                Add(new EditorCompletionItem("HasFlag")
                 {
                     ToolTipTitle = "bool Enum.HasFlag(Enum flag)",
                     ToolTipText = "Determines whether one or more bits are set in the bit mask.",
-                    ImageIndex = TabularIcons.ICON_METHOD
+                    ImageIndex = TabularIcons.ICON_METHOD,
+                    AppendParentheses = true
                 });
-                // TODO: Add our own extensions to the "Types" enum?
                 return;
             }
 
-            //return methods
             foreach (var mi in type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
-                .Where(m => !m.IsSpecialName && m.DeclaringType != typeof(object)).AsEnumerable().OrderBy(m => m.Name))
+                .Where(m => !m.IsSpecialName && m.DeclaringType != typeof(object)).OrderBy(m => m.Name))
             {
                 if (mi.GetCustomAttribute<IntelliSenseAttribute>() == null) continue;
-                switch (mi.Name)
-                {
-                    case "GetEnumerator":
-                        continue;
-                }
-                
-                // Overloaded methods only show up once, but let's display all overrides in the tooltip.
+                if (mi.Name == "GetEnumerator") continue;
+
                 var methodName = mi.Name;
                 string returnTypeName;
                 if (mi.ReturnType == typeof(void)) returnTypeName = "void";
                 else
                 {
                     var returnType = new CodeTypeReference(mi.ReturnType);
-                    returnTypeName = compiler.GetTypeOutput(returnType).Replace("TabularEditor.UI.UISelectionList", "IEnumerable").Replace("TabularEditor.TOMWrapper.", "");
+                    returnTypeName = compiler.GetTypeOutput(returnType)
+                        .Replace("TabularEditor.UI.UISelectionList", "IEnumerable")
+                        .Replace("TabularEditor.TOMWrapper.", "");
                 }
 
-                var methodSyntax = returnTypeName + " " + mi.Name + "(" + string.Join(", ", mi.GetParameters().Select(DynamicCollection.ParameterDisplayName).ToArray()) + ")";
+                var methodSyntax = returnTypeName + " " + mi.Name + "(" + string.Join(", ", mi.GetParameters().Select(ParameterDisplayName).ToArray()) + ")";
 
-                if (last?.Text == methodName) last.ToolTipText = "(overload) " + methodSyntax + Environment.NewLine + last.ToolTipText;
+                if (last?.DisplayText == methodName)
+                    last.ToolTipText = "(overload) " + methodSyntax + Environment.NewLine + last.ToolTipText;
                 else
                 {
-                    last = new MethodAutocompleteItemParen(methodName)
+                    last = new EditorCompletionItem(methodName)
                     {
                         ToolTipTitle = methodSyntax,
-                        ToolTipText = Environment.NewLine + mi.GetCustomAttribute<IntelliSenseAttribute>()?.Description ?? string.Empty,
-                        ImageIndex = TabularIcons.ICON_METHOD
+                        ToolTipText = mi.GetCustomAttribute<IntelliSenseAttribute>()?.Description ?? string.Empty,
+                        ImageIndex = TabularIcons.ICON_METHOD,
+                        AppendParentheses = true
                     };
                     Add(last);
                 }
             }
 
-            // Return constants:
-            foreach(var fi in type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy))
+            foreach (var fi in type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy))
             {
-                if(fi.IsLiteral)
+                if (fi.IsLiteral)
                 {
-                    Add(new StyledMethodAutocompleteItem(fi.Name) {
+                    Add(new EditorCompletionItem(fi.Name)
+                    {
                         ToolTipTitle = $"(constant) int DaxToken.{fi.Name} = {fi.GetRawConstantValue()}",
                         ImageIndex = TabularIcons.ICON_PROPERTY
                     });
                 }
             }
 
-            // Type derives from IEnumerable, so let's add a few select LINQ methods:
             if (type.GetInterface("IEnumerable") != null)
             {
-                Add(new MethodAutocompleteItemParen("Select")
+                Add(new EditorCompletionItem("Select")
                 {
                     ToolTipTitle = "object Select(selector)",
                     ToolTipText = "Projects each item of the collection into something else using a lambda expression.\nExample: .Select(Measure => Measure.Table)",
-                    ImageIndex = TabularIcons.ICON_EXMETHOD
+                    ImageIndex = TabularIcons.ICON_EXMETHOD,
+                    AppendParentheses = true
                 });
-                Add(new MethodAutocompleteItemParen("Any")
+                Add(new EditorCompletionItem("Any")
                 {
                     ToolTipTitle = "bool Any(predicate)",
                     ToolTipText = "Determines if the collection contains any items. Specify a lambda expression to determine if the collection contains any items satisfying the given condition.\nExample: .Any(Measure => Measure.Description == \"\")",
-                    ImageIndex = TabularIcons.ICON_EXMETHOD
+                    ImageIndex = TabularIcons.ICON_EXMETHOD,
+                    AppendParentheses = true
                 });
-                Add(new MethodAutocompleteItemParen("All")
+                Add(new EditorCompletionItem("All")
                 {
                     ToolTipTitle = "bool All(predicate)",
                     ToolTipText = "Determines if all items in the collection satisfies the given condition.\nExample: .All(Measure => Measure.Description == \"\")",
-                    ImageIndex = TabularIcons.ICON_EXMETHOD
+                    ImageIndex = TabularIcons.ICON_EXMETHOD,
+                    AppendParentheses = true
                 });
-                Add(new MethodAutocompleteItemParen("First")
+                Add(new EditorCompletionItem("First")
                 {
                     ToolTipTitle = type.Name + " First(predicate)",
                     ToolTipText = "Returns the first element of the sequence, satisfying the (optionally) specified condition.",
-                    ImageIndex = TabularIcons.ICON_EXMETHOD
+                    ImageIndex = TabularIcons.ICON_EXMETHOD,
+                    AppendParentheses = true
                 });
-                Add(new MethodAutocompleteItemParen("Last")
+                Add(new EditorCompletionItem("Last")
                 {
                     ToolTipTitle = type.Name + " Last(predicate)",
                     ToolTipText = "Returns the last element of the sequence, satisfying the (optionally) specified condition.",
-                    ImageIndex = TabularIcons.ICON_EXMETHOD
+                    ImageIndex = TabularIcons.ICON_EXMETHOD,
+                    AppendParentheses = true
                 });
-                Add(new MethodAutocompleteItemParen("Take")
+                Add(new EditorCompletionItem("Take")
                 {
                     ToolTipTitle = "IEnumerable<" + type.Name + "> Take(count)",
                     ToolTipText = "Returns a specified number of contiguous elements from the start of a sequence.",
-                    ImageIndex = TabularIcons.ICON_EXMETHOD
+                    ImageIndex = TabularIcons.ICON_EXMETHOD,
+                    AppendParentheses = true
                 });
-                Add(new MethodAutocompleteItemParen("Skip")
+                Add(new EditorCompletionItem("Skip")
                 {
                     ToolTipTitle = "IEnumerable<" + type.Name + "> Skip(count)",
                     ToolTipText = "Bypasses a specified number of elements in a sequence and then returns the remaining elements.",
-                    ImageIndex = TabularIcons.ICON_EXMETHOD
+                    ImageIndex = TabularIcons.ICON_EXMETHOD,
+                    AppendParentheses = true
                 });
-
-                // Below adds all LINQ methods, which may be overkill:
-                /*foreach (var method in typeof(System.Linq.Enumerable)
-                    .GetMethods(BindingFlags.Static | BindingFlags.Public).Select(m => m.Name).Distinct())
-                {
-                    yield return new StyledMethodAutocompleteItem(method + "()")
-                    {
-                        ToolTipTitle = method,
-                        ImageIndex = TabularIcons.ICON_METHOD
-                    };
-                }*/
             }
 
-            //return static properties of the class
             foreach (var pi in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
             {
-                if (pi.GetCustomAttribute<IntelliSenseAttribute>() == null && 
+                if (pi.GetCustomAttribute<IntelliSenseAttribute>() == null &&
                     pi.GetCustomAttribute<DisplayNameAttribute>() == null &&
                     pi.GetCustomAttribute<BrowsableAttribute>() == null) continue;
                 var propType = new CodeTypeReference(pi.PropertyType);
-                var propTypeName = compiler.GetTypeOutput(propType).Replace("TabularEditor.UI.UISelectionList", "IEnumerable").Replace("TabularEditor.TOMWrapper.", "");
+                var propTypeName = compiler.GetTypeOutput(propType)
+                    .Replace("TabularEditor.UI.UISelectionList", "IEnumerable")
+                    .Replace("TabularEditor.TOMWrapper.", "");
 
                 var canRead = pi.CanRead && pi.GetMethod.IsPublic;
                 var canWrite = pi.CanWrite && pi.SetMethod.IsPublic;
 
-                Add(new StyledMethodAutocompleteItem(pi.Name)
+                Add(new EditorCompletionItem(pi.Name)
                 {
                     ToolTipTitle = string.Format("{0} {1} {{ {2}}}", propTypeName, pi.Name, (canRead ? "get; " : "") + (canWrite ? "set; " : "")),
                     ToolTipText = pi.GetCustomAttribute<IntelliSenseAttribute>()?.Description ?? string.Empty,
@@ -398,225 +456,7 @@ namespace TabularEditor.UI
                 });
             }
 
-            this.Sort((a, b) => a.Text.CompareTo(b.Text));
-        }
-    }
-
-    /// <summary>
-    /// Builds list of methods and properties for current class name was typed in the textbox
-    /// </summary>
-    internal class DynamicCollection : IEnumerable<AutocompleteItem>
-    {
-        private AutocompleteMenu menu;
-        private FastColoredTextBox tb;
-
-        public DynamicCollection(AutocompleteMenu menu, FastColoredTextBox tb)
-        {
-            this.menu = menu;
-            this.tb = tb;
-        }
-
-        public IEnumerator<AutocompleteItem> GetEnumerator()
-        {
-            var compiler = new CSharpCodeProvider();
-            // Just to prove a point...
-
-            //get current fragment of the text
-            var text = tb.GetLineText(menu.Fragment.ToLine);
-
-            //extract class name (part before dot)
-            var parts = text.Split('.');
-            if (parts.Length < 2)
-                yield break;
-            var obj = parts[0];
-            Type type = null;
-            if (obj == "Selected") type = typeof(UITreeSelection);
-            else if (obj == "Model") type = typeof(Model);
-
-            if (type == null) yield break;
-
-            PropertyInfo prop;
-
-            for (var i = 1; i < parts.Length - 1; i++)
-            {
-                
-                var brackets = parts[i].IndexOf('[');
-                if (brackets > 0)
-                    if (parts[i].IndexOf(']') > brackets + 1)
-                    {
-                        prop = type.GetProperty(parts[i].Substring(0, brackets));
-                        if (prop != null)
-                        {
-                            var indexerType = prop.PropertyType.GetDefaultMembers().OfType<PropertyInfo>().FirstOrDefault()?.PropertyType;
-                            if (indexerType != null)
-                            {
-                                type = indexerType;
-                                continue;
-                            }
-                            else yield break;
-                        }
-                        else yield break;
-                    }
-                    else yield break;
-
-                var parenthesis = parts[i].IndexOf('(');
-                if (parenthesis > 0)
-                    if (parts[i].IndexOf(')') > brackets)
-                    {
-                        var method = type.GetMethod(parts[i].Substring(0, parenthesis));
-                        if (method != null) { type = method.ReturnType; continue; } else yield break;
-                    }
-                    else yield break;
-
-                prop = type.GetProperty(parts[i]);
-                if (prop != null) { type = prop.PropertyType; continue; }
-                else yield break;
-            }
-
-            if (type == null)
-                yield break;
-
-            MethodAutocompleteItem last = null;
-
-            //return methods
-            foreach (var mi in type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
-                .Where(m => !m.IsSpecialName && m.DeclaringType != typeof(object)).AsEnumerable().OrderBy(m => m.Name))
-            {
-                switch(mi.Name)
-                {
-                    case "GetEnumerator":
-                        continue;
-                }
-
-                // Overloaded methods only show up once, but let's display all overrides in the tooltip.
-                var methodName = mi.Name + "()";
-                string returnTypeName;
-                if (mi.ReturnType == typeof(void)) returnTypeName = "void";
-                else
-                {
-                    var returnType = new CodeTypeReference(mi.ReturnType);
-                    returnTypeName = compiler.GetTypeOutput(returnType).Replace("TabularEditor.UI.UISelectionList", "IEnumerable").Replace("TabularEditor.TOMWrapper.", "");
-                }
-
-                var methodSyntax = returnTypeName + " " + mi.Name + "(" + string.Join(", ", mi.GetParameters().Select(ParameterDisplayName).ToArray()) + ")";
-
-                if (last?.Text == methodName) last.ToolTipText = "(overload) " + methodSyntax + Environment.NewLine + last.ToolTipText;
-                else
-                {
-                    last = new MethodAutocompleteItemParen(methodName)
-                    {
-                        ToolTipTitle = methodSyntax,
-                        ToolTipText = Environment.NewLine + mi.GetCustomAttribute<DescriptionAttribute>()?.Description ?? string.Empty,
-                        ImageIndex = TabularIcons.ICON_METHOD
-                    };
-                    yield return last;
-                }
-            }
-
-            // Type derives from IEnumerable, so let's add a few select LINQ methods:
-            if(type.GetInterface("IEnumerable") != null)
-            {
-                yield return new StyledMethodAutocompleteItem("Select()")
-                {
-                    ToolTipTitle = "Select",
-                    ToolTipText = "Projects each item of the collection into something else using a lambda expression.\nExample: .Select(Measure => Measure.Table)",
-                    ImageIndex = TabularIcons.ICON_EXMETHOD
-                };
-                yield return new StyledMethodAutocompleteItem("Any()")
-                {
-                    ToolTipTitle = "Any",
-                    ToolTipText = "Determines if the collection contains any items. Specify a lambda expression to determine if the collection contains any items satisfying the given criteria.\nExample: .Any(Measure => Measure.Description == \"\")",
-                    ImageIndex = TabularIcons.ICON_EXMETHOD
-                };
-                yield return new StyledMethodAutocompleteItem("All()")
-                {
-                    ToolTipTitle = "All",
-                    ToolTipText = "Determines if all items in the collection satisfies the given criteria.\nExample: .All(Measure => Measure.Description == \"\")",
-                    ImageIndex = TabularIcons.ICON_EXMETHOD
-                };
-
-                // Below adds all LINQ methods, which may be overkill:
-                /*foreach (var method in typeof(System.Linq.Enumerable)
-                    .GetMethods(BindingFlags.Static | BindingFlags.Public).Select(m => m.Name).Distinct())
-                {
-                    yield return new StyledMethodAutocompleteItem(method + "()")
-                    {
-                        ToolTipTitle = method,
-                        ImageIndex = TabularIcons.ICON_METHOD
-                    };
-                }*/
-            }
-
-            //return static properties of the class
-            foreach (var pi in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
-            {
-                var propType = new CodeTypeReference(pi.PropertyType);
-                var propTypeName = compiler.GetTypeOutput(propType).Replace("TabularEditor.UI.UISelectionList", "IEnumerable").Replace("TabularEditor.TOMWrapper.", "");
-
-                yield return new StyledMethodAutocompleteItem(pi.Name)
-                {
-                    ToolTipTitle = string.Format("{0} {1} {{ {2}}}", propTypeName, pi.Name, (pi.CanRead ? "get; " : "") + (pi.CanWrite ? "set; " : "")),
-                    ToolTipText = pi.GetCustomAttribute<DescriptionAttribute>()?.Description ?? string.Empty,
-                    ImageIndex = TabularIcons.ICON_PROPERTY
-                };
-            }
-        }
-
-        Type FindTypeByName(string name)
-        {
-            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
-            foreach (var a in assemblies)
-            {
-                foreach (var t in a.GetTypes())
-                    if (t.Name == name)
-                    {
-                        return t;
-                    }
-            }
-
-            return null;
-        }
-
-        // This is the set of types from the C# keyword list.
-        static Dictionary<Type, string> _typeAlias = new Dictionary<Type, string>
-        {
-            { typeof(bool), "bool" },
-            { typeof(byte), "byte" },
-            { typeof(char), "char" },
-            { typeof(decimal), "decimal" },
-            { typeof(double), "double" },
-            { typeof(float), "float" },
-            { typeof(int), "int" },
-            { typeof(long), "long" },
-            { typeof(object), "object" },
-            { typeof(sbyte), "sbyte" },
-            { typeof(short), "short" },
-            { typeof(string), "string" },
-            { typeof(uint), "uint" },
-            { typeof(ulong), "ulong" },
-            { typeof(void), "void" }
-        };
-
-        static string TypeNameOrAlias(Type type)
-        {
-            // Lookup alias for type
-            if (_typeAlias.TryGetValue(type, out string alias))
-                return alias;
-
-            // Default to CLR type name
-            return type.Name;
-        }
-
-        internal static string ParameterDisplayName(ParameterInfo info)
-        {
-            var isParams = info.GetCustomAttributes(typeof(ParamArrayAttribute), false).Length > 0;
-            if (info.IsOptional) return $"[{TypeNameOrAlias(info.ParameterType)} {info.Name}]";
-            else return $"{(isParams ? "params " : "")}{TypeNameOrAlias(info.ParameterType)} {info.Name}";
-        }
-
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
-        {
-            return GetEnumerator();
+            Sort((a, b) => string.Compare(a.DisplayText, b.DisplayText, StringComparison.Ordinal));
         }
     }
 }

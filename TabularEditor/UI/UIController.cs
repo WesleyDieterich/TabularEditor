@@ -1,5 +1,4 @@
 ﻿using Aga.Controls.Tree;
-using FastColoredTextBoxNS;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -399,8 +398,8 @@ namespace TabularEditor.UI
     {
         public TreeViewAdv TreeView;
         public NavigatablePropertyGrid PropertyGrid;
-        public FastColoredTextBox ExpressionEditor;
-        public FastColoredTextBox ScriptEditor;
+        public ScintillaCodeEditor ExpressionEditor;
+        public ScintillaCodeEditor ScriptEditor;
         public OpenFileDialog OpenBimDialog;
         public ToolStripLabel StatusLabel;
         public ToolStripLabel StatusExLabel;

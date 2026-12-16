@@ -178,7 +178,7 @@ namespace TabularEditor
             this.splitContainer2 = new System.Windows.Forms.SplitContainer();
             this.tabCodeEditors = new TabularEditor.UI.ThemedTabControl();
             this.pgExpressionEditor = new System.Windows.Forms.TabPage();
-            this.txtExpression = new TabularEditor.UI.Extensions.FCTB.FastColoredTextBox();
+            this.txtExpression = new TabularEditor.UI.ScintillaCodeEditor();
             this.toolStrip3 = new System.Windows.Forms.ToolStrip();
             this.toolStripSeparator7 = new System.Windows.Forms.ToolStripSeparator();
             this.btnFormatDAX = new System.Windows.Forms.ToolStripSplitButton();
@@ -188,7 +188,7 @@ namespace TabularEditor
             this.toolStripLabel4 = new System.Windows.Forms.ToolStripLabel();
             this.cmbExpressionSelector = new System.Windows.Forms.ToolStripComboBox();
             this.pgCSharpScript = new System.Windows.Forms.TabPage();
-            this.txtAdvanced = new TabularEditor.UI.Extensions.FCTB.FastColoredTextBox();
+            this.txtAdvanced = new TabularEditor.UI.ScintillaCodeEditor();
             this.toolStrip4 = new System.Windows.Forms.ToolStrip();
             this.toolStripSeparator18 = new System.Windows.Forms.ToolStripSeparator();
             this.btnUndoErrors = new System.Windows.Forms.ToolStripButton();
@@ -257,10 +257,8 @@ namespace TabularEditor
             this.splitContainer2.SuspendLayout();
             this.tabCodeEditors.SuspendLayout();
             this.pgExpressionEditor.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.txtExpression)).BeginInit();
             this.toolStrip3.SuspendLayout();
             this.pgCSharpScript.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.txtAdvanced)).BeginInit();
             this.toolStrip4.SuspendLayout();
             this.statusStrip1.SuspendLayout();
             this.menuStrip1.SuspendLayout();
@@ -1812,37 +1810,15 @@ namespace TabularEditor
             // 
             // txtExpression
             // 
-            this.txtExpression.AutoCompleteBracketsList = new char[] {
-        '(',
-        ')',
-        '{',
-        '}',
-        '[',
-        ']',
-        '\"',
-        '\"',
-        '\'',
-        '\''};
-            this.txtExpression.AutoIndentChars = false;
-            this.txtExpression.AutoIndentExistingLines = false;
-            this.txtExpression.AutoScrollMinSize = new System.Drawing.Size(25, 15);
-            this.txtExpression.BackBrush = null;
-            this.txtExpression.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.txtExpression.CharHeight = 15;
-            this.txtExpression.CharWidth = 7;
-            this.txtExpression.Cursor = System.Windows.Forms.Cursors.IBeam;
-            this.txtExpression.DisabledColor = System.Drawing.Color.FromArgb(((int)(((byte)(100)))), ((int)(((byte)(180)))), ((int)(((byte)(180)))), ((int)(((byte)(180)))));
+            this.txtExpression.BorderStyle = System.Windows.Forms.BorderStyle.None;
             this.txtExpression.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.txtExpression.EditorLanguage = TabularEditor.UI.EditorLanguage.Dax;
             this.txtExpression.Enabled = false;
             this.txtExpression.Font = new System.Drawing.Font("Consolas", 9.75F);
-            this.txtExpression.IsReplaceMode = false;
             this.txtExpression.Location = new System.Drawing.Point(3, 46);
             this.txtExpression.Name = "txtExpression";
-            this.txtExpression.SelectionColor = System.Drawing.Color.FromArgb(((int)(((byte)(60)))), ((int)(((byte)(0)))), ((int)(((byte)(0)))), ((int)(((byte)(255)))));
-            this.txtExpression.ServiceColors = ((FastColoredTextBoxNS.ServiceColors)(resources.GetObject("txtExpression.ServiceColors")));
             this.txtExpression.Size = new System.Drawing.Size(644, 198);
             this.txtExpression.TabIndex = 23;
-            this.txtExpression.Zoom = 100;
             this.txtExpression.ImeMode = System.Windows.Forms.ImeMode.On;
             // 
             // toolStrip3
@@ -1930,43 +1906,15 @@ namespace TabularEditor
             // 
             // txtAdvanced
             // 
-            this.txtAdvanced.AutoCompleteBracketsList = new char[] {
-        '(',
-        ')',
-        '{',
-        '}',
-        '[',
-        ']',
-        '\"',
-        '\"',
-        '\'',
-        '\''};
-            this.txtAdvanced.AutoIndentChars = false;
-            this.txtAdvanced.AutoIndentCharsPatterns = "\r\n^\\s*[\\w\\.]+(\\s\\w+)?\\s*(?<range>=)\\s*(?<range>[^;]+);\r\n^\\s*(case|default)\\s*[^:]" +
-    "*(?<range>:)\\s*(?<range>[^;]+);\r\n";
-            this.txtAdvanced.AutoScrollMinSize = new System.Drawing.Size(2, 14);
-            this.txtAdvanced.BackBrush = null;
-            this.txtAdvanced.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.txtAdvanced.BracketsHighlightStrategy = FastColoredTextBoxNS.BracketsHighlightStrategy.Strategy2;
-            this.txtAdvanced.CharHeight = 14;
-            this.txtAdvanced.CharWidth = 8;
-            this.txtAdvanced.Cursor = System.Windows.Forms.Cursors.IBeam;
-            this.txtAdvanced.DisabledColor = System.Drawing.Color.FromArgb(((int)(((byte)(100)))), ((int)(((byte)(180)))), ((int)(((byte)(180)))), ((int)(((byte)(180)))));
+            this.txtAdvanced.BorderStyle = System.Windows.Forms.BorderStyle.None;
             this.txtAdvanced.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.txtAdvanced.IsReplaceMode = false;
-            this.txtAdvanced.Language = FastColoredTextBoxNS.Language.CSharp;
-            this.txtAdvanced.LeftBracket = '(';
-            this.txtAdvanced.LeftBracket2 = '{';
+            this.txtAdvanced.EditorLanguage = TabularEditor.UI.EditorLanguage.CSharp;
+            this.txtAdvanced.Font = new System.Drawing.Font("Consolas", 9.75F);
             this.txtAdvanced.Location = new System.Drawing.Point(3, 28);
             this.txtAdvanced.Name = "txtAdvanced";
-            this.txtAdvanced.RightBracket = ')';
-            this.txtAdvanced.RightBracket2 = '}';
-            this.txtAdvanced.SelectionColor = System.Drawing.Color.FromArgb(((int)(((byte)(60)))), ((int)(((byte)(0)))), ((int)(((byte)(0)))), ((int)(((byte)(255)))));
-            this.txtAdvanced.ServiceColors = ((FastColoredTextBoxNS.ServiceColors)(resources.GetObject("txtAdvanced.ServiceColors")));
             this.txtAdvanced.Size = new System.Drawing.Size(644, 216);
             this.txtAdvanced.TabIndex = 16;
-            this.txtAdvanced.Zoom = 100;
-            this.txtAdvanced.ZoomChanged += new System.EventHandler(this.txtAdvanced_ZoomChanged);
+            this.txtAdvanced.ZoomChanged += new System.EventHandler<System.EventArgs>(this.txtAdvanced_ZoomChanged);
             this.txtAdvanced.ImeMode = System.Windows.Forms.ImeMode.On;
             // 
             // toolStrip4
@@ -2527,12 +2475,10 @@ namespace TabularEditor
             this.tabCodeEditors.ResumeLayout(false);
             this.pgExpressionEditor.ResumeLayout(false);
             this.pgExpressionEditor.PerformLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.txtExpression)).EndInit();
             this.toolStrip3.ResumeLayout(false);
             this.toolStrip3.PerformLayout();
             this.pgCSharpScript.ResumeLayout(false);
             this.pgCSharpScript.PerformLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.txtAdvanced)).EndInit();
             this.toolStrip4.ResumeLayout(false);
             this.toolStrip4.PerformLayout();
             this.statusStrip1.ResumeLayout(false);
@@ -2628,7 +2574,7 @@ namespace TabularEditor
         private TabularEditor.UI.Actions.UIUndoRedoAction actUndo;
         private TabularEditor.UI.Actions.UIUndoRedoAction actRedo;
         private System.Windows.Forms.ToolStripButton btnUndoErrors;
-        private UI.Extensions.FCTB.FastColoredTextBox txtAdvanced;
+        private UI.ScintillaCodeEditor txtAdvanced;
         private Aga.Controls.Tree.TreeViewAdv tvModel;
         private Aga.Controls.Tree.TreeColumn _colName;
         private Aga.Controls.Tree.TreeColumn _colType;
@@ -2639,7 +2585,7 @@ namespace TabularEditor
         private Aga.Controls.Tree.NodeControls.NodeTextBox _formatString;
         private Aga.Controls.Tree.NodeControls.NodeTextBox _dataType;
         private Aga.Controls.Tree.NodeControls.NodeTextBox _description;
-        private UI.Extensions.FCTB.FastColoredTextBox txtExpression;
+        private UI.ScintillaCodeEditor txtExpression;
         private System.Windows.Forms.ToolStrip toolStrip3;
         private System.Windows.Forms.ToolStripButton toolStripButton9;
         private System.Windows.Forms.ToolStripButton toolStripButton10;

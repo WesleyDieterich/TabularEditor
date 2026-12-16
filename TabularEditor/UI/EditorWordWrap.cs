@@ -1,5 +1,4 @@
 using System;
-using FastColoredTextBox = TabularEditor.UI.Extensions.FCTB.FastColoredTextBox;
 
 namespace TabularEditor.UI
 {
@@ -20,7 +19,7 @@ namespace TabularEditor.UI
         }
 
         /// <summary>Applies the current state to the editor and keeps it in sync until it is disposed.</summary>
-        public static void Attach(FastColoredTextBox editor)
+        public static void Attach(ScintillaCodeEditor editor)
         {
             if (editor == null) return;
             EventHandler update = (sender, args) => Apply(editor);
@@ -29,12 +28,10 @@ namespace TabularEditor.UI
             editor.Disposed += (sender, args) => Changed -= update;
         }
 
-        private static void Apply(FastColoredTextBox editor)
+        private static void Apply(ScintillaCodeEditor editor)
         {
             if (editor.IsDisposed || editor.WordWrap == Enabled) return;
             editor.WordWrap = Enabled;
-            // Unwrapping can leave the view scrolled sideways; bring the caret back into view.
-            editor.DoCaretVisible();
         }
     }
 }

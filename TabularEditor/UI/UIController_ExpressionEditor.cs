@@ -50,11 +50,13 @@ namespace TabularEditor.UI
         internal void ApplyEditorTheme()
         {
             ExpressionParser.ApplyTheme();
+            UI.ExpressionEditor.ApplyTheme();
+            UI.ScriptEditor.ApplyTheme();
             daxIntelliSense.ApplyTheme();
             ApplyScriptEditorTheme();
             ApplyExpressionTabTheme();
-            UI.ExpressionEditor.Invalidate();
-            UI.ScriptEditor.Invalidate();
+            if (ExpressionEditor_IsDax && UI.ExpressionEditor.TextLength > 0)
+                StartAsyncSyntaxHighlight();
         }
 
         private void ExpressionEditor_Init()
@@ -72,17 +74,53 @@ namespace TabularEditor.UI
             InitializeExpressionTabs();
         }
 
-        Task syntaxHighlightTask;
+        private int syntaxHighlightGeneration;
+        private bool activeDraftPending;
 
         private void ExpressionEditor_SyntaxHighlightTick(object sender, EventArgs e)
         {
-            if(syntaxHighlightTask == null || syntaxHighlightTask.Status != TaskStatus.Running)
-            {
-                syntaxHighlightTimer.Enabled = false;
-                syntaxHighlightTimer.Interval = 500;
-                syntaxHighlightTask = new Task(() => currentTokens = ExpressionParser.SyntaxHighlight(UI.ExpressionEditor));
-                syntaxHighlightTask.Start();
-            }
+            syntaxHighlightTimer.Enabled = false;
+            FlushActiveExpressionDraft();
+            StartAsyncSyntaxHighlight();
+        }
+
+        private void StartAsyncSyntaxHighlight()
+        {
+            if (!ExpressionEditor_IsDax || UI.ExpressionEditor.IsDisposed) return;
+            var generation = ++syntaxHighlightGeneration;
+            var text = UI.ExpressionEditor.Text;
+            var useSemicolons = Preferences.Current.UseSemicolonsAsSeparators;
+            var showColors = Preferences.Current.ShowColorDecorators;
+            _ = ExpressionParser.SyntaxHighlightAsync(
+                UI.ExpressionEditor,
+                text,
+                useSemicolons,
+                showColors,
+                () => generation != syntaxHighlightGeneration)
+                .ContinueWith(t =>
+                {
+                    if (t.Status == TaskStatus.RanToCompletion && t.Result != null && generation == syntaxHighlightGeneration)
+                        currentTokens = t.Result;
+                }, TaskScheduler.Default);
+        }
+
+        private void FlushActiveExpressionDraft()
+        {
+            if (!activeDraftPending) return;
+            activeDraftPending = false;
+            if (activeExpressionTab == null || UI.ExpressionEditor.ReadOnly) return;
+
+            var property = CurrentDaxProperty;
+            var text = UI.ExpressionEditor.Text.Replace("\r", "");
+            if (ExpressionEditor_IsDax && Preferences.Current.UseSemicolonsAsSeparators)
+                text = ExpressionParser.SemicolonsToCommas(text);
+            if (text == ReadExpression(activeExpressionTab.Object, property).Replace("\r", ""))
+                activeExpressionTab.Drafts.Remove(property);
+            else
+                activeExpressionTab.Drafts[property] = text;
+
+            activeExpressionTab.HasPendingEdit = false;
+            UpdateExpressionTab(activeExpressionTab);
         }
 
         private List<Antlr4.Runtime.IToken> currentTokens = new List<Antlr4.Runtime.IToken>();
@@ -91,6 +129,7 @@ namespace TabularEditor.UI
         {
             if (ExpressionEditor_Current is IDaxDependantObject)
             {
+                FlushActiveExpressionDraft();
                 activeExpressionTab.Property = CurrentDaxProperty;
                 ExpressionEditor_SetText();
             }
@@ -182,30 +221,30 @@ namespace TabularEditor.UI
                 ExpressionEditor_Edit(ExpressionEditor_Current, false);
         }
 
-        Timer syntaxHighlightTimer = new Timer() { Interval = 500, Enabled = false };
+        Timer syntaxHighlightTimer = new Timer() { Interval = 180, Enabled = false };
 
         bool ExpressionEditor_SuspendTextChanged = false;
 
-        private void ExpressionEditor_TextChanged(object sender, FastColoredTextBoxNS.TextChangedEventArgs e)
+        private void ExpressionEditor_TextChanged(object sender, EventArgs e)
         {
             if (ExpressionEditor_SuspendTextChanged) return;
 
             ExpressionEditor_BeginEdit();
             if (activeExpressionTab != null && !UI.ExpressionEditor.ReadOnly)
             {
-                var property = CurrentDaxProperty;
-                var text = UI.ExpressionEditor.Text.Replace("\r", "");
-                if (ExpressionEditor_IsDax && Preferences.Current.UseSemicolonsAsSeparators)
-                    text = ExpressionParser.SemicolonsToCommas(text);
-                if (text == ReadExpression(activeExpressionTab.Object, property).Replace("\r", ""))
-                    activeExpressionTab.Drafts.Remove(property);
-                else activeExpressionTab.Drafts[property] = text;
-                UpdateExpressionTab(activeExpressionTab);
+                activeDraftPending = true;
+                if (!activeExpressionTab.HasPendingEdit)
+                {
+                    var wasDirty = activeExpressionTab.IsDirty;
+                    activeExpressionTab.HasPendingEdit = true;
+                    if (!wasDirty) UpdateExpressionTab(activeExpressionTab);
+                }
             }
 
-            if(syntaxHighlightTimer.Enabled) syntaxHighlightTimer.Enabled = false;
-            syntaxHighlightTimer.Interval = 500;
-            ExpressionEditor_SyntaxHighlight();
+            syntaxHighlightGeneration++;
+            syntaxHighlightTimer.Stop();
+            syntaxHighlightTimer.Interval = 180;
+            syntaxHighlightTimer.Start();
         }
 
         public bool ExpressionEditor_IsDax
@@ -237,10 +276,7 @@ namespace TabularEditor.UI
         private void ExpressionEditor_SyntaxHighlight()
         {
             if (!ExpressionEditor_IsDax) return;
-
-            // For short DAX expressions, do synchronous syntax highlighting. Otherwise, do asynchrounous:
-            if (UI.ExpressionEditor.Text.Length < 2000) currentTokens = ExpressionParser.SyntaxHighlight(UI.ExpressionEditor);
-            else syntaxHighlightTimer.Enabled = true;
+            StartAsyncSyntaxHighlight();
         }
 
         internal void ExpressionEditor_RefreshHighlight() => ExpressionEditor_SyntaxHighlight();
@@ -319,16 +355,18 @@ namespace TabularEditor.UI
             ExpressionEditor_SuspendTextChanged = true;
 
             var i = UI.ExpressionEditor.SelectionStart;
+            UI.ExpressionEditor.EditorLanguage = ExpressionEditor_IsDax ? EditorLanguage.Dax : EditorLanguage.Plain;
             UI.ExpressionEditor.Text = GetText();
             UI.ExpressionEditor.ReadOnly = ExpressionEditor_Current == null || !Handler.PowerBIGovernance.AllowEditProperty(ExpressionEditor_Current.ObjectType, GetProperty());
             if (!string.IsNullOrEmpty(UI.ExpressionEditor.Text))
             {
-                if (syntaxHighlightTimer.Enabled) syntaxHighlightTimer.Enabled = false;
-                syntaxHighlightTimer.Interval = 1;
-                ExpressionEditor_SyntaxHighlight();
+                syntaxHighlightTimer.Stop();
+                StartAsyncSyntaxHighlight();
             }
+            activeDraftPending = false;
             UI.ExpressionEditor.ClearUndo();
-            UI.ExpressionEditor.SelectionStart = Math.Min(i, UI.ExpressionEditor.TextLength);
+            var clamped = Math.Min(i, UI.ExpressionEditor.TextLength);
+            UI.ExpressionEditor.GotoPosition(clamped);
             ExpressionEditor_SuspendTextChanged = false;
         }
 
@@ -391,8 +429,13 @@ namespace TabularEditor.UI
             if (ExpressionEditor_IsEditing)
             {
                 UI.StatusLabel.Text = "";
-                activeExpressionTab?.Drafts.Remove(CurrentDaxProperty);
-                if (activeExpressionTab != null) UpdateExpressionTab(activeExpressionTab);
+                activeDraftPending = false;
+                if (activeExpressionTab != null)
+                {
+                    activeExpressionTab.HasPendingEdit = false;
+                    activeExpressionTab.Drafts.Remove(CurrentDaxProperty);
+                    UpdateExpressionTab(activeExpressionTab);
+                }
                 ExpressionEditor_IsEditing = false;
                 ExpressionEditor_SetText();
                 UI.TreeView.Focus();
@@ -403,6 +446,6 @@ namespace TabularEditor.UI
         public bool ExpressionEditor_AcceptEdit() =>
             activeExpressionTab == null || SaveExpressionTabs(new[] { activeExpressionTab });
 
-        public bool ExpressionEditor_IsDirty => activeExpressionTab?.Drafts.Count > 0;
+        public bool ExpressionEditor_IsDirty => activeExpressionTab?.IsDirty == true;
     }
 }

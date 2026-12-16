@@ -1,14 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Antlr4.Runtime;
-using FastColoredTextBoxNS;
-using System.Drawing;
-using TabularEditor.UIServices;
-using TabularEditor.UI;
 using System.Windows.Forms;
+using Antlr4.Runtime;
+using TabularEditor.UI;
+using TabularEditor.UIServices;
 
 namespace TabularEditor.TextServices
 {
@@ -17,8 +16,8 @@ namespace TabularEditor.TextServices
         public static string SemicolonsToCommas(string input)
         {
             var sb = new StringBuilder(input);
-            var lexer = new DAXLexer(new DAXCharStream(input ,true));
-            foreach(var token in lexer.GetAllTokens())
+            var lexer = new DAXLexer(new DAXCharStream(input, true));
+            foreach (var token in lexer.GetAllTokens())
             {
                 if (token.Type == DAXLexer.COMMA) sb[token.StartIndex] = ',';
                 else if (token.Type == DAXLexer.REAL_LITERAL)
@@ -58,19 +57,9 @@ namespace TabularEditor.TextServices
             return sb.ToString();
         }
 
-        public static Style PlainStyle = new TextStyle(Brushes.Black, null, FontStyle.Regular);
-        public static Style KeywordStyle = new TextStyle(Brushes.Blue, null, FontStyle.Regular);
-        public static Style CommentStyle = new TextStyle(FromHex("#108313"), null, FontStyle.Regular);
-        public static Style LiteralStyle = new TextStyle(FromHex("#EE7F18"), null, FontStyle.Regular);
-        public static Style ParensStyle = new TextStyle(Brushes.Gray, null, FontStyle.Regular);
-
         internal static void ApplyTheme()
         {
-            AppTheme.ApplySyntaxColor(PlainStyle, AppTheme.CodeText);
-            AppTheme.ApplySyntaxColor(KeywordStyle, AppTheme.CodeKeyword);
-            AppTheme.ApplySyntaxColor(CommentStyle, AppTheme.CodeComment);
-            AppTheme.ApplySyntaxColor(LiteralStyle, AppTheme.CodeLiteral);
-            AppTheme.ApplySyntaxColor(ParensStyle, AppTheme.CodePunctuation);
+            // Theme colors are applied directly on each ScintillaCodeEditor via ApplyTheme().
         }
 
         class SearchToken : IToken
@@ -79,74 +68,18 @@ namespace TabularEditor.TextServices
             {
                 StartIndex = charIndex;
             }
-            public int Channel
-            {
-                get
-                {
-                    throw new NotImplementedException();
-                }
-            }
-
-            public int Column
-            {
-                get
-                {
-                    throw new NotImplementedException();
-                }
-            }
-
-            public ICharStream InputStream
-            {
-                get
-                {
-                    throw new NotImplementedException();
-                }
-            }
-
-            public int Line
-            {
-                get
-                {
-                    throw new NotImplementedException();
-                }
-            }
-
+            public int Channel => throw new NotImplementedException();
+            public int Column => throw new NotImplementedException();
+            public ICharStream InputStream => throw new NotImplementedException();
+            public int Line => throw new NotImplementedException();
             public int StartIndex { get; private set; }
-
             public int StopIndex => StartIndex;
-
-            public string Text
-            {
-                get
-                {
-                    throw new NotImplementedException();
-                }
-            }
-
-            public int TokenIndex
-            {
-                get
-                {
-                    throw new NotImplementedException();
-                }
-            }
-
-            public ITokenSource TokenSource
-            {
-                get
-                {
-                    throw new NotImplementedException();
-                }
-            }
-
-            public int Type
-            {
-                get
-                {
-                    throw new NotImplementedException();
-                }
-            }
+            public string Text => throw new NotImplementedException();
+            public int TokenIndex => throw new NotImplementedException();
+            public ITokenSource TokenSource => throw new NotImplementedException();
+            public int Type => throw new NotImplementedException();
         }
+
         class TokenComparer : IComparer<IToken>
         {
             public int Compare(IToken x, IToken y)
@@ -168,14 +101,59 @@ namespace TabularEditor.TextServices
             return tokens[index];
         }
 
-        public static List<IToken> SyntaxHighlight(FastColoredTextBox textbox)
+        public static List<IToken> SyntaxHighlight(ScintillaCodeEditor editor)
         {
-            List<IToken> tokens;
-            var text = textbox.Text;
+            if (editor == null || editor.IsDisposed) return new List<IToken>();
+            var text = editor.Text;
             var useSemicolons = Preferences.Current.UseSemicolonsAsSeparators;
+            var showColors = Preferences.Current.ShowColorDecorators;
+            var (tokens, spans) = ComputeHighlight(text, useSemicolons, showColors);
+            if (tokens == null)
+            {
+                if (editor.IsHandleCreated)
+                    editor.BeginInvoke((MethodInvoker)(() => { if (!editor.IsDisposed) editor.ApplyDaxSpans(null); }));
+                return new List<IToken>();
+            }
 
-            // TODO: This is slow on a large DAX expression and may cause flickering...
-            //textbox.SuspendDrawing(); // Doesn't work as we might be on a different thread
+            ApplySpansOnUiThread(editor, text, useSemicolons, spans, isStale: null);
+            return tokens;
+        }
+
+        internal static Task<List<IToken>> SyntaxHighlightAsync(
+            ScintillaCodeEditor editor,
+            string text,
+            bool useSemicolons,
+            bool showColors,
+            Func<bool> isStale)
+        {
+            return Task.Run(() =>
+            {
+                if (isStale != null && isStale()) return null;
+                var (tokens, spans) = ComputeHighlight(text, useSemicolons, showColors);
+                if (isStale != null && isStale()) return null;
+
+                if (tokens == null)
+                {
+                    if (!editor.IsDisposed && editor.IsHandleCreated)
+                        editor.BeginInvoke((MethodInvoker)(() =>
+                        {
+                            if (!editor.IsDisposed && (isStale == null || !isStale()))
+                                editor.ApplyDaxSpans(null);
+                        }));
+                    return new List<IToken>();
+                }
+
+                ApplySpansOnUiThread(editor, text, useSemicolons, spans, isStale);
+                return tokens;
+            });
+        }
+
+        private static (List<IToken> Tokens, List<DaxStyleSpan> Spans) ComputeHighlight(string text, bool useSemicolons, bool showColors)
+        {
+            if (string.IsNullOrEmpty(text))
+                return (new List<IToken>(), new List<DaxStyleSpan>());
+
+            List<IToken> tokens;
             try
             {
                 var lexer = new DAXLexer(new DAXCharStream(text, useSemicolons));
@@ -184,59 +162,90 @@ namespace TabularEditor.TextServices
             }
             catch
             {
-                textbox.ClearStyle(StyleIndex.All);
-                return new List<IToken>();
+                return (null, null);
             }
 
-            textbox.BeginInvoke((MethodInvoker)(() =>
-            {
-                if (textbox.Text != text || Preferences.Current.UseSemicolonsAsSeparators != useSemicolons) return;
-                textbox.SuspendDrawing();
-                textbox.ClearStyle(StyleIndex.All);
-                var showColors = Preferences.Current.ShowColorDecorators;
-                foreach (var tok in tokens)
-                {
-                    if (tok.Type == DAXLexer.Eof) break;
-                    var range = textbox.GetRange(tok.StartIndex, tok.StopIndex + 1);
-                    if (tok.Channel == DAXLexer.KEYWORD_CHANNEL) range.SetStyle(KeywordStyle);
-                    else if (tok.Channel == DAXLexer.COMMENTS_CHANNEL) range.SetStyle(CommentStyle);
-                    else switch (tok.Type)
-                        {
-                            case DAXLexer.STRING_LITERAL when showColors:
-                                HighlightString(textbox, text, tok); break;
-                            case DAXLexer.INTEGER_LITERAL:
-                            case DAXLexer.REAL_LITERAL:
-                            case DAXLexer.STRING_LITERAL:
-                                range.SetStyle(LiteralStyle); break;
-                            case DAXLexer.OPEN_PARENS:
-                            case DAXLexer.CLOSE_PARENS:
-                                range.SetStyle(ParensStyle); break;
-                            default:
-                                range.SetStyle(PlainStyle); break;
-                        }
-                }
-                textbox.ResumeDrawing();
-            }));
+            var spans = new List<DaxStyleSpan>(tokens.Count / 2 + 1);
 
-            return tokens;
+            foreach (var tok in tokens)
+            {
+                if (tok.Type == DAXLexer.Eof) break;
+
+                byte style = 0;
+                var isColorCandidate = false;
+                if (tok.Channel == DAXLexer.KEYWORD_CHANNEL) style = ScintillaCodeEditor.DaxStyleKeyword;
+                else if (tok.Channel == DAXLexer.COMMENTS_CHANNEL) style = ScintillaCodeEditor.DaxStyleComment;
+                else
+                {
+                    switch (tok.Type)
+                    {
+                        case DAXLexer.STRING_LITERAL when showColors:
+                            isColorCandidate = true;
+                            break;
+                        case DAXLexer.INTEGER_LITERAL:
+                        case DAXLexer.REAL_LITERAL:
+                        case DAXLexer.STRING_LITERAL:
+                            style = ScintillaCodeEditor.DaxStyleLiteral;
+                            break;
+                        case DAXLexer.OPEN_PARENS:
+                        case DAXLexer.CLOSE_PARENS:
+                            style = ScintillaCodeEditor.DaxStyleParens;
+                            break;
+                    }
+                }
+
+                var startIdx = tok.StartIndex;
+                var stopIdx = tok.StopIndex;
+                if (startIdx < 0 || stopIdx < startIdx || stopIdx >= text.Length) continue;
+
+                if (isColorCandidate)
+                {
+                    var next = startIdx;
+                    foreach (var (start, length) in ColorLiterals.Find(text, startIdx, stopIdx + 1 - startIdx))
+                    {
+                        if (start > next)
+                            spans.Add(new DaxStyleSpan(next, start - next, ScintillaCodeEditor.DaxStyleLiteral));
+                        var hex = text.Substring(start, length);
+                        if (ColorLiterals.TryParse(hex, out var color))
+                            spans.Add(new DaxStyleSpan(start, length, color));
+                        else
+                            spans.Add(new DaxStyleSpan(start, length, ScintillaCodeEditor.DaxStyleLiteral));
+                        next = start + length;
+                    }
+                    if (next <= stopIdx)
+                        spans.Add(new DaxStyleSpan(next, stopIdx + 1 - next, ScintillaCodeEditor.DaxStyleLiteral));
+                }
+                else if (style != 0)
+                {
+                    spans.Add(new DaxStyleSpan(startIdx, stopIdx + 1 - startIdx, style));
+                }
+            }
+
+            return (tokens, spans);
         }
 
-        /// <summary>Styles a string literal, drawing the hex colors in it on a chip of that color.</summary>
-        private static void HighlightString(FastColoredTextBox textbox, string text, IToken token)
+        private static void ApplySpansOnUiThread(
+            ScintillaCodeEditor editor,
+            string text,
+            bool useSemicolons,
+            List<DaxStyleSpan> spans,
+            Func<bool> isStale)
         {
-            var next = token.StartIndex;
-            foreach (var (start, length) in ColorLiterals.Find(text, token.StartIndex, token.StopIndex + 1 - token.StartIndex))
+            if (editor.IsDisposed || !editor.IsHandleCreated) return;
+            editor.BeginInvoke((MethodInvoker)(() =>
             {
-                if (start > next) textbox.GetRange(next, start).SetStyle(LiteralStyle);
-                textbox.GetRange(start, start + length).SetStyle(ColorChipStyle.Instance);
-                next = start + length;
-            }
-            if (next <= token.StopIndex) textbox.GetRange(next, token.StopIndex + 1).SetStyle(LiteralStyle);
+                if (editor.IsDisposed) return;
+                if (isStale != null && isStale()) return;
+                if (editor.TextLength != text.Length || Preferences.Current.UseSemicolonsAsSeparators != useSemicolons) return;
+                if (!string.Equals(editor.Text, text, StringComparison.Ordinal)) return;
+
+                editor.ApplyDaxSpans(spans);
+            }));
         }
 
         public static Brush FromHex(string hex)
         {
-            return new SolidBrush(System.Drawing.ColorTranslator.FromHtml(hex));
+            return new SolidBrush(ColorTranslator.FromHtml(hex));
         }
     }
 }

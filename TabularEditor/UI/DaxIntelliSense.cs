@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
-using FastColoredTextBoxNS;
+using ScintillaNET;
 using TabularEditor.TextServices;
 using TabularEditor.TOMWrapper;
 using TabularEditor.UIServices;
@@ -12,7 +12,7 @@ namespace TabularEditor.UI
 {
     internal sealed class DaxIntelliSense
     {
-        private readonly FastColoredTextBox editor;
+        private readonly ScintillaCodeEditor editor;
         private readonly Func<bool> isDax;
         private readonly Func<Model> getModel;
         private readonly bool queryEditor;
@@ -20,49 +20,75 @@ namespace TabularEditor.UI
         {
             "DEFINE", "EVALUATE", "MEASURE", "ORDER BY", "START AT", "ASC", "DESC", "VAR", "RETURN"
         };
-        private readonly AutocompleteMenu completion;
+        private readonly EditorCompletionPopup completion;
+        private readonly Timer completionTimer = new Timer { Interval = 150 };
         private readonly ToolTip parameterTip = new ToolTip();
+        private readonly ToolTip hoverTip = new ToolTip();
+        private bool parameterTipVisible;
+        private bool hoverTipVisible;
         private bool manualCompletion;
         private DaxCaretContext completionContext;
 
         private bool IsActive => editor.Enabled && editor.Visible && editor.Focused && !editor.ReadOnly && isDax();
 
-        public DaxIntelliSense(FastColoredTextBox editor, Func<bool> isDax, Func<Model> getModel, bool queryEditor = false)
+        public DaxIntelliSense(ScintillaCodeEditor editor, Func<bool> isDax, Func<Model> getModel, bool queryEditor = false)
         {
             this.editor = editor;
             this.isDax = isDax;
             this.getModel = getModel;
             this.queryEditor = queryEditor;
 
-            editor.KeyDown += HandleEditorKeyDown;
-            completion = new AutocompleteMenu(editor)
-            {
-                SearchPattern = @"[\w.\[']",
-                MinFragmentLength = 0,
-                AppearInterval = 150,
-                AllowTabKey = true
-            };
-            completion.Items.SetAutocompleteItems(SizeCompletionList());
-            completion.Selecting += Completion_Selecting;
-            completion.Selected += (sender, args) => ShowParameterHelp();
+            completion = new EditorCompletionPopup(editor);
+            completion.ItemAccepted += OnCompletionAccepted;
 
-            editor.KeyPressing += IndentNewLine;
-            editor.KeyPressed += (sender, args) => { if (args.KeyChar == '(') ShowParameterHelp(); };
-            editor.ToolTipNeeded += ShowHoveredFunctionHelp;
-            editor.SelectionChanged += (sender, args) => parameterTip.Hide(editor);
-            editor.TextChanged += (sender, args) => HideHelp();
-            editor.VisibleRangeChanged += (sender, args) => parameterTip.Hide(editor);
-            editor.LostFocus += (sender, args) => Close();
-            editor.VisibleChanged += (sender, args) => { if (!editor.Visible) Close(); };
-            editor.Disposed += (sender, args) =>
+            completionTimer.Tick += (s, e) =>
             {
+                completionTimer.Stop();
+                RefreshCompletionPopup();
+            };
+
+            editor.KeyDown += HandleEditorKeyDown;
+            editor.CharAdded += HandleCharAdded;
+            editor.DwellStart += ShowHoveredFunctionHelp;
+            editor.DwellEnd += (s, e) => HideHoverTip();
+            editor.UpdateUI += (s, e) =>
+            {
+                if ((e.Change & (UpdateChange.Selection | UpdateChange.VScroll | UpdateChange.HScroll)) != 0)
+                    HideParameterTip();
+                if ((e.Change & (UpdateChange.VScroll | UpdateChange.HScroll)) != 0 && completion.IsOpen)
+                    completion.Close();
+            };
+            editor.TextChanged += (s, e) =>
+            {
+                HideHelp();
+                if (IsActive && !editor.HasSelection)
+                {
+                    completionTimer.Stop();
+                    completionTimer.Start();
+                }
+                else
+                {
+                    completion.Close();
+                }
+            };
+            editor.LostFocus += (s, e) => Close();
+            editor.VisibleChanged += (s, e) => { if (!editor.Visible) Close(); };
+            editor.MouseDown += (s, e) => { if (completion.IsOpen) completion.Close(); };
+            editor.Disposed += (s, e) =>
+            {
+                completionTimer.Stop();
+                completionTimer.Dispose();
                 parameterTip.Dispose();
+                hoverTip.Dispose();
                 completion.Dispose();
             };
+
+            ApplyTheme();
         }
 
         public void Close()
         {
+            completionTimer.Stop();
             manualCompletion = false;
             completionContext = null;
             completion.Close();
@@ -72,32 +98,75 @@ namespace TabularEditor.UI
         internal void ApplyTheme()
         {
             Close();
-            AppTheme.ApplyAutocomplete(completion);
+            completion.ApplyTheme();
             AppTheme.ApplyToolTip(parameterTip);
-            AppTheme.ApplyToolTip(editor.ToolTip);
+            AppTheme.ApplyToolTip(hoverTip);
         }
 
         private void HandleEditorKeyDown(object sender, KeyEventArgs args)
         {
-            manualCompletion = editor.HotkeysMapping.TryGetValue(args.KeyData, out var action)
-                && action == FCTBAction.AutocompleteMenu;
+            if (completion.HandleKeyDown(args))
+                return;
 
+            // Ctrl+Space opens completion immediately
+            if (args.Control && !args.Alt && !args.Shift && args.KeyCode == Keys.Space)
+            {
+                if (IsActive)
+                {
+                    args.Handled = true;
+                    args.SuppressKeyPress = true;
+                    manualCompletion = true;
+                    completionTimer.Stop();
+                    RefreshCompletionPopup();
+                }
+                return;
+            }
+
+            // Smart newline indent inside open parentheses/braces
+            if (args.KeyCode == Keys.Enter && !args.Control && !args.Alt && !args.Shift)
+            {
+                if (TrySmartIndentNewLine())
+                {
+                    args.Handled = true;
+                    args.SuppressKeyPress = true;
+                }
+            }
+        }
+
+        private void HandleCharAdded(object sender, CharAddedEventArgs args)
+        {
+            if (args.Char == '(')
+                ShowParameterHelp();
+        }
+
+        private void HideParameterTip()
+        {
+            if (!parameterTipVisible || !editor.IsHandleCreated) return;
+            parameterTipVisible = false;
+            parameterTip.Hide(editor);
+        }
+
+        private void HideHoverTip()
+        {
+            if (!hoverTipVisible || !editor.IsHandleCreated) return;
+            hoverTipVisible = false;
+            hoverTip.Hide(editor);
         }
 
         private void HideHelp()
         {
             if (!editor.IsHandleCreated) return;
-            parameterTip.Hide(editor);
-            editor.ToolTip?.Hide(editor);
+            HideParameterTip();
+            HideHoverTip();
         }
 
         private void ShowParameterHelp()
         {
-            if (!IsActive || !editor.Selection.IsEmpty) return;
+            if (!IsActive || editor.HasSelection) return;
 
             var text = editor.Text;
-            var position = editor.SelectionStart;
-            if (position == 0 || text[position - 1] != '(') return;
+            var position = editor.CurrentPosition;
+            if (position <= 0 || position > text.Length || text[position - 1] != '(') return;
 
             var useSemicolons = Preferences.Current.UseSemicolonsAsSeparators;
             var context = DaxCaretContext.Analyze(text, position, useSemicolons);
@@ -106,20 +175,24 @@ namespace TabularEditor.UI
             var call = context.Calls.FirstOrDefault();
             if (call.Name == null || !DaxFunctionCatalog.Functions.Value.TryGetValue(call.Name, out var function)) return;
 
-            var caret = editor.PlaceToPoint(editor.Selection.Start);
+            var caret = new Point(editor.PointXFromPosition(position), editor.PointYFromPosition(position));
             if (!editor.ClientRectangle.Contains(caret)) return;
 
             var help = function.GetHelp(0, useSemicolons);
             var height = TextRenderer.MeasureText(help, SystemFonts.StatusFont).Height;
-            parameterTip.Show(help, editor, new Point(caret.X, caret.Y - height - 9));
+            parameterTipVisible = true;
+            parameterTip.Show(help, editor, new Point(caret.X, Math.Max(0, caret.Y - height - 9)));
         }
 
-        private void ShowHoveredFunctionHelp(object sender, ToolTipNeededEventArgs args)
+        private void ShowHoveredFunctionHelp(object sender, DwellEventArgs args)
         {
-            if (!editor.Enabled || !isDax()) return;
+            if (!editor.Enabled || !isDax() || args.Position < 0 || args.Position >= editor.TextLength) return;
+
+            var ch = (char)editor.GetCharAt(args.Position);
+            if (!char.IsLetter(ch)) return;
 
             var text = editor.Text;
-            var position = editor.PlaceToPosition(args.Place);
+            var position = args.Position;
             if (position >= text.Length) return;
 
             var useSemicolons = Preferences.Current.UseSemicolonsAsSeparators;
@@ -133,71 +206,68 @@ namespace TabularEditor.UI
             var name = text.Substring(context.Start, context.End - context.Start);
             if (!DaxFunctionCatalog.Functions.Value.TryGetValue(name, out var function)) return;
 
-            args.ToolTipText = (useSemicolons ? function.Syntax.Replace(',', ';') : function.Syntax)
+            var tipText = (useSemicolons ? function.Syntax.Replace(',', ';') : function.Syntax)
                 + Environment.NewLine + function.Description;
+            hoverTipVisible = true;
+            hoverTip.Show(tipText, editor, args.X, args.Y + 18, 12000);
         }
 
-        private void IndentNewLine(object sender, KeyPressEventArgs args)
+        private bool TrySmartIndentNewLine()
         {
-            if (args.Handled || args.KeyChar != '\r' || !IsActive || !editor.Selection.IsEmpty) return;
+            if (!IsActive || editor.HasSelection) return false;
 
             var text = editor.Text;
-            var position = editor.SelectionStart;
+            var position = editor.CurrentPosition;
             var context = DaxCaretContext.Analyze(text, position, Preferences.Current.UseSemicolonsAsSeparators);
-            if (context.InCommentOrString || context.ReferenceDelimiter != '\0' || !context.OpenGroup.HasValue) return;
+            if (context.InCommentOrString || context.ReferenceDelimiter != '\0' || !context.OpenGroup.HasValue) return false;
 
             var group = context.OpenGroup.Value;
-            var openingLine = editor.GetLineText(editor.PositionToPlace(group.Position).iLine);
+            var openingLine = editor.Lines[editor.LineFromPosition(group.Position)].Text;
             var indent = new string(openingLine.TakeWhile(c => c == ' ' || c == '\t').ToArray());
-            var argumentIndent = indent + new string(' ', editor.TabLength);
+            var argumentIndent = indent + new string(' ', editor.TabWidth);
             var lineBreak = Environment.NewLine + argumentIndent;
             var end = position;
             while (end < text.Length && (text[end] == ' ' || text[end] == '\t')) end++;
             var closing = group.Delimiter == '(' ? ')' : '}';
             var splitPair = end < text.Length && text[end] == closing;
 
-            args.Handled = true;
-            editor.BeginAutoUndo();
+            editor.BeginUndoAction();
             try
             {
-                if (splitPair) editor.Selection = editor.GetRange(position, end);
-                editor.InsertText(splitPair ? lineBreak + Environment.NewLine + indent : lineBreak);
-                if (splitPair) editor.SelectionStart = position + lineBreak.Length;
+                if (splitPair)
+                    editor.SetSelection(end, position);
+                editor.ReplaceSelection(splitPair ? lineBreak + Environment.NewLine + indent : lineBreak);
+                if (splitPair)
+                    editor.GotoPosition(position + lineBreak.Length);
             }
             finally
             {
-                editor.EndAutoUndo();
+                editor.EndUndoAction();
             }
-            editor.DoCaretVisible();
+            editor.ScrollCaret();
+            return true;
         }
 
-        private IEnumerable<AutocompleteItem> SizeCompletionList()
+        private void RefreshCompletionPopup()
         {
             var items = GetCompletions().ToList();
-            if (items.Count == 0) yield break;
-
-            var scale = editor.DeviceDpi / 96f;
-            var padding = (int)(24 * scale) + SystemInformation.VerticalScrollBarWidth;
-            var width = Math.Max((int)(330 * scale),
-                items.Max(item => TextRenderer.MeasureText(item.ToString(), completion.Font, Size.Empty, TextFormatFlags.NoPrefix).Width) + padding);
-            width = Math.Min(width, Screen.FromControl(editor).WorkingArea.Width - 12);
-
-            completion.Items.MaximumSize = new Size(0, completion.Items.MaximumSize.Height);
-            completion.Items.Width = width;
-            ((ToolStripDropDown)completion).Items[0].Width = width;
-            completion.Width = width + 4;
-            foreach (var item in items) yield return item;
+            if (items.Count == 0 || completionContext == null)
+            {
+                completion.Close();
+                return;
+            }
+            completion.Show(items, completionContext.Start);
         }
 
-        private IEnumerable<AutocompleteItem> GetCompletions()
+        private IEnumerable<EditorCompletionItem> GetCompletions()
         {
             var forced = manualCompletion;
             manualCompletion = false;
             completionContext = null;
-            if (!IsActive || !editor.Selection.IsEmpty) yield break;
+            if (!IsActive || editor.HasSelection) yield break;
 
             var text = editor.Text;
-            var context = DaxCaretContext.Analyze(text, editor.SelectionStart, Preferences.Current.UseSemicolonsAsSeparators);
+            var context = DaxCaretContext.Analyze(text, editor.CurrentPosition, Preferences.Current.UseSemicolonsAsSeparators);
             if (context.InCommentOrString || (!forced && context.ReferenceDelimiter == '\0' && context.Prefix.Length < 2))
                 yield break;
 
@@ -210,12 +280,12 @@ namespace TabularEditor.UI
             {
                 if (queryEditor)
                     foreach (var keyword in QueryKeywords.Where(keyword => Matches(keyword, context.Prefix)))
-                        yield return new CompletionItem(keyword, keyword, "DAX query keyword", string.Empty);
+                        yield return CreateItem(keyword, keyword, "DAX query keyword", string.Empty);
 
                 foreach (var function in DaxFunctionCatalog.Functions.Value)
                 {
                     if (Matches(function.Key, context.Prefix))
-                        yield return new CompletionItem(function.Key, function.Key, function.Value.Syntax, function.Value.Description, appendParentheses);
+                        yield return CreateItem(function.Key, function.Key, function.Value.Syntax, function.Value.Description, appendParentheses);
                 }
             }
 
@@ -227,7 +297,7 @@ namespace TabularEditor.UI
                 foreach (var table in model.Tables)
                 {
                     if (Matches(table.Name, context.Prefix))
-                        yield return new CompletionItem(table.DaxObjectName, table.DaxObjectName, "Table", table.Description);
+                        yield return CreateItem(table.DaxObjectName, table.DaxObjectName, "Table", table.Description);
                 }
             }
             if (context.ReferenceDelimiter == '\'') yield break;
@@ -239,67 +309,55 @@ namespace TabularEditor.UI
                 foreach (var measure in table.Measures)
                 {
                     if (Matches(measure.Name, context.Prefix))
-                        yield return new CompletionItem(measure.DaxObjectName, measure.DaxObjectName, "Measure", measure.Description);
+                        yield return CreateItem(measure.DaxObjectName, measure.DaxObjectName, "Measure", measure.Description);
                 }
                 foreach (var column in table.Columns)
                 {
                     if (Matches(column.Name, context.Prefix))
-                        yield return new CompletionItem(column.DaxObjectFullName,
+                        yield return CreateItem(column.DaxObjectFullName,
                             qualifyingTable == null ? column.DaxObjectFullName : column.DaxObjectName, "Column", column.Description);
                 }
             }
         }
 
+        private static EditorCompletionItem CreateItem(string display, string replacement, string title, string description, bool appendParentheses = false) =>
+            new EditorCompletionItem(display, replacement)
+            {
+                ToolTipTitle = appendParentheses ? title : display,
+                ToolTipText = appendParentheses ? description : string.IsNullOrEmpty(description) ? title : title + Environment.NewLine + description,
+                AppendParentheses = appendParentheses
+            };
+
         private static bool Matches(string name, string prefix) => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
 
-        private void Completion_Selecting(object sender, SelectingEventArgs args)
+        private void OnCompletionAccepted(EditorCompletionItem item)
         {
-            if (!IsActive || !editor.Selection.IsEmpty || completionContext == null)
-            {
-                args.Cancel = true;
-                return;
-            }
+            if (!IsActive || editor.HasSelection || completionContext == null) return;
 
-            // The menu's default word range cannot include spaces and escaped delimiters in DAX references.
-            var context = DaxCaretContext.Analyze(editor.Text, editor.SelectionStart, Preferences.Current.UseSemicolonsAsSeparators);
+            var context = DaxCaretContext.Analyze(editor.Text, editor.CurrentPosition, Preferences.Current.UseSemicolonsAsSeparators);
             if (context.InCommentOrString || context.Start != completionContext.Start
                 || context.End != completionContext.End || context.Prefix != completionContext.Prefix)
             {
-                args.Cancel = true;
-                completion.Close();
                 return;
             }
-            completion.Fragment.Start = editor.PositionToPlace(context.Start);
-            completion.Fragment.End = editor.PositionToPlace(context.End);
-        }
 
-        private sealed class CompletionItem : AutocompleteItem
-        {
-            private readonly bool appendParentheses;
-
-            public CompletionItem(string display, string replacement, string title, string description, bool appendParentheses = false)
-                : base(replacement)
+            var replacement = item.AppendParentheses ? item.InsertText + "()" : item.InsertText;
+            editor.BeginUndoAction();
+            try
             {
-                MenuText = display;
-                ToolTipTitle = appendParentheses ? title : display;
-                ToolTipText = appendParentheses ? description : string.IsNullOrEmpty(description) ? title : title + Environment.NewLine + description;
-                this.appendParentheses = appendParentheses;
+                editor.SetSelection(context.End, context.Start);
+                editor.ReplaceSelection(replacement);
+                if (item.AppendParentheses)
+                    editor.GotoPosition(context.Start + replacement.Length - 1);
+            }
+            finally
+            {
+                editor.EndUndoAction();
             }
 
-            public override CompareResult Compare(string fragmentText) => CompareResult.Visible;
-            public override Color BackColor => AppTheme.AutocompleteItemBackground(this);
-            public override Color ForeColor => AppTheme.AutocompleteItemForeground(this);
-
-            public override string GetTextForReplace() => appendParentheses ? Text + "()" : Text;
-
-            public override void OnSelected(AutocompleteMenu popup, SelectedEventArgs args)
-            {
-                if (appendParentheses)
-                {
-                    var inside = args.Tb.SelectionStart - 1;
-                    args.Tb.Selection = args.Tb.GetRange(inside, inside);
-                }
-            }
+            completionTimer.Stop();
+            if (item.AppendParentheses)
+                ShowParameterHelp();
         }
     }
 }

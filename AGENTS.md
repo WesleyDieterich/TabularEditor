@@ -16,7 +16,7 @@ Main solution: `TabularEditor.sln`
 | --- | --- |
 | `TabularEditor/` | Main WinForms application (`TabularEditor.exe`, .NET Framework 4.8, C# 10). |
 | `TabularEditor/FormMain.cs` | Main window shell, workspace tabs, menus, keyboard shortcuts, and window placement. |
-| `TabularEditor/UI/` | Core UI controllers (`UIController*.cs`), theming (`AppTheme.cs`), workspace tabs (`WorkspaceTabManager.cs`), DAX queries (`DaxQueryTabs.cs`, `DaxQueryEditor.cs`), `PivotView.cs`, `RefreshHistory.cs`, `FilterDump.cs`, editor enhancements (`EditorColorPicker.cs`, `EditorWordWrap.cs`, `EditorScrollBars.cs`). |
+| `TabularEditor/UI/` | Core UI controllers (`UIController*.cs`), theming (`AppTheme.cs`), workspace tabs (`WorkspaceTabManager.cs`), DAX queries (`DaxQueryTabs.cs`, `DaxQueryEditor.cs`), `PivotView.cs`, `RefreshHistory.cs`, `FilterDump.cs`, ScintillaNET code editor (`ScintillaCodeEditor.cs`, `EditorFindReplaceDialog.cs`, `EditorCompletionPopup.cs`, `EditorColorPicker.cs`, `EditorWordWrap.cs`). |
 | `TabularEditor/UI/ModelDiagram/` | Interactive model diagram (`DiagramView.cs`, `DiagramCanvas.cs`, `DiagramLayoutStore.cs`, `RelationshipDialog.cs`, `RelationshipEdits.cs`, `AutoLayout.cs`). |
 | `TabularEditor/UI/Dialogs/` | Modal dialogs and wizards (Connect, Preferences, Import Tables, Deployment, etc.). |
 | `TabularEditor/UIServices/` | Persistence (`Preferences.cs`), `Policies.cs`, `UpdateService.cs`, `DaxFormatter.cs`, `PowerBIHelper.cs`, etc. |

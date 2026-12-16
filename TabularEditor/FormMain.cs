@@ -122,28 +122,28 @@ namespace TabularEditor
 
             tutorial.Add("Loop through all selected columns", null, (s, e) =>
             {
-                txtAdvanced.InsertText(
+                txtAdvanced.InsertTextAtCaret(
 @"foreach(var column in Selected.Columns) {
     // column.DisplayFolder = ""Test"";
 }");
             });
             tutorial.Add("Loop through all selected tables", null, (s, e) =>
             {
-                txtAdvanced.InsertText(
+                txtAdvanced.InsertTextAtCaret(
 @"foreach(var table in Selected.Tables) {
     // table.IsHidden = false;
 }");
             });
             tutorial.Add("Loop through columns on all selected tables", null, (s, e) =>
             {
-                txtAdvanced.InsertText(
+                txtAdvanced.InsertTextAtCaret(
 @"foreach(var column in Selected.Tables.SelectMany(t => t.Columns)) {
     // column.DisplayFolder = ""test"";
 }");
             });
             tutorial.Add("Loop through columns on all tables conditionally", null, (s, e) =>
             {
-                txtAdvanced.InsertText(
+                txtAdvanced.InsertTextAtCaret(
 @"foreach(var column in Model.Tables.SelectMany(t => t.Columns)) {
     if(column.Name.EndsWith(""Key"")) {
         // column.IsHidden = true;
@@ -152,7 +152,7 @@ namespace TabularEditor
             });
             translations.Add("Copy display folder to active translation", null, (s, e) =>
             {
-                txtAdvanced.InsertText(
+                txtAdvanced.InsertTextAtCaret(
 @"Selected.Measures.ForEach(item => item.TranslatedDisplayFolders[Selected.Culture] = item.DisplayFolder);
 Selected.Columns.ForEach(item => item.TranslatedDisplayFolders[Selected.Culture] = item.DisplayFolder);
 Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders[Selected.Culture] = item.DisplayFolder);");
@@ -160,7 +160,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders[Selected.Cult
 
             translations.Add("Copy display folder to all translations", null, (s, e) =>
             {
-                txtAdvanced.InsertText(
+                txtAdvanced.InsertTextAtCaret(
 @"Selected.Measures.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.DisplayFolder));
 Selected.Columns.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.DisplayFolder));
 Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.DisplayFolder));");
@@ -516,8 +516,6 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             txtAdvanced.BorderStyle = BorderStyle.None;
             EditorWordWrap.Attach(txtExpression);
             EditorWordWrap.Attach(txtAdvanced);
-            EditorScrollBars.Attach(txtExpression);
-            EditorScrollBars.Attach(txtAdvanced);
             EditorColorPicker.Attach(txtExpression);
         }
 
@@ -1119,9 +1117,12 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             UI.ScriptEditor_ExecuteScript(btnUndoErrors.Checked);
         }
 
+        private static bool HasEditorText(ScintillaCodeEditor editor) =>
+            editor != null && editor.TextLength > 0;
+
         private void actExecuteScript_Update(object sender, UpdateExEventArgs e)
         {
-            e.Enabled = !Policies.Instance.DisableCSharpScripts && !string.IsNullOrEmpty(txtAdvanced.Text);
+            e.Enabled = !Policies.Instance.DisableCSharpScripts && HasEditorText(txtAdvanced);
         }
 
         public void FocusFilter()
@@ -1367,8 +1368,8 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
         private void CanComment(object sender, EventArgs e)
         {
             (sender as Crad.Windows.Forms.Actions.Action).Enabled = 
-                (txtExpression.Focused && txtExpression.Text != "") ||
-                (txtAdvanced.Focused && txtAdvanced.Text != "") ||
+                (txtExpression.Focused && HasEditorText(txtExpression)) ||
+                (txtAdvanced.Focused && HasEditorText(txtAdvanced)) ||
                 daxQueryEditor?.CanComment == true;
         }
 
@@ -1417,16 +1418,16 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             int zoom;
             if(int.TryParse(toolStripComboBox1.Text.Replace("%", "").Trim(), out zoom))
             {
-                txtAdvanced.Zoom = zoom;
+                txtAdvanced.ZoomPercent = zoom;
             } else
             {
-                zoom = txtAdvanced.Zoom;
+                zoom = txtAdvanced.ZoomPercent;
             }
         }
 
         private void txtAdvanced_ZoomChanged(object sender, EventArgs e)
         {
-            int zoom = txtAdvanced.Zoom;
+            int zoom = txtAdvanced.ZoomPercent;
             toolStripComboBox1.Text = string.Format("{0} %", zoom);
         }
 

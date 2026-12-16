@@ -57,32 +57,10 @@ namespace TabularEditor.UI.Actions
         {
             var ui = UIController.Current;
 
-            Enabled = (ActiveTextBox != null && ui.ClipboardObjects == null && ClipboardContainsText()) ||
+            Enabled = (ActiveTextBox != null && !ActiveTextBox.ReadOnly && ui.ClipboardObjects == null && UIServices.ClipboardHelper.HasText()) ||
                    (ui.ClipboardObjects?.CanPaste(ui.Handler) == true && TreeHasFocus);
 
             base.OnUpdate(e);
-
-            bool ClipboardContainsText()
-            {
-                var result = false;
-
-                var thread = new Thread(() =>
-                {
-                    try
-                    {
-                        result = Clipboard.ContainsData(DataFormats.Text);
-                    }
-                    catch
-                    {
-                        result = false;
-                    }
-                });
-                thread.SetApartmentState(ApartmentState.STA);
-                thread.Start();
-                thread.Join();
-
-                return result;
-            }
         }
     }
 }

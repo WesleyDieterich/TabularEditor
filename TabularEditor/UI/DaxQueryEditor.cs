@@ -12,7 +12,7 @@ using TabularEditor.TextServices;
 using TabularEditor.UI.Extensions;
 using TabularEditor.UIServices;
 using CancellationTokenSource = System.Threading.CancellationTokenSource;
-using CodeEditor = TabularEditor.UI.Extensions.FCTB.FastColoredTextBox;
+using CodeEditor = TabularEditor.UI.ScintillaCodeEditor;
 using Database = TabularEditor.TOMWrapper.Database;
 using TabularModelHandler = TabularEditor.TOMWrapper.TabularModelHandler;
 
@@ -46,7 +46,8 @@ namespace TabularEditor.UI
         private readonly Dictionary<int, ColumnCondition> conditions = new Dictionary<int, ColumnCondition>();
         private int sortColumn = -1;
         private SortOrder sortOrder = SortOrder.None;
-        private readonly Timer highlight = new Timer { Interval = 200 };
+        private readonly Timer highlight = new Timer { Interval = 180 };
+        private int highlightGeneration;
         private DataSet results;
         private DataTable table;
         private DataRow[] visibleRows = Array.Empty<DataRow>();
@@ -71,15 +72,25 @@ namespace TabularEditor.UI
                 codeFont = FormMain.CreateWorkspaceFont("Cascadia Mono", "Consolas", 9.75f);
                 editor = new CodeEditor
                 {
-                    Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, AutoIndent = true,
-                    AutoIndentExistingLines = false, AutoIndentChars = false,
+                    Dock = DockStyle.Fill, BorderStyle = BorderStyle.None,
+                    EditorLanguage = EditorLanguage.Dax,
                     Font = codeFont
                 };
                 intelliSense = new DaxIntelliSense(editor, () => true, () => getHandler()?.Model, queryEditor: true);
                 highlight.Tick += (sender, args) =>
                 {
                     highlight.Stop();
-                    if (editor.IsHandleCreated) ExpressionParser.SyntaxHighlight(editor);
+                    if (!editor.IsDisposed && editor.IsHandleCreated)
+                    {
+                        var generation = ++highlightGeneration;
+                        var text = editor.Text;
+                        _ = ExpressionParser.SyntaxHighlightAsync(
+                            editor,
+                            text,
+                            Preferences.Current.UseSemicolonsAsSeparators,
+                            Preferences.Current.ShowColorDecorators,
+                            () => generation != highlightGeneration);
+                    }
                 };
                 editor.TextChanged += (sender, args) => ScheduleHighlight();
                 editor.TextChanged += (sender, args) => ScriptChanged?.Invoke(this, EventArgs.Empty);
@@ -101,7 +112,6 @@ namespace TabularEditor.UI
                 commands.Items.Add(runButton);
                 commands.Items.Add(cancelButton);
                 split.Panel1.Controls.Add(editor);
-                EditorScrollBars.Attach(editor);
             }
             split.Panel1.Controls.Add(commands);
             collapsedResultsCommands = new ToolStrip
@@ -198,7 +208,11 @@ namespace TabularEditor.UI
             intelliSense?.ApplyTheme();
             typeToolTip.BackColor = AppTheme.IsDark ? AppTheme.Raised : SystemColors.Info;
             typeToolTip.ForeColor = AppTheme.IsDark ? AppTheme.Text : SystemColors.InfoText;
-            if (editor != null) ScheduleHighlight();
+            if (editor != null)
+            {
+                editor.ApplyTheme();
+                ScheduleHighlight();
+            }
         }
 
         public void Find() => editor.ShowFindDialog();
@@ -235,16 +249,17 @@ namespace TabularEditor.UI
                 position = 0;
                 insert = "DEFINE\r\n" + definition + "\r\n";
             }
-            editor.Selection.Start = editor.PositionToPlace(position);
-            editor.InsertText(insert);
-            editor.DoCaretVisible();
+            editor.GotoPosition(position);
+            editor.InsertTextAtCaret(insert);
+            editor.ScrollCaret();
             editor.Focus();
         }
 
-        private string QueryText => editor.Selection.IsEmpty ? editor.Text : editor.SelectedText;
+        private string QueryText => !editor.HasSelection ? editor.Text : editor.SelectedText;
 
         private void ScheduleHighlight()
         {
+            highlightGeneration++;
             highlight.Stop();
             highlight.Start();
         }
