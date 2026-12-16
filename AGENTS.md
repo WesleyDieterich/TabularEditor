@@ -30,7 +30,7 @@ Main solution: `TabularEditor.sln`
 | `TabularEditorInstaller/` | Visual Studio Installer project (`.vdproj`) for MSI packaging. |
 | `BPALib.sln` / `BPALib.csproj` | Standalone Best Practice Analyzer library build. |
 | `build-release.ps1` | Full release pipeline (MSBuild, signing, MSI via `devenv.com`, portable ZIP, SHA-256 release notes). |
-| `SharedAssemblyInfo.cs` | Shared assembly version and `AssemblyInformationalVersion` (currently `1.1.0`). |
+| `SharedAssemblyInfo.cs` | Shared assembly version and `AssemblyInformationalVersion` (currently `1.2.0`). |
 
 ## Build & Test
 
