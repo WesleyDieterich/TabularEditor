@@ -616,7 +616,7 @@ namespace TabularEditor.UI
             input.FontChanged += (s, e) => CenterInput();
 
             Controls.Add(input);
-            Resize += (s, e) => CenterInput();
+            Resize += (s, e) => { CenterInput(); Invalidate(); };
             Click += (s, e) => input.Focus();
             CenterInput();
             ApplyTheme();

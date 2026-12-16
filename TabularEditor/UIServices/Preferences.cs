@@ -130,6 +130,7 @@ namespace TabularEditor.UIServices
 
         [JsonConverter(typeof(StringEnumConverter))]
         public SearchResultOption View_SearchResults = SearchResultOption.All;
+        public bool View_SearchResultsAllDefaultApplied = false;
         public bool View_FuzzySearch = false;
         [JsonConverter(typeof(StringEnumConverter))]
         public SearchScope View_SearchScope = SearchScope.All;

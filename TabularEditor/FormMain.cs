@@ -530,7 +530,6 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             };
 
             tvModel.BorderStyle = BorderStyle.None;
-            tvModel.HideColumnHeaders = true;
             tvModel.RowHeight = Math.Max(tvModel.RowHeight, (int)Math.Round(24 * DeviceDpi / 96.0));
             lblModelPane.BackColor = AppTheme.LightSurface;
             StyleSplitter(splitContainer1);
@@ -899,10 +898,18 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             actToggleAllObjectTypes.Checked = Preferences.Current.View_AllObjectTypes;
             actToggleOrderByName.Checked = !Preferences.Current.View_SortAlphabetically;
 
+            if (!Preferences.Current.View_SearchResultsAllDefaultApplied)
+            {
+                Preferences.Current.View_SearchResults = SearchResultOption.All;
+                Preferences.Current.View_SearchResultsAllDefaultApplied = true;
+                Preferences.Current.Save();
+            }
+
             if (searchAllMenuItem != null) searchAllMenuItem.Checked = Preferences.Current.View_SearchResults == SearchResultOption.All;
             actSearchChild.Checked = Preferences.Current.View_SearchResults == SearchResultOption.ByChild;
             actSearchParent.Checked = Preferences.Current.View_SearchResults == SearchResultOption.ByParent;
             actSearchFlat.Checked = Preferences.Current.View_SearchResults == SearchResultOption.Flat;
+            UI.SetFilterMode((FilterMode)Preferences.Current.View_SearchResults);
             if (searchFuzzyMenuItem != null) searchFuzzyMenuItem.Checked = Preferences.Current.View_FuzzySearch;
             UI.SetFuzzySearch(Preferences.Current.View_FuzzySearch);
 
