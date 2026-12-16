@@ -12,9 +12,25 @@ namespace TabularEditor.UIServices
 {
     public enum SearchResultOption
     {
+        All = 0,
         ByParent = 1,
         ByChild = 2,
         Flat = 3
+    }
+
+    [Flags]
+    public enum SearchScope
+    {
+        None = 0,
+        DataSources = 1 << 0,
+        Perspectives = 1 << 1,
+        Functions = 1 << 2,
+        Relationships = 1 << 3,
+        Roles = 1 << 4,
+        SharedExpressions = 1 << 5,
+        Tables = 1 << 6,
+        Translations = 1 << 7,
+        All = DataSources | Perspectives | Functions | Relationships | Roles | SharedExpressions | Tables | Translations
     }
 
     public class Preferences
@@ -113,7 +129,10 @@ namespace TabularEditor.UIServices
         public bool View_MetadataInformation = false;
 
         [JsonConverter(typeof(StringEnumConverter))]
-        public SearchResultOption View_SearchResults = SearchResultOption.ByChild;
+        public SearchResultOption View_SearchResults = SearchResultOption.All;
+        public bool View_FuzzySearch = false;
+        [JsonConverter(typeof(StringEnumConverter))]
+        public SearchScope View_SearchScope = SearchScope.All;
 
         public HashSet<string> SaveToFolder_Levels = new HashSet<string>() {
                     "Data Sources",

@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Linq.Dynamic;
 using System.Linq.Expressions;
 using System.Text;
@@ -17,6 +18,7 @@ namespace TabularEditor
 {
     public enum FilterMode
     {
+        All = 0,
         Parent = 1,
         Child = 2,
         Flat = 3
@@ -89,33 +91,113 @@ namespace TabularEditor
 
         private IEnumerable<ITabularNamedObject> GetAllItems()
         {
-            yield return Model;
-            foreach (var ds in Model.DataSources) yield return ds;
-            foreach (var rel in Model.Relationships) yield return rel;
-            foreach (var expr in Model.Expressions) yield return expr;
-            foreach (var role in Model.Roles) yield return role;
-            foreach (var table in Model.Tables) yield return table;
-            foreach (var measure in Model.AllMeasures) yield return measure;
-            foreach (var col in Model.AllColumns) yield return col;
-            foreach (var hier in Model.AllHierarchies) yield return hier;
-            foreach (var part in Model.AllPartitions) yield return part;
-            foreach (var lev in Model.AllLevels) yield return lev;
-            foreach (var trans in Model.Cultures) yield return trans;
-            foreach (var persp in Model.Perspectives) yield return persp;
-            foreach (var ci in Model.AllCalculationItems) yield return ci;
+            if (SearchScope != UIServices.SearchScope.None) yield return Model;
+            if (SearchScope.HasFlag(UIServices.SearchScope.DataSources))
+                foreach (var ds in Model.DataSources) yield return ds;
+            if (SearchScope.HasFlag(UIServices.SearchScope.Relationships))
+                foreach (var rel in Model.Relationships) yield return rel;
+            if (SearchScope.HasFlag(UIServices.SearchScope.SharedExpressions))
+                foreach (var expr in Model.Expressions) yield return expr;
+            if (SearchScope.HasFlag(UIServices.SearchScope.Roles))
+                foreach (var role in Model.Roles) yield return role;
+            if (SearchScope.HasFlag(UIServices.SearchScope.Functions))
+                foreach (var func in Model.Functions) yield return func;
+            if (SearchScope.HasFlag(UIServices.SearchScope.Tables))
+            {
+                foreach (var table in Model.Tables) yield return table;
+                foreach (var measure in Model.AllMeasures) yield return measure;
+                foreach (var col in Model.AllColumns) yield return col;
+                foreach (var hier in Model.AllHierarchies) yield return hier;
+                foreach (var part in Model.AllPartitions) yield return part;
+                foreach (var lev in Model.AllLevels) yield return lev;
+                foreach (var ci in Model.AllCalculationItems) yield return ci;
+            }
+            if (SearchScope.HasFlag(UIServices.SearchScope.Translations))
+                foreach (var trans in Model.Cultures) yield return trans;
+            if (SearchScope.HasFlag(UIServices.SearchScope.Perspectives))
+                foreach (var persp in Model.Perspectives) yield return persp;
+        }
+
+        private static readonly Regex FuzzyTermsRegex = new Regex(@"[\p{L}\p{M}\p{N}]+", RegexOptions.Compiled);
+        private string[] _fuzzyTerms = Array.Empty<string>();
+        public bool FuzzySearch { get; set; }
+        public UIServices.SearchScope SearchScope { get; set; } = UIServices.SearchScope.All;
+
+        private bool IsGroupInSearchScope(string groupName)
+        {
+            switch (groupName)
+            {
+                case LogicalGroups.DATASOURCES: return SearchScope.HasFlag(UIServices.SearchScope.DataSources);
+                case LogicalGroups.PERSPECTIVES: return SearchScope.HasFlag(UIServices.SearchScope.Perspectives);
+                case LogicalGroups.FUNCTIONS: return SearchScope.HasFlag(UIServices.SearchScope.Functions);
+                case LogicalGroups.RELATIONSHIPS: return SearchScope.HasFlag(UIServices.SearchScope.Relationships);
+                case LogicalGroups.ROLES: return SearchScope.HasFlag(UIServices.SearchScope.Roles);
+                case LogicalGroups.EXPRESSIONS: return SearchScope.HasFlag(UIServices.SearchScope.SharedExpressions);
+                case LogicalGroups.TABLES: return SearchScope.HasFlag(UIServices.SearchScope.Tables);
+                case LogicalGroups.TRANSLATIONS: return SearchScope.HasFlag(UIServices.SearchScope.Translations);
+                default: return true;
+            }
         }
 
         private bool SatisfiesFilterCriteria(ITabularNamedObject obj)
         {
             if (_useWildcardSearch) return obj.Name.ToUpperInvariant().EqualsWildcard(_filterUpper);
             else if (_useLinqSearch) return SatisfiesLinq(obj);
+            else if (FuzzySearch && _fuzzyTerms.Length > 0)
+                return MatchesInOrder(obj.Name, _fuzzyTerms, System.Globalization.CultureInfo.CurrentCulture.CompareInfo);
             else return obj.Name.ToUpperInvariant().Contains(_filterUpper);
+        }
+
+        private static bool MatchesInOrder(string label, string[] terms, System.Globalization.CompareInfo comparison)
+        {
+            if (string.IsNullOrEmpty(label)) return false;
+            var start = 0;
+            foreach (var term in terms)
+            {
+                var index = comparison.IndexOf(label, term, start, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace);
+                if (index < 0) return false;
+                start = Math.Min(label.Length, index + term.Length);
+            }
+            return true;
         }
 
         private bool VisibleInTreeLocal(ITabularNamedObject obj)
         {
+            if (obj is LogicalGroup group && !IsGroupInSearchScope(group.Name))
+                return false;
+            if ((obj.ObjectType == ObjectType.Table || obj.ObjectType == ObjectType.CalculationGroupTable) && !SearchScope.HasFlag(UIServices.SearchScope.Tables))
+                return false;
+
             switch(FilterMode)
             {
+                case FilterMode.All:
+                    // If the owning table matches the filter, show all its children as well:
+                    if (obj is ITabularTableObject allTableObj && SatisfiesFilterCriteria(allTableObj.Table))
+                        return true;
+
+                    // If an ancestor display folder matches, show its children:
+                    if ((obj.ObjectType == ObjectType.Measure || obj.ObjectType == ObjectType.Hierarchy || obj.ObjectType == ObjectType.Column) &&
+                        (obj as IFolderObject).GetFolderStack(Culture).Any(f => SatisfiesFilterCriteria(f)))
+                        return true;
+
+                    // Tables, calculation groups, and folders match either by their own name or by having matching children:
+                    if (obj.ObjectType == ObjectType.Folder || obj.ObjectType == ObjectType.Table || obj.ObjectType == ObjectType.CalculationGroupTable)
+                        return SatisfiesFilterCriteria(obj) || GetChildren(obj as ITabularObjectContainer).Any(child => VisibleInTreeLocal(child));
+
+                    // Logical groups and collections are shown if any child is visible:
+                    if (obj.ObjectType == ObjectType.Group || obj.ObjectType == ObjectType.CalculationItemCollection || obj.ObjectType == ObjectType.PartitionCollection)
+                        return GetChildren(obj as ITabularObjectContainer).Any(child => VisibleInTreeLocal(child));
+
+                    if (obj.ObjectType == ObjectType.Relationship)
+                    {
+                        var rel = obj as SingleColumnRelationship;
+                        return SatisfiesFilterCriteria(obj)
+                            || (rel.FromColumn != null && SatisfiesFilterCriteria(rel.FromColumn))
+                            || (rel.ToColumn != null && SatisfiesFilterCriteria(rel.ToColumn));
+                    }
+
+                    return SatisfiesFilterCriteria(obj);
+
                 case FilterMode.Flat:
                     return SatisfiesFilterCriteria(obj);
 
@@ -183,6 +265,7 @@ namespace TabularEditor
                 if(value != null)
                 {
                     _filterUpper = _filter.ToUpperInvariant();
+                    _fuzzyTerms = FuzzyTermsRegex.Matches(_filter).Cast<Match>().Select(m => m.Value).ToArray();
                     _useLinqSearch = _filter.StartsWith(":");
                     _linqFilter = _useLinqSearch ? _filter.Substring(1) : null;
                     _useWildcardSearch = !_useLinqSearch && (_filter.Contains('*') || _filter.Contains('?'));
@@ -201,12 +284,13 @@ namespace TabularEditor
                 {
                     _filterUpper = null;
                     _linqFilter = null;
+                    _fuzzyTerms = Array.Empty<string>();
                     _useLinqSearch = false;
                     _useWildcardSearch = false;
                 }
             }
         }
-        public FilterMode FilterMode { get; set; } = FilterMode.Parent;
+        public FilterMode FilterMode { get; set; } = FilterMode.All;
 
         /*private IEnumerable<ITabularNamedObject> Linq(IEnumerable collection, Type type)
         {

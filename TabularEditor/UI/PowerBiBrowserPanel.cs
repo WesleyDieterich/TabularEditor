@@ -20,8 +20,8 @@ namespace TabularEditor.UI
             DropShadowEnabled = false
         };
         private readonly Panel popupContent = new Panel { Padding = new Padding(6) };
-        private readonly Panel searchHost = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(6, 5, 6, 4) };
-        private readonly TextBox searchBox = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None };
+        private readonly Panel searchHost = new Panel { Dock = DockStyle.Top, Height = 28 };
+        private readonly TextBox searchBox = new TextBox { BorderStyle = BorderStyle.None };
         private sealed class FlickerFreeListBox : ListBox
         {
             private const int WM_ERASEBKGND = 0x0014;
@@ -80,6 +80,10 @@ namespace TabularEditor.UI
 
             searchHost.Controls.Add(searchBox);
             searchHost.Paint += PaintSearchHost;
+            searchHost.Click += (s, e) => searchBox.Focus();
+            searchHost.Layout += (s, e) => CenterSearchBox();
+            searchHost.SizeChanged += (s, e) => CenterSearchBox();
+            searchBox.FontChanged += (s, e) => CenterSearchBox();
             var spacer = new Panel { Dock = DockStyle.Top, Height = 5 };
             popupContent.Controls.Add(listBox);
             popupContent.Controls.Add(spacer);
@@ -189,6 +193,7 @@ namespace TabularEditor.UI
             searchHost.BackColor = popupContent.BackColor;
             searchBox.BackColor = dark ? AppTheme.Window : SystemColors.Window;
             searchBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+            CenterSearchBox();
             listBox.BackColor = dark ? AppTheme.Surface : SystemColors.Window;
             listBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
             AppTheme.ApplyScrollBarTheme(listBox);
@@ -426,6 +431,14 @@ namespace TabularEditor.UI
             var textRect = new Rectangle(e.Bounds.X + 8, e.Bounds.Y, Math.Max(0, e.Bounds.Width - 14), e.Bounds.Height);
             TextRenderer.DrawText(e.Graphics, filteredItems[e.Index].ToString(), Font, textRect, textColor,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+
+        private void CenterSearchBox()
+        {
+            const int padX = 8;
+            var tbHeight = searchBox.PreferredHeight;
+            var y = Math.Max(2, (searchHost.Height - tbHeight) / 2);
+            searchBox.SetBounds(padX, y, Math.Max(20, searchHost.Width - padX * 2), tbHeight);
         }
 
         private void PaintSearchHost(object sender, PaintEventArgs e)

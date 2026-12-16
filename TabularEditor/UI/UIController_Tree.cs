@@ -138,6 +138,8 @@ namespace TabularEditor.UI
         private void Tree_Init()
         {
             FilterMode = (FilterMode)Preferences.Current.View_SearchResults;
+            FuzzySearch = Preferences.Current.View_FuzzySearch;
+            SearchScope = Preferences.Current.View_SearchScope;
 
             // Set up custom node controls:
             UI.TreeView.NodeControls.Insert(0, new TreeViewAdvExtension.NodeArrow { ParentColumn = UI.TreeView.Columns[0] });
@@ -491,23 +493,167 @@ namespace TabularEditor.UI
             }
         }
 
-        public FilterMode FilterMode = FilterMode.Parent;
+        public void SetFuzzySearch(bool enabled)
+        {
+            if (FuzzySearch == enabled) return;
+            FuzzySearch = enabled;
+            if (TreeModel != null)
+            {
+                TreeModel.FuzzySearch = enabled;
+                if (FilterEnabled)
+                {
+                    TreeModel.OnStructureChanged();
+                    if (TreeModel.FilterMode == FilterMode.Child || TreeModel.FilterMode == FilterMode.All)
+                        UI.TreeView.ExpandAll();
+                }
+            }
+        }
+
+        public void SetSearchScope(SearchScope scope)
+        {
+            if (SearchScope == scope) return;
+            SearchScope = scope;
+            if (TreeModel != null)
+            {
+                TreeModel.SearchScope = scope;
+                if (FilterEnabled)
+                {
+                    TreeModel.OnStructureChanged();
+                    if (TreeModel.FilterMode == FilterMode.Child || TreeModel.FilterMode == FilterMode.All)
+                        UI.TreeView.ExpandAll();
+                }
+            }
+        }
+
+        public bool FuzzySearch;
+        public SearchScope SearchScope = SearchScope.All;
+        public FilterMode FilterMode = FilterMode.All;
         public bool FilterEnabled;
+        private HashSet<object> expandedBeforeFilter;
+
+        internal bool Tree_HasExpandableSelection =>
+            UI.TreeView.SelectedNodes.Any(n => !n.IsLeaf);
+
+        internal void Tree_ExpandSelected()
+        {
+            UI.TreeView.BeginUpdate();
+            try
+            {
+                foreach (var n in UI.TreeView.SelectedNodes)
+                    n.ExpandAll();
+            }
+            finally
+            {
+                UI.TreeView.EndUpdate();
+            }
+            if (UI.TreeView.SelectedNode != null) UI.TreeView.ScrollTo(UI.TreeView.SelectedNode);
+        }
+
+        internal void Tree_CollapseSelected()
+        {
+            UI.TreeView.BeginUpdate();
+            try
+            {
+                foreach (var n in UI.TreeView.SelectedNodes)
+                    n.CollapseAll();
+            }
+            finally
+            {
+                UI.TreeView.EndUpdate();
+            }
+            if (UI.TreeView.SelectedNode != null) UI.TreeView.ScrollTo(UI.TreeView.SelectedNode);
+        }
+
+        internal void Tree_ExpandAll()
+        {
+            UI.TreeView.ExpandAll();
+            if (UI.TreeView.SelectedNode != null) UI.TreeView.ScrollTo(UI.TreeView.SelectedNode);
+        }
+
+        internal void Tree_CollapseAll()
+        {
+            UI.TreeView.CollapseAll();
+            if (UI.TreeView.Root.Children.Count > 0 && UI.TreeView.Root.Children[0].Tag is Model)
+                UI.TreeView.Root.Children[0].Expand();
+            if (UI.TreeView.SelectedNode != null) UI.TreeView.ScrollTo(UI.TreeView.SelectedNode);
+        }
+
+        private HashSet<object> CaptureExpandedTags()
+        {
+            var set = new HashSet<object>();
+            void Walk(TreeNodeAdv node)
+            {
+                foreach (var child in node.Children)
+                {
+                    if (child.IsExpanded && child.Tag != null)
+                    {
+                        set.Add(child.Tag);
+                        Walk(child);
+                    }
+                }
+            }
+            Walk(UI.TreeView.Root);
+            return set;
+        }
+
+        private void RestoreExpandedTags(HashSet<object> tags)
+        {
+            void Walk(TreeNodeAdv node)
+            {
+                foreach (var child in node.Children)
+                {
+                    if (child.Tag != null && tags.Contains(child.Tag))
+                    {
+                        child.Expand();
+                        Walk(child);
+                    }
+                }
+            }
+            UI.TreeView.BeginUpdate();
+            try
+            {
+                UI.TreeView.CollapseAll();
+                if (tags != null && tags.Count > 0)
+                    Walk(UI.TreeView.Root);
+                else if (UI.TreeView.Root.Children.Count > 0 && UI.TreeView.Root.Children[0].Tag is Model)
+                    UI.TreeView.Root.Children[0].Expand();
+            }
+            finally
+            {
+                UI.TreeView.EndUpdate();
+            }
+        }
 
         private void InternalApplyFilter(string filter)
         {
-            FilterEnabled = !string.IsNullOrEmpty(filter);
+            var wasFilterEnabled = FilterEnabled;
+            var willEnable = !string.IsNullOrEmpty(filter);
+
+            if (!wasFilterEnabled && willEnable)
+                expandedBeforeFilter = CaptureExpandedTags();
+
+            FilterEnabled = willEnable;
             if (UI.FormMain._colTable.IsVisible) UI.FormMain._colTable.IsVisible = false;
+            TreeModel.FuzzySearch = FuzzySearch;
+            TreeModel.SearchScope = SearchScope;
             TreeModel.Filter = filter;
-            if(TreeModel.Filter == null)
+            if (TreeModel.Filter == null)
             {
                 FilterEnabled = false;
                 UI.FormMain.actToggleFilter.Checked = false;
             }
             TreeModel.FilterMode = FilterMode;
             TreeModel.OnStructureChanged();
-            if (FilterEnabled && TreeModel.FilterMode == FilterMode.Child)
+
+            if (FilterEnabled && (TreeModel.FilterMode == FilterMode.Child || TreeModel.FilterMode == FilterMode.All))
+            {
                 UI.TreeView.ExpandAll();
+            }
+            else if (wasFilterEnabled && !FilterEnabled)
+            {
+                RestoreExpandedTags(expandedBeforeFilter);
+                expandedBeforeFilter = null;
+            }
         }
 
         public void SetDisplayOptions(bool showHidden, bool showDisplayFolders, bool showColumns, 

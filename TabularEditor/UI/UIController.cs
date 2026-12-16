@@ -181,7 +181,7 @@ namespace TabularEditor.UI
             //CurrentFilter = null;
 
             ShowSelectionStatus = false;
-            TreeModel = new TabularUITree(Handler) { Options = CurrentOptions, TreeView = UI.TreeView, FilterMode = FilterMode };
+            TreeModel = new TabularUITree(Handler) { Options = CurrentOptions, TreeView = UI.TreeView, FilterMode = FilterMode, FuzzySearch = FuzzySearch, SearchScope = SearchScope };
             TreeModel.UpdateComplete += Tree_UpdateComplete;
 
             UI.TreeView.Model = TreeModel;

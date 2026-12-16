@@ -420,6 +420,13 @@ namespace TabularEditor.UI.Actions
             Add(new RefreshAction(true));
             Add(new RefreshAction(false));
 
+            Add(new Separator());
+            var expandContext = Context.Model | Context.Groups | Context.Table | Context.CalculationGroupTable | Context.TableObject | Context.PartitionCollection | Context.CalendarCollection;
+            Add(new Action((s, m) => UIController.Current.Tree_HasExpandableSelection, (s, m) => UIController.Current.Tree_ExpandSelected(), (s, m) => "Expand", true, expandContext));
+            Add(new Action((s, m) => UIController.Current.Tree_HasExpandableSelection, (s, m) => UIController.Current.Tree_CollapseSelected(), (s, m) => "Collapse", true, expandContext));
+            Add(new Action((s, m) => UIController.Current.Tree_HasExpandableSelection, (s, m) => UIController.Current.Tree_ExpandAll(), (s, m) => "Expand All", true, expandContext));
+            Add(new Action((s, m) => UIController.Current.Tree_HasExpandableSelection, (s, m) => UIController.Current.Tree_CollapseAll(), (s, m) => "Collapse All", true, expandContext));
+
         }
 
         private bool CanBatchRenameChildren(UITreeSelection s, Model m)

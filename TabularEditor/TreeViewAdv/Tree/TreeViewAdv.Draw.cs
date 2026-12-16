@@ -76,7 +76,7 @@ namespace Aga.Controls.Tree
             int y = 0;
             int gridHeight = 0;
 
-            if (UseColumns)
+            if (UseColumns && !HideColumnHeaders)
             {
 				DrawColumnHeaders(e.Graphics);
 				y += ColumnHeaderHeight;

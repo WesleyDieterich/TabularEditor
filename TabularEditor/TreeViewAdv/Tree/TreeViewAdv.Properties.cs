@@ -52,11 +52,13 @@ namespace Aga.Controls.Tree
 			}
 		}
 
+		public bool HideColumnHeaders { get; set; }
+
 		internal int ColumnHeaderHeight
 		{
 			get
 			{
-				if (UseColumns)
+				if (UseColumns && !HideColumnHeaders)
 					return _columnHeaderHeight;
 				else
 					return 0;

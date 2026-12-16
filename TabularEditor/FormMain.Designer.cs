@@ -1509,7 +1509,6 @@ namespace TabularEditor
             this.toolModelSearch.Padding = new System.Windows.Forms.Padding(8, 3, 8, 3);
             this.toolModelSearch.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.txtFilter,
-            this.tbApplyFilter,
             this.toolStripButton5,
             this.toolStripButton4,
             this.toolStripButton7});
@@ -1661,7 +1660,7 @@ namespace TabularEditor
             this.tvModel.Size = new System.Drawing.Size(405, 544);
             this.tvModel.TabIndex = 19;
             this.tvModel.Text = "treeViewAdv1";
-            this.tvModel.UseColumns = true;
+            this.tvModel.UseColumns = false;
             // 
             // _colName
             // 

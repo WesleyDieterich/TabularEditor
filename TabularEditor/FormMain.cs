@@ -39,6 +39,8 @@ namespace TabularEditor
         private readonly WorkspaceTabManager workspaceTabs;
         private readonly PowerBiWorkspaceService powerBiService;
         private readonly PowerBiBrowserPanel powerBiBrowser;
+        private ToolStripMenuItem searchAllMenuItem;
+        private ToolStripMenuItem searchFuzzyMenuItem;
         private ToolStripButton btnSignIn;
         private ToolStripLabel lblSignedInUser;
         private ToolStripButton btnSignOut;
@@ -120,7 +122,7 @@ namespace TabularEditor
                 });
             UI.ModelLoaded += (sender, args) => daxQueryTabs.ClearResults();
             UI.ModelLoaded += (sender, args) => exploreDataTabs.ClearResults();
-            txtFilter.Control.SetCueBanner("Search model");
+            txtFilter.PlaceholderText = "Search...";
 
             ///// Populate macros and samples /////
             // TODO: Do this somewhere else
@@ -226,6 +228,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             AppTheme.ApplyWorkspaceControl(refreshHistory);
             workspaceTabs.ApplyTheme();
             powerBiBrowser?.ApplyTheme();
+            txtFilter.ApplyTheme();
             ApplyModernIcons();
             splitContainer1.Invalidate();
             splitContainer2.Invalidate();
@@ -527,6 +530,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             };
 
             tvModel.BorderStyle = BorderStyle.None;
+            tvModel.HideColumnHeaders = true;
             tvModel.RowHeight = Math.Max(tvModel.RowHeight, (int)Math.Round(24 * DeviceDpi / 96.0));
             lblModelPane.BackColor = AppTheme.LightSurface;
             StyleSplitter(splitContainer1);
@@ -582,7 +586,70 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private void ArrangeWorkspaceToolbars()
         {
-            GroupCommands(toolModelSearch, "Results", toolStripButton5, toolStripButton4, toolStripButton7);
+            var resultsGroup = GroupCommands(toolModelSearch, "Results", toolStripButton5, toolStripButton4, toolStripButton7);
+            searchAllMenuItem = new ToolStripMenuItem("All items")
+            {
+                CheckOnClick = false,
+                ToolTipText = "Search tables, folders, measures, columns, and all other objects in hierarchy"
+            };
+            searchAllMenuItem.Click += (s, args) => ApplySearchResultOption(SearchResultOption.All);
+            resultsGroup.DropDownItems.Insert(0, searchAllMenuItem);
+            resultsGroup.DropDownItems.Add(new ToolStripSeparator());
+            searchFuzzyMenuItem = new ToolStripMenuItem("Fuzzy search")
+            {
+                CheckOnClick = true,
+                Checked = Preferences.Current.View_FuzzySearch,
+                ToolTipText = "Match words in order, ignoring accents and intermediate characters (like Pivot Table search)"
+            };
+            searchFuzzyMenuItem.CheckedChanged += (s, args) =>
+            {
+                Preferences.Current.View_FuzzySearch = searchFuzzyMenuItem.Checked;
+                Preferences.Current.Save();
+                UI?.SetFuzzySearch(searchFuzzyMenuItem.Checked);
+            };
+            resultsGroup.DropDownItems.Add(searchFuzzyMenuItem);
+            resultsGroup.DropDownItems.Add(new ToolStripSeparator());
+
+            var searchScopes = new (string Label, SearchScope Flag)[]
+            {
+                ("Data Sources", SearchScope.DataSources),
+                ("Functions", SearchScope.Functions),
+                ("Perspectives", SearchScope.Perspectives),
+                ("Relationships", SearchScope.Relationships),
+                ("Roles", SearchScope.Roles),
+                ("Shared Expressions", SearchScope.SharedExpressions),
+                ("Tables", SearchScope.Tables),
+                ("Translations", SearchScope.Translations)
+            };
+            foreach (var scope in searchScopes)
+            {
+                var scopeFlag = scope.Flag;
+                var scopeItem = new ToolStripMenuItem(scope.Label)
+                {
+                    CheckOnClick = true,
+                    Checked = Preferences.Current.View_SearchScope.HasFlag(scopeFlag)
+                };
+                scopeItem.CheckedChanged += (s, args) =>
+                {
+                    if (scopeItem.Checked)
+                        Preferences.Current.View_SearchScope |= scopeFlag;
+                    else
+                        Preferences.Current.View_SearchScope &= ~scopeFlag;
+                    Preferences.Current.Save();
+                    UI?.SetSearchScope(Preferences.Current.View_SearchScope);
+                };
+                resultsGroup.DropDownItems.Add(scopeItem);
+            }
+
+            resultsGroup.DropDown.Closing += (s, args) =>
+            {
+                if (args.CloseReason == ToolStripDropDownCloseReason.ItemClicked)
+                {
+                    var clicked = resultsGroup.DropDown.GetItemAt(resultsGroup.DropDown.PointToClient(Cursor.Position));
+                    if (clicked is ToolStripMenuItem mi && mi.CheckOnClick)
+                        args.Cancel = true;
+                }
+            };
             GroupCommands(toolStrip3, "Edit", btnFind, btnReplace, toolStripButton1, toolStripButton2);
             GroupCommands(toolStrip4, "Edit", toolStripButton11, toolStripButton12, toolStripButton13, toolStripButton14);
 
@@ -634,7 +701,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             tbApplyFilter.Padding = new Padding(gap + 2, 2, gap + 2, 2);
         }
 
-        private static void GroupCommands(ToolStrip strip, string label, params ToolStripButton[] buttons)
+        private static ToolStripDropDownButton GroupCommands(ToolStrip strip, string label, params ToolStripButton[] buttons)
         {
             var menu = new ToolStripDropDownButton(label);
             var index = strip.Items.IndexOf(buttons[0]);
@@ -655,6 +722,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 if (position == 0 || position == strip.Items.Count - 1 || strip.Items[position - 1] is ToolStripSeparator)
                     strip.Items.Remove(separator);
             }
+            return menu;
         }
 
         internal static Font CreateWorkspaceFont(string preferred, string fallback, float size)
@@ -831,9 +899,12 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             actToggleAllObjectTypes.Checked = Preferences.Current.View_AllObjectTypes;
             actToggleOrderByName.Checked = !Preferences.Current.View_SortAlphabetically;
 
+            if (searchAllMenuItem != null) searchAllMenuItem.Checked = Preferences.Current.View_SearchResults == SearchResultOption.All;
             actSearchChild.Checked = Preferences.Current.View_SearchResults == SearchResultOption.ByChild;
             actSearchParent.Checked = Preferences.Current.View_SearchResults == SearchResultOption.ByParent;
             actSearchFlat.Checked = Preferences.Current.View_SearchResults == SearchResultOption.Flat;
+            if (searchFuzzyMenuItem != null) searchFuzzyMenuItem.Checked = Preferences.Current.View_FuzzySearch;
+            UI.SetFuzzySearch(Preferences.Current.View_FuzzySearch);
 
             // Assign column widths from preferences:
             foreach (var cp in Preferences.Current.View_ColumnPreferences)
@@ -946,8 +1017,21 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private void txtFilter_TextChanged(object sender, EventArgs e)
         {
-            // Only update filter results continously when we're not in LINQ mode:
-            if(!LinqMode && actToggleFilter.Checked) actToggleFilter.DoExecute();        
+            if (string.IsNullOrEmpty(txtFilter.Text))
+            {
+                if (actToggleFilter.Checked)
+                {
+                    actToggleFilter.Checked = false;
+                    actToggleFilter.DoExecute();
+                }
+                return;
+            }
+            // Only update filter results continuously when we're not in LINQ mode:
+            if (!txtFilter.Text.StartsWith(":"))
+            {
+                actToggleFilter.Checked = true;
+                actToggleFilter.DoExecute();
+            }
         }
 
         /// <summary>
@@ -1014,6 +1098,12 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             {
                 actToggleFilter.Checked = true;
                 actToggleFilter.DoExecute();
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+            else if (e.KeyCode == Keys.Escape && !string.IsNullOrEmpty(txtFilter.Text))
+            {
+                txtFilter.Text = string.Empty;
                 e.Handled = true;
                 e.SuppressKeyPress = true;
             }
@@ -1611,14 +1701,23 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 || propertyGrid1.ContainsFocus;
         }
 
+        private void ApplySearchResultOption(SearchResultOption option)
+        {
+            if (searchAllMenuItem != null) searchAllMenuItem.Checked = option == SearchResultOption.All;
+            actSearchChild.Checked = option == SearchResultOption.ByChild;
+            actSearchParent.Checked = option == SearchResultOption.ByParent;
+            actSearchFlat.Checked = option == SearchResultOption.Flat;
+            Preferences.Current.View_SearchResults = option;
+            Preferences.Current.Save();
+            UI?.SetFilterMode((FilterMode)option);
+        }
+
         private void actSearch_Execute(object sender, EventArgs e)
         {
-            actSearchChild.Checked = actSearchChild == sender;
-            actSearchParent.Checked = actSearchParent == sender;
-            actSearchFlat.Checked = actSearchFlat == sender;
-            Preferences.Current.View_SearchResults = actSearchChild.Checked ? SearchResultOption.ByChild
-                : (actSearchParent.Checked ? SearchResultOption.ByParent : SearchResultOption.Flat);
-            UI.SetFilterMode((FilterMode)Preferences.Current.View_SearchResults);
+            var option = actSearchChild == sender ? SearchResultOption.ByChild
+                : actSearchParent == sender ? SearchResultOption.ByParent
+                : SearchResultOption.Flat;
+            ApplySearchResultOption(option);
         }
 
         private void actGotoDef_Execute(object sender, EventArgs e)
@@ -1628,7 +1727,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private void actSearchResultView_UpdateEx(object sender, UpdateExEventArgs e)
         {
-            e.Enabled = actToggleFilter.Checked;
+            e.Enabled = UI?.Handler != null;
         }
 
         private void lblBpaRules_Click(object sender, EventArgs e)
