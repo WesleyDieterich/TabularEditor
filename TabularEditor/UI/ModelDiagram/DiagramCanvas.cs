@@ -580,15 +580,13 @@ namespace TabularEditor.UI.ModelDiagram
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
-            if ((ModifierKeys & Keys.Control) != 0)
+            if ((ModifierKeys & Keys.Shift) != 0)
             {
-                SetZoom(zoom * (e.Delta > 0 ? 1.15f : 1 / 1.15f), e.Location);
+                var step = e.Delta / 120f * 60f / zoom;
+                Scroll = new PointF(scroll.X - step, scroll.Y);
                 return;
             }
-            var step = e.Delta / 120f * 60f / zoom;
-            Scroll = (ModifierKeys & Keys.Shift) != 0
-                ? new PointF(scroll.X - step, scroll.Y)
-                : new PointF(scroll.X, scroll.Y - step);
+            SetZoom(zoom * (e.Delta > 0 ? 1.15f : 1 / 1.15f), e.Location);
         }
 
         protected override bool IsInputKey(Keys keyData)

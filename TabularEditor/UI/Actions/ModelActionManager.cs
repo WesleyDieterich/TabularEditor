@@ -398,6 +398,12 @@ namespace TabularEditor.UI.Actions
                 UIController.Current.ShowDependencies(s.Direct.First() as IDaxObject);
             }, (s, m) => @"Show &dependencies...", true, Context.Calendar | Context.Table | Context.TableObject | Context.CalculationItem | Context.Function, Keys.F3));
 
+            // Show Item Lineage (visual canvas):
+            Add(new Action((s, m) => s.DirectCount == 1 && (s.Direct.First() is IDaxObject || s.Direct.First() is NamedExpression), (s, m) =>
+            {
+                FormMain.Singleton.ShowLineage(s.Direct.First());
+            }, (s, m) => "Show Item Lineage", true, Context.Calendar | Context.Table | Context.CalculationGroupTable | Context.TableObject | Context.CalculationItem | Context.Function | Context.Expression));
+
             // Script actions:
             Add(new Action((s, m) => s.DirectCount == 1, (s, m) => UIServices.ClipboardHelper.TrySetText(Scripter.ScriptCreateOrReplace(s.OfType<TabularNamedObject>().FirstOrDefault())), (s, m) => @"Script\Create or Replace\To clipboard", true, Context.Scriptable));
             Add(new Action((s, m) => s.DirectCount == 1, (s, m) => UIServices.ClipboardHelper.TrySetText(Scripter.ScriptCreate(s.OfType<TabularNamedObject>().FirstOrDefault())), (s, m) => @"Script\Create\To clipboard", true, Context.Scriptable));

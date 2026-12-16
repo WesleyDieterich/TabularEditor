@@ -22,6 +22,7 @@ namespace TabularEditor.UI
         private void InitializeExpressionTabs()
         {
             UI.ExpressionEditor.Parent.Controls.Add(expressionTabStrip);
+            expressionTabStrip.HandleCreated += (sender, args) => AppTheme.ApplyScrollBarTheme(expressionTabStrip);
             expressionTabStrip.SizeChanged += (sender, args) => SizeExpressionTabStrip();
             expressionTabStrip.Paint += (sender, args) =>
             {
@@ -55,6 +56,7 @@ namespace TabularEditor.UI
         private void ApplyExpressionTabTheme()
         {
             expressionTabStrip.BackColor = DaxQueryTabs.TabBackColor(false);
+            AppTheme.ApplyScrollBarTheme(expressionTabStrip);
             expressionTabStrip.Invalidate();
             AppTheme.ApplyContextMenu(expressionTabMenu);
             foreach (var tab in expressionTabs) UpdateExpressionTab(tab);

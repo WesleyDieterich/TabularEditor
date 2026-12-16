@@ -6,6 +6,7 @@ using System.Windows.Forms;
 using TabularEditor.UI;
 using TabularEditor.UI.Extensions;
 using TabularEditor.UI.Actions;
+using TabularEditor.UI.Lineage;
 using TabularEditor.UI.ModelDiagram;
 using TabularEditor.UI.Dialogs;
 using TabularEditor.UIServices;
@@ -29,6 +30,8 @@ namespace TabularEditor
         private readonly TabPage pgPivot;
         private readonly DiagramView modelDiagram;
         private readonly TabPage pgModelDiagram;
+        private readonly LineageView lineageView;
+        private readonly TabPage pgLineage;
         private readonly DaxQueryTabs exploreDataTabs;
         private readonly TabPage pgExploreData;
         private readonly RefreshHistory refreshHistory;
@@ -73,6 +76,10 @@ namespace TabularEditor
             pgModelDiagram = new TabPage("Model Diagram");
             pgModelDiagram.Controls.Add(modelDiagram);
             tabCodeEditors.TabPages.Add(pgModelDiagram);
+            lineageView = new LineageView(() => UI.Handler);
+            pgLineage = new TabPage("Item Lineage");
+            pgLineage.Controls.Add(lineageView);
+            tabCodeEditors.TabPages.Add(pgLineage);
             exploreDataTabs = new DaxQueryTabs(() => UI.Handler, previewOnly: true);
             pgExploreData = new TabPage("Explore Data");
             pgExploreData.Controls.Add(exploreDataTabs);
@@ -83,6 +90,7 @@ namespace TabularEditor
             tabCodeEditors.TabPages.Add(pgRefreshHistory);
             UI.ModelLoaded += (sender, args) => pivotView.ResetModel();
             UI.ModelLoaded += (sender, args) => modelDiagram.ResetModel();
+            UI.ModelLoaded += (sender, args) => lineageView.ResetModel();
             var workspaceTabControl = (ThemedTabControl)tabCodeEditors;
             workspaceTabControl.UseEditorTabStyle();
             var tabDefinitions = new List<(string Id, TabPage Page)>
@@ -95,6 +103,7 @@ namespace TabularEditor
                 tabCodeEditors.TabPages.Remove(pgCSharpScript);
             tabDefinitions.Add(("DaxQuery", pgDaxScript));
             tabDefinitions.Add(("ExploreData", pgExploreData));
+            tabDefinitions.Add(("Lineage", pgLineage));
             tabDefinitions.Add(("ModelDiagram", pgModelDiagram));
             tabDefinitions.Add(("PivotTable", pgPivot));
             tabDefinitions.Add(("RefreshHistory", pgRefreshHistory));
@@ -212,6 +221,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             daxQueryTabs.ApplyTheme();
             AppTheme.ApplyWorkspaceControl(pivotView);
             modelDiagram.ApplyTheme();
+            lineageView.ApplyTheme();
             exploreDataTabs.ApplyTheme();
             AppTheme.ApplyWorkspaceControl(refreshHistory);
             workspaceTabs.ApplyTheme();
@@ -412,6 +422,13 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
         }
 
         internal void SelectExpressionEditorTab() => workspaceTabs.EnsureVisibleAndSelect(pgExpressionEditor);
+
+        internal void ShowLineage(ITabularNamedObject target)
+        {
+            if (target == null || target.IsRemoved) return;
+            workspaceTabs.EnsureVisibleAndSelect(pgLineage);
+            lineageView.ShowLineage(target);
+        }
 
         internal void DefineInDaxQuery(string definition)
         {

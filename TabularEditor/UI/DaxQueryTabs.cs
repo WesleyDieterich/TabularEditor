@@ -14,7 +14,7 @@ namespace TabularEditor.UI
         private readonly Func<TabularModelHandler> getHandler;
         private readonly bool previewOnly;
         private readonly List<QueryTab> tabs = new List<QueryTab>();
-        private readonly Panel bar = new Panel { Dock = DockStyle.Top, Height = 31 };
+        private readonly Panel bar = new Panel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(3, 3, 3, 0) };
         private readonly FlowLayoutPanel strip = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill, WrapContents = false, AutoScroll = true
@@ -53,6 +53,7 @@ namespace TabularEditor.UI
                 };
                 content.Controls.Add(emptyPrompt);
             }
+            strip.HandleCreated += (sender, args) => AppTheme.ApplyScrollBarTheme(strip);
             bar.Controls.Add(strip);
             bar.Paint += (sender, args) =>
             {
@@ -99,6 +100,7 @@ namespace TabularEditor.UI
                 emptyPrompt.ForeColor = AppTheme.IsDark ? AppTheme.Muted : SystemColors.GrayText;
             }
             bar.Invalidate();
+            AppTheme.ApplyScrollBarTheme(strip);
             strip.Invalidate();
             AppTheme.ApplyToolTip(toolTip);
             AppTheme.ApplyContextMenu(queryMenu);
@@ -420,7 +422,7 @@ namespace TabularEditor.UI
             if (strip.Width < 1) return;
             var needsScroll = tabs.Sum(tab => tab.Header.Width + tab.Header.Margin.Horizontal) +
                 (addButton == null ? 0 : addButton.Width + addButton.Margin.Horizontal) > strip.Width;
-            bar.Height = 31 + (needsScroll ? SystemInformation.HorizontalScrollBarHeight : 0);
+            bar.Height = 34 + (needsScroll ? SystemInformation.HorizontalScrollBarHeight : 0);
         }
 
         private void StyleTab(QueryTab tab)

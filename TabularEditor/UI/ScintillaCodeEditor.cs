@@ -737,7 +737,9 @@ namespace TabularEditor.UI
             }
             else
             {
-                BraceHighlight(InvalidPosition, InvalidPosition);
+                // SCI_BRACEHIGHLIGHT(INVALID_POSITION, INVALID_POSITION) directly, because
+                // ScintillaNET's BraceHighlight(-1, -1) clamps -1 to byte offset 0 and highlights char 0.
+                DirectMessage(2351, new IntPtr(-1), new IntPtr(-1));
             }
         }
 

@@ -183,7 +183,7 @@ namespace TabularEditor.UI
                     ApplyNestedScrollBars(control);
                 else
                     foreach (Control child in control.Controls)
-                        if (!(child is DaxQueryEditor) && !(child is RefreshHistory)) Apply(child);
+                        if (!(child is DaxQueryEditor) && !(child is RefreshHistory) && !(child is Lineage.LineageView)) Apply(child);
                 if (control is ToolStrip hostedStrip)
                 {
                     foreach (var host in hostedStrip.Items.OfType<ToolStripControlHost>()) Apply(host.Control);
@@ -799,6 +799,142 @@ namespace TabularEditor.UI
             DrawDarkBackground = drawDarkBackground;
         }
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindowEx(IntPtr parentHandle, IntPtr childAfter, string className, string windowTitle);
+
+        private UpDownThemeHook upDownHook;
+
+        private sealed class UpDownThemeHook : NativeWindow
+        {
+            private const int WM_PAINT = 0x000F;
+            private const int WM_ERASEBKGND = 0x0014;
+            private readonly ThemedTabControl owner;
+
+            [StructLayout(LayoutKind.Sequential)]
+            private struct PAINTSTRUCT
+            {
+                public IntPtr hdc;
+                public int fErase;
+                public RECT rcPaint;
+                public int fRestore;
+                public int fIncUpdate;
+                [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+                public byte[] rgbReserved;
+            }
+
+            [DllImport("user32.dll")]
+            private static extern IntPtr BeginPaint(IntPtr hWnd, out PAINTSTRUCT lpPaint);
+
+            [DllImport("user32.dll")]
+            private static extern bool EndPaint(IntPtr hWnd, ref PAINTSTRUCT lpPaint);
+
+            [DllImport("user32.dll")]
+            private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+
+            public UpDownThemeHook(ThemedTabControl owner, IntPtr hwnd)
+            {
+                this.owner = owner;
+                AssignHandle(hwnd);
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (owner.drawDarkBackground && m.Msg == WM_ERASEBKGND)
+                {
+                    m.Result = (IntPtr)1;
+                    return;
+                }
+                if (owner.drawDarkBackground && m.Msg == WM_PAINT)
+                {
+                    var hdc = BeginPaint(Handle, out var ps);
+                    try
+                    {
+                        GetClientRect(Handle, out var rc);
+                        var w = Math.Max(1, rc.Right - rc.Left);
+                        var h = Math.Max(1, rc.Bottom - rc.Top);
+                        var half = w / 2;
+
+                        using (var g = Graphics.FromHdc(hdc))
+                        {
+                            g.SmoothingMode = SmoothingMode.AntiAlias;
+                            using (var bg = new SolidBrush(AppTheme.Surface))
+                                g.FillRectangle(bg, 0, 0, w, h);
+                            using (var border = new Pen(AppTheme.Border))
+                            {
+                                g.DrawRectangle(border, 0, 0, w - 1, h - 1);
+                                g.DrawLine(border, half, 0, half, h - 1);
+                            }
+
+                            var cy = h / 2f;
+                            var lx = half / 2f;
+                            var rx = half + (w - half) / 2f;
+                            using (var pen = new Pen(AppTheme.Text, 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                            {
+                                // Left chevron
+                                g.DrawLines(pen, new[]
+                                {
+                                    new PointF(lx + 2f, cy - 3.5f),
+                                    new PointF(lx - 2f, cy),
+                                    new PointF(lx + 2f, cy + 3.5f)
+                                });
+                                // Right chevron
+                                g.DrawLines(pen, new[]
+                                {
+                                    new PointF(rx - 2f, cy - 3.5f),
+                                    new PointF(rx + 2f, cy),
+                                    new PointF(rx - 2f, cy + 3.5f)
+                                });
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        EndPaint(Handle, ref ps);
+                    }
+                    m.Result = IntPtr.Zero;
+                    return;
+                }
+                base.WndProc(ref m);
+            }
+        }
+
+        private void EnsureUpDownThemed()
+        {
+            if (!IsHandleCreated) return;
+            var hwnd = FindWindowEx(Handle, IntPtr.Zero, "msctls_updown32", null);
+            if (hwnd == IntPtr.Zero)
+            {
+                upDownHook?.ReleaseHandle();
+                upDownHook = null;
+                return;
+            }
+            if (upDownHook == null || upDownHook.Handle != hwnd)
+            {
+                upDownHook?.ReleaseHandle();
+                upDownHook = new UpDownThemeHook(this, hwnd);
+            }
+            Invalidate(true);
+        }
+
+        protected override void OnLayout(LayoutEventArgs levent)
+        {
+            base.OnLayout(levent);
+            EnsureUpDownThemed();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            EnsureUpDownThemed();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            upDownHook?.ReleaseHandle();
+            upDownHook = null;
+            base.Dispose(disposing);
+        }
+
         internal bool DrawDarkBackground
         {
             get => drawDarkBackground;
@@ -807,6 +943,7 @@ namespace TabularEditor.UI
                 drawDarkBackground = value;
                 SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer,
                     value || editorTabStyle);
+                EnsureUpDownThemed();
                 Invalidate();
             }
         }

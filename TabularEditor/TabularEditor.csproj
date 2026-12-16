@@ -519,6 +519,13 @@
       <SubType>Component</SubType>
     </Compile>
     <Compile Include="UI\Extensions\WatermarkTextBox.cs" />
+    <Compile Include="UI\Lineage\LineageGraph.cs" />
+    <Compile Include="UI\Lineage\LineageCanvas.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="UI\Lineage\LineageView.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Compile Include="UI\EditorCompletionPopup.cs" />
     <Compile Include="UI\ScintillaCodeEditor.cs">
       <SubType>Component</SubType>
