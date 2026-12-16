@@ -22,7 +22,38 @@ namespace TabularEditor.UI
         private readonly Panel popupContent = new Panel { Padding = new Padding(6) };
         private readonly Panel searchHost = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(6, 5, 6, 4) };
         private readonly TextBox searchBox = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None };
-        private readonly ListBox listBox = new ListBox
+        private sealed class FlickerFreeListBox : ListBox
+        {
+            private const int WM_ERASEBKGND = 0x0014;
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == WM_ERASEBKGND)
+                {
+                    // OnDrawItem paints the full bounds of every visible item; only erase the empty region below the last item.
+                    var lastIdx = Items.Count - 1;
+                    int emptyTop = 0;
+                    if (lastIdx >= 0)
+                    {
+                        var lastRect = GetItemRectangle(lastIdx);
+                        emptyTop = Math.Max(0, lastRect.Bottom);
+                    }
+                    if (emptyTop < ClientSize.Height)
+                    {
+                        using (var g = Graphics.FromHdc(m.WParam))
+                        using (var brush = new SolidBrush(BackColor))
+                        {
+                            g.FillRectangle(brush, 0, emptyTop, ClientSize.Width, ClientSize.Height - emptyTop);
+                        }
+                    }
+                    m.Result = (IntPtr)1;
+                    return;
+                }
+                base.WndProc(ref m);
+            }
+        }
+
+        private readonly ListBox listBox = new FlickerFreeListBox
         {
             Dock = DockStyle.Fill,
             BorderStyle = BorderStyle.None,
@@ -83,7 +114,12 @@ namespace TabularEditor.UI
             listBox.HandleCreated += (s, e) => AppTheme.ApplyScrollBarTheme(listBox);
             listBox.DrawItem += OnDrawListItem;
             listBox.MouseMove += OnListMouseMove;
-            listBox.MouseLeave += (s, e) => { hoveredListIndex = -1; listBox.Invalidate(); };
+            listBox.MouseLeave += (s, e) =>
+            {
+                var prev = hoveredListIndex;
+                hoveredListIndex = -1;
+                InvalidateListItem(prev);
+            };
             listBox.MouseClick += (s, e) => CommitSelectionFromIndex(listBox.IndexFromPoint(e.Location));
             listBox.KeyDown += (s, e) =>
             {
@@ -342,9 +378,17 @@ namespace TabularEditor.UI
             var idx = listBox.IndexFromPoint(e.Location);
             if (idx != hoveredListIndex)
             {
+                var prev = hoveredListIndex;
                 hoveredListIndex = idx;
-                listBox.Invalidate();
+                InvalidateListItem(prev);
+                InvalidateListItem(idx);
             }
+        }
+
+        private void InvalidateListItem(int index)
+        {
+            if (index >= 0 && index < listBox.Items.Count)
+                listBox.Invalidate(listBox.GetItemRectangle(index));
         }
 
         private void OnDrawListItem(object sender, DrawItemEventArgs e)
