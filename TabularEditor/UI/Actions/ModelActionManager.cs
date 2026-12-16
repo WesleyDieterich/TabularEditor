@@ -424,6 +424,7 @@ namespace TabularEditor.UI.Actions
             var expandContext = Context.Model | Context.Groups | Context.Table | Context.CalculationGroupTable | Context.TableObject | Context.PartitionCollection | Context.CalendarCollection;
             Add(new Action((s, m) => UIController.Current.Tree_HasExpandableSelection, (s, m) => UIController.Current.Tree_ExpandSelected(), (s, m) => "Expand", true, expandContext));
             Add(new Action((s, m) => UIController.Current.Tree_HasExpandableSelection, (s, m) => UIController.Current.Tree_CollapseSelected(), (s, m) => "Collapse", true, expandContext));
+            Add(new Separator());
             Add(new Action((s, m) => UIController.Current.Tree_HasExpandableSelection, (s, m) => UIController.Current.Tree_ExpandAll(), (s, m) => "Expand All", true, expandContext));
             Add(new Action((s, m) => UIController.Current.Tree_HasExpandableSelection, (s, m) => UIController.Current.Tree_CollapseAll(), (s, m) => "Collapse All", true, expandContext));
 
