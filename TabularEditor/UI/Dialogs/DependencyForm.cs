@@ -330,7 +330,7 @@ namespace TabularEditor
             var sb = new StringBuilder();
             WriteTree(node, sb, 0);
 
-            Clipboard.SetText(sb.ToString());
+            UIServices.ClipboardHelper.TrySetText(sb.ToString());
         }
 
         private void WriteTree(TreeNode root, StringBuilder sb, int indentLevel)
@@ -355,7 +355,7 @@ namespace TabularEditor
 
                 jw.Flush();
 
-                Clipboard.SetText(tw.ToString());
+                UIServices.ClipboardHelper.TrySetText(tw.ToString());
             }
         }
 

@@ -254,10 +254,10 @@ namespace TabularEditor.Scripting
                 var dt = dataGridView.DataSource as DataTable;
                 var headers = string.Join("\t", dt.Columns.OfType<System.Data.DataColumn>().Select(dc => dc.ColumnName).ToArray());
                 var data = string.Join("\n", dt.Rows.OfType<System.Data.DataRow>().Select(dr => string.Join("\t", dr.ItemArray)));
-                Clipboard.SetText(headers + "\n" + data);
+                UIServices.ClipboardHelper.TrySetText(headers + "\n" + data);
             }
             else
-                Clipboard.SetText(DataTextBox.Text);
+                UIServices.ClipboardHelper.TrySetText(DataTextBox.Text);
         }
     }
 }

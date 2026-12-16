@@ -3,11 +3,116 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace TabularEditor.UIServices
 {
+    public static class ClipboardHelper
+    {
+        private const uint CF_UNICODETEXT = 13;
+        private const uint GMEM_MOVEABLE = 0x0002;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool OpenClipboard(IntPtr hWndNewOwner);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CloseClipboard();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool EmptyClipboard();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr GlobalLock(IntPtr hMem);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GlobalUnlock(IntPtr hMem);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr GlobalFree(IntPtr hMem);
+
+        /// <summary>
+        /// Writes Unicode text directly via Win32 OpenClipboard/SetClipboardData(CF_UNICODETEXT),
+        /// avoiding WinForms' OLE OleFlushClipboard race (0x800401D0) with clipboard monitors.
+        /// </summary>
+        public static bool TrySetText(string text, TextDataFormat format = TextDataFormat.UnicodeText)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+
+            const int maxAttempts = 12;
+            for (var attempt = 0; attempt < maxAttempts; attempt++)
+            {
+                if (!OpenClipboard(IntPtr.Zero))
+                {
+                    Thread.Sleep(25);
+                    continue;
+                }
+
+                IntPtr hGlobal = IntPtr.Zero;
+                try
+                {
+                    if (!EmptyClipboard())
+                    {
+                        Thread.Sleep(25);
+                        continue;
+                    }
+
+                    var bytes = (text.Length + 1) * 2;
+                    hGlobal = GlobalAlloc(GMEM_MOVEABLE, (UIntPtr)bytes);
+                    if (hGlobal == IntPtr.Zero) return false;
+
+                    var target = GlobalLock(hGlobal);
+                    if (target == IntPtr.Zero)
+                    {
+                        GlobalFree(hGlobal);
+                        hGlobal = IntPtr.Zero;
+                        return false;
+                    }
+
+                    try
+                    {
+                        Marshal.Copy(text.ToCharArray(), 0, target, text.Length);
+                        Marshal.WriteInt16(target, text.Length * 2, 0);
+                    }
+                    finally
+                    {
+                        GlobalUnlock(hGlobal);
+                    }
+
+                    if (SetClipboardData(CF_UNICODETEXT, hGlobal) == IntPtr.Zero)
+                    {
+                        GlobalFree(hGlobal);
+                        hGlobal = IntPtr.Zero;
+                        Thread.Sleep(25);
+                        continue;
+                    }
+
+                    // Ownership transferred to the Windows clipboard.
+                    hGlobal = IntPtr.Zero;
+                    return true;
+                }
+                finally
+                {
+                    CloseClipboard();
+                    if (hGlobal != IntPtr.Zero) GlobalFree(hGlobal);
+                }
+            }
+
+            return false;
+        }
+    }
+
     public sealed class ClipboardListener
     {
         #region Native methods

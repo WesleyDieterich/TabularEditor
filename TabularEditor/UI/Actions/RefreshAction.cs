@@ -87,7 +87,7 @@ namespace TabularEditor.UI.Actions
             var script = 
                 TOMWrapper.Utils.Scripter.ScriptRefresh(UIController.Current.Selection.OfType<TabularNamedObject>(), refreshType);
 
-            if (scriptToClipboard) Clipboard.SetText(script);
+            if (scriptToClipboard) UIServices.ClipboardHelper.TrySetText(script);
             else ModelActionManager.SaveScriptToFile(script);
         }
 

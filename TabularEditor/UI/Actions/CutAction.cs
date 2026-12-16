@@ -36,8 +36,10 @@ namespace TabularEditor.UI.Actions
                     Preferences.Current.Copy_IncludeTranslations, Preferences.Current.Copy_IncludePerspectives,
                     Preferences.Current.Copy_IncludeRLS, Preferences.Current.Copy_IncludeOLS, includeInstanceID: true
                     );
-                Clipboard.SetText(json, TextDataFormat.UnicodeText);
-                UIController.Current.Selection.Delete();
+                if (ClipboardHelper.TrySetText(json, TextDataFormat.UnicodeText))
+                    UIController.Current.Selection.Delete();
+                else
+                    AppMessageBox.Show("Could not access the Windows clipboard because another application is using it. Cut was cancelled so no objects were deleted.", "Cut", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
 
             base.OnExecute(e);

@@ -367,7 +367,7 @@ namespace TabularEditor.UI
                 copy.Click += (sender, args) =>
                 {
                     var value = text();
-                    if (!string.IsNullOrWhiteSpace(value)) Clipboard.SetText(value);
+                    if (!string.IsNullOrWhiteSpace(value)) UIServices.ClipboardHelper.TrySetText(value);
                 };
                 return page;
             }

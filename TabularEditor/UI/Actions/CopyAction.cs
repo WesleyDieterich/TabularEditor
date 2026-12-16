@@ -41,7 +41,8 @@ namespace TabularEditor.UI.Actions
                     Preferences.Current.Copy_IncludeTranslations, Preferences.Current.Copy_IncludePerspectives,
                     Preferences.Current.Copy_IncludeRLS, Preferences.Current.Copy_IncludeOLS, includeInstanceID: true
                     );
-                Clipboard.SetText(json, TextDataFormat.UnicodeText);
+                if (!ClipboardHelper.TrySetText(json, TextDataFormat.UnicodeText))
+                    AppMessageBox.Show("Could not access the Windows clipboard because another application is using it. Please try again.", "Copy", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             base.OnExecute(e);
         }

@@ -76,7 +76,7 @@ namespace TabularEditor.UI.Dialogs
             var tsv = "Rule Name\tSeverity\tObject Type\tObject Name\tObject Path\n";
             tsv += string.Join("\n", selectedResults.Select(r => $"{r.RuleName}\t{r.Rule.Severity}\t{r.ObjectType}\t{r.ObjectName}\t{(r.Object as TabularObject)?.GetObjectPath()}").ToArray());
 
-            Clipboard.SetText(tsv);
+            UIServices.ClipboardHelper.TrySetText(tsv);
         }
 
         private void AnalyzerResultsTreeModel_StructureChanged(object sender, TreePathEventArgs e)
@@ -480,7 +480,7 @@ namespace TabularEditor.UI.Dialogs
         {
             var script = GetFixScript();
 
-            Clipboard.SetText(script);
+            UIServices.ClipboardHelper.TrySetText(script);
             MessageBox.Show("Fix script copied to clipboard!\n\nPaste into Advanced Script Editor for review.", "Fix script generation", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
