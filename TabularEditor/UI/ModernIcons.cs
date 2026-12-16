@@ -46,6 +46,9 @@ namespace TabularEditor.UI
         Bpa,
         Undo,
         Redo,
+        User,
+        SignOut,
+        Refresh,
         // Model tree icons
         Folder,
         FolderOpen,
@@ -453,6 +456,29 @@ namespace TabularEditor.UI
                     {
                         g.DrawArc(pen, 3.4f, 5.2f, 8.6f, 7.2f, 90, 210);
                         g.DrawLines(pen, new[] { new PointF(9.8f, 3.2f), new PointF(12.5f, 5.6f), new PointF(9.6f, 7.8f) });
+                    }
+                    break;
+                case IconKind.User:
+                    using (var pen = Stroke(p.Blue, 1.35f))
+                    {
+                        g.DrawEllipse(pen, 5.4f, 2.4f, 5.2f, 5.2f);
+                        g.DrawArc(pen, 2.8f, 9.2f, 10.4f, 6.2f, 180, 180);
+                    }
+                    break;
+                case IconKind.SignOut:
+                    using (var pen = Stroke(p.Neutral, 1.35f))
+                        g.DrawLines(pen, new[] { new PointF(8.6f, 3f), new PointF(3.4f, 3f), new PointF(3.4f, 13f), new PointF(8.6f, 13f) });
+                    using (var pen = Stroke(p.Red, 1.4f))
+                    {
+                        g.DrawLine(pen, 6.6f, 8f, 13.2f, 8f);
+                        g.DrawLines(pen, new[] { new PointF(10.6f, 5.4f), new PointF(13.3f, 8f), new PointF(10.6f, 10.6f) });
+                    }
+                    break;
+                case IconKind.Refresh:
+                    using (var pen = Stroke(p.Neutral, 1.4f))
+                    {
+                        g.DrawArc(pen, 3f, 3f, 10f, 10f, 35, 290);
+                        g.DrawLines(pen, new[] { new PointF(10.6f, 2.6f), new PointF(13.2f, 4.6f), new PointF(10.4f, 6.2f) });
                     }
                     break;
 

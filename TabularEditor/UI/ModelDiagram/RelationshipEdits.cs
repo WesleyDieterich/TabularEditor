@@ -278,12 +278,13 @@ namespace TabularEditor.UI.ModelDiagram
         public static Task<RelationshipCardinality> DetectCardinalityAsync(TabularModelHandler handler, Column column1, Column column2, CancellationToken cancellation)
         {
             var connectionString = handler.GetQueryConnectionString(handler.Database.Name);
+            var tokenProvider = handler.AccessTokenProvider;
             var query = "EVALUATE ROW(" +
                 $"\"Rows1\", COUNTROWS({column1.Table.DaxTableName}), \"Distinct1\", DISTINCTCOUNT({column1.DaxObjectFullName}), " +
                 $"\"Rows2\", COUNTROWS({column2.Table.DaxTableName}), \"Distinct2\", DISTINCTCOUNT({column2.DaxObjectFullName}))";
             return Task.Run(() =>
             {
-                using (var data = Database.ExecuteDax(connectionString, query, cancellation))
+                using (var data = Database.ExecuteDax(connectionString, query, cancellation, tokenProvider))
                 {
                     var row = data.Tables[0].Rows[0];
                     long Value(int i) => row.IsNull(i) ? 0 : Convert.ToInt64(row[i]);

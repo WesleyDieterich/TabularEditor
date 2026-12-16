@@ -152,9 +152,10 @@ namespace TabularEditor.UI
             {
                 var catalog = handler.Database.Name;
                 var connectionString = handler.GetQueryConnectionString(catalog);
+                var tokenProvider = handler.AccessTokenProvider;
                 if (valueFields.Any(field => field.Object is Column))
                 {
-                    valueFields = await ResolveMeasuresAsync(handler.Model, connectionString, valueFields, filterFields, tokenSource.Token);
+                    valueFields = await ResolveMeasuresAsync(handler.Model, connectionString, valueFields, filterFields, tokenSource.Token, tokenProvider);
                     if (!CanShowResult(handler, version) || cancellation != null) return;
                     if (valueFields.Length == 0)
                     {
@@ -173,7 +174,7 @@ namespace TabularEditor.UI
                 var display = axes.Concat(valueFields).Select(field => DisplayExpression(field, previewLocal)).ToArray();
                 var query = BuildQuery(groups, axisOrder, valueFields, filterFields, display);
                 if (previewLocal) query = DefineLocalMeasures(valueFields, query);
-                using (var data = await Task.Run(() => Database.ExecuteDax(connectionString, query, tokenSource.Token)))
+                using (var data = await Task.Run(() => Database.ExecuteDax(connectionString, query, tokenSource.Token, tokenProvider)))
                 {
                     if (CanShowResult(handler, version) && cancellation == null)
                         ShowMatrix(data.Tables[0], rowFields, columnFields, valueFields, groups.Length,
@@ -312,6 +313,7 @@ namespace TabularEditor.UI
                     return null;
                 }
                 var connection = handler.GetQueryConnectionString(handler.Database.Name);
+                var tokenProvider = handler.AccessTokenProvider;
                 var order = AxisOrder(new[] { new Field(column, column.DaxObjectFullName) });
                 var groups = GroupingColumns(new[] { column }.Concat(order));
                 var names = groups.Select(group => group.DaxObjectFullName).ToArray();
@@ -319,7 +321,7 @@ namespace TabularEditor.UI
                     order.Select(group => group.DaxObjectFullName).Concat(names).Distinct(), GroupLimit);
                 loadValues = token => Task.Run(() =>
                 {
-                    using (var data = Database.ExecuteDax(connection, query, token))
+                    using (var data = Database.ExecuteDax(connection, query, token, tokenProvider))
                     {
                         var items = data.Tables[0].Rows;
                         if (items.Count > GroupLimit)
@@ -340,7 +342,7 @@ namespace TabularEditor.UI
             label.GroupByColumns?.FirstOrDefault(column => column.HasExtendedProperty("ParameterMetadata"));
 
         private static async Task<Field[]> ResolveMeasuresAsync(Model model, string connectionString,
-            Field[] selected, Field[] filters, CancellationToken token)
+            Field[] selected, Field[] filters, CancellationToken token, Func<(string Token, DateTimeOffset ExpiresOn)> tokenProvider)
         {
             var byReference = model.AllMeasures.ToDictionary(
                 measure => measure.Table.DaxTableName + measure.DaxObjectName, StringComparer.OrdinalIgnoreCase);
@@ -363,7 +365,7 @@ namespace TabularEditor.UI
                 query = ApplyFilters(query, filters.Where(filter => ((Column)filter.Object).Table == parameter.Table));
                 var ordering = groups.OrderBy(column => column == order ? 0 : 1).Select(column => column.DaxObjectFullName);
                 query = LimitQuery(query, ordering, GroupLimit);
-                using (var data = await Task.Run(() => Database.ExecuteDax(connectionString, query, token)))
+                using (var data = await Task.Run(() => Database.ExecuteDax(connectionString, query, token, tokenProvider)))
                 {
                     token.ThrowIfCancellationRequested();
                     var rows = data.Tables[0].Rows;

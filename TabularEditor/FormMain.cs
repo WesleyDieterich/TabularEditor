@@ -34,6 +34,11 @@ namespace TabularEditor
         private readonly RefreshHistory refreshHistory;
         private readonly TabPage pgRefreshHistory;
         private readonly WorkspaceTabManager workspaceTabs;
+        private readonly PowerBiWorkspaceService powerBiService;
+        private readonly PowerBiBrowserPanel powerBiBrowser;
+        private ToolStripButton btnSignIn;
+        private ToolStripLabel lblSignedInUser;
+        private ToolStripButton btnSignOut;
         private bool showPropertiesPane;
         private FormWindowState lastVisibleWindowState = FormWindowState.Maximized;
 
@@ -46,6 +51,9 @@ namespace TabularEditor
             InitializeComponent();
             StyleWorkspace();
             ConfigurePropertiesPane();
+            powerBiService = new PowerBiWorkspaceService();
+            powerBiBrowser = new PowerBiBrowserPanel(powerBiService);
+            ConfigurePowerBiSignIn();
 
             dlgOpenFile.Filter = "All supported files|*.bim;database.json;model.tmd;model.tmdl;database.tmdl;*.pbit;*.pbip|Tabular Model Files|*.bim;database.json;model.tmd;model.tmdl;database.tmdl|Power BI Files|*.pbit;*.pbip|All files|*.*";
 
@@ -207,6 +215,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             exploreDataTabs.ApplyTheme();
             AppTheme.ApplyWorkspaceControl(refreshHistory);
             workspaceTabs.ApplyTheme();
+            powerBiBrowser?.ApplyTheme();
             ApplyModernIcons();
             splitContainer1.Invalidate();
             splitContainer2.Invalidate();
@@ -270,8 +279,136 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             formatDAXToolStripMenuItem.Image = ModernIcons.Get(IconKind.FormatDax, iconSize);
             btnUndoErrors.Image = ModernIcons.Get(IconKind.Undo, iconSize);
             btnDeleteMacro.Image = ModernIcons.Get(IconKind.Delete, iconSize);
+            if (btnSignIn != null) btnSignIn.Image = ModernIcons.Get(IconKind.User, iconSize);
+            if (lblSignedInUser != null) lblSignedInUser.Image = ModernIcons.Get(IconKind.User, iconSize);
+            if (btnSignOut != null) btnSignOut.Image = ModernIcons.Get(IconKind.SignOut, iconSize);
 
             tvModel.Invalidate();
+        }
+
+        private void ConfigurePowerBiSignIn()
+        {
+            var sepAuth = new ToolStripSeparator { Alignment = ToolStripItemAlignment.Right };
+            btnSignOut = new ToolStripButton
+            {
+                Alignment = ToolStripItemAlignment.Right,
+                DisplayStyle = ToolStripItemDisplayStyle.Image,
+                ToolTipText = "Sign out",
+                Visible = false
+            };
+            btnSignOut.Click += async (sender, args) => await SignOutPowerBiAsync();
+
+            lblSignedInUser = new ToolStripLabel
+            {
+                Alignment = ToolStripItemAlignment.Right,
+                DisplayStyle = ToolStripItemDisplayStyle.ImageAndText,
+                Visible = false
+            };
+
+            btnSignIn = new ToolStripButton("Sign in")
+            {
+                Alignment = ToolStripItemAlignment.Right,
+                DisplayStyle = ToolStripItemDisplayStyle.ImageAndText,
+                ToolTipText = "Sign in to Power BI to browse workspaces and semantic models"
+            };
+            btnSignIn.Click += async (sender, args) => await SignInPowerBiAsync();
+
+            toolStrip2.Items.Add(sepAuth);
+            toolStrip2.Items.Add(btnSignOut);
+            toolStrip2.Items.Add(lblSignedInUser);
+            toolStrip2.Items.Add(btnSignIn);
+
+            powerBiBrowser.Font = Font;
+            splitContainer1.Panel1.Controls.Add(powerBiBrowser);
+            splitContainer1.Panel1.Controls.SetChildIndex(powerBiBrowser, splitContainer1.Panel1.Controls.GetChildIndex(lblModelPane));
+            powerBiBrowser.ModelSelected += (sender, selection) => OpenPowerBiSemanticModel(selection.Workspace, selection.Model);
+        }
+
+        private async System.Threading.Tasks.Task RestorePowerBiSessionAsync()
+        {
+            try
+            {
+                if (await powerBiService.TryRestoreSessionAsync())
+                {
+                    if (IsDisposed) return;
+                    UpdatePowerBiAuthUI();
+                    await powerBiBrowser.LoadWorkspacesAsync();
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private async System.Threading.Tasks.Task SignInPowerBiAsync()
+        {
+            btnSignIn.Enabled = false;
+            try
+            {
+                if (await powerBiService.SignInAsync())
+                {
+                    if (IsDisposed) return;
+                    UpdatePowerBiAuthUI();
+                    await powerBiBrowser.LoadWorkspacesAsync();
+                }
+            }
+            catch (Microsoft.Identity.Client.MsalClientException ex) when (ex.ErrorCode == Microsoft.Identity.Client.MsalError.AuthenticationCanceledError)
+            {
+            }
+            catch (Exception ex)
+            {
+                AppMessageBox.Show(this, ex.Message, "Sign in failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                if (!IsDisposed) btnSignIn.Enabled = true;
+            }
+        }
+
+        private async System.Threading.Tasks.Task SignOutPowerBiAsync()
+        {
+            btnSignOut.Enabled = false;
+            try
+            {
+                await powerBiService.SignOutAsync();
+                if (IsDisposed) return;
+                powerBiBrowser.Reset();
+                UpdatePowerBiAuthUI();
+            }
+            catch (Exception ex)
+            {
+                AppMessageBox.Show(this, ex.Message, "Sign out failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                if (!IsDisposed) btnSignOut.Enabled = true;
+            }
+        }
+
+        private void UpdatePowerBiAuthUI()
+        {
+            var signedIn = powerBiService.IsSignedIn;
+            btnSignIn.Visible = !signedIn;
+            lblSignedInUser.Visible = signedIn;
+            btnSignOut.Visible = signedIn;
+            powerBiBrowser.Visible = signedIn;
+
+            if (signedIn)
+            {
+                lblSignedInUser.Text = powerBiService.DisplayName ?? powerBiService.Username ?? "Signed in";
+                lblSignedInUser.ToolTipText = powerBiService.Username ?? lblSignedInUser.Text;
+                btnSignOut.ToolTipText = string.IsNullOrWhiteSpace(powerBiService.Username)
+                    ? "Sign out"
+                    : $"Sign out ({powerBiService.Username})";
+            }
+        }
+
+        private void OpenPowerBiSemanticModel(PowerBiWorkspaceItem workspace, PowerBiSemanticModelItem model)
+        {
+            if (workspace == null || model == null) return;
+
+            var endpoint = PowerBiWorkspaceService.BuildXmlaEndpoint(workspace.Name);
+            UI.Database_ConnectXmla(endpoint, model.Name, () => powerBiService.AcquireAnalysisServicesToken());
         }
 
         internal void DefineInDaxQuery(string definition)
@@ -317,9 +454,10 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 return;
             }
 
+            var tokenProvider = handler.AccessTokenProvider;
             workspaceTabs.EnsureVisibleAndSelect(pgRefreshHistory);
             _ = refreshHistory.RunAsync(model, targetNames, mode, origin, command,
-                () => TOMWrapper.Database.ExecuteRefresh(connection, command));
+                () => TOMWrapper.Database.ExecuteRefresh(connection, command, tokenProvider));
         }
 
         private void StyleWorkspace()
@@ -1146,6 +1284,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 macroToolStripSeparator.Visible = false;
                 macroToolStripMenuItem.Visible = false;
             }
+            _ = RestorePowerBiSessionAsync();
             // Various checks to be performed when the main form is shown
 
             if(!Preferences.Current.IsLoaded)

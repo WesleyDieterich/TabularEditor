@@ -313,6 +313,7 @@ namespace TabularEditor.UI
             intelliSense?.Close();
             var catalog = handler.Database.Name;
             var connectionString = handler.GetQueryConnectionString(catalog);
+            var tokenProvider = handler.AccessTokenProvider;
             ResetResults();
             if (previewQuery == null) ShowResultsPane();
             var cancellation = runningQuery = new CancellationTokenSource();
@@ -328,7 +329,7 @@ namespace TabularEditor.UI
             {
                 data = await Task.Run(() =>
                 {
-                    var result = Database.ExecuteDax(connectionString, query, cancellation.Token);
+                    var result = Database.ExecuteDax(connectionString, query, cancellation.Token, tokenProvider);
                     if (previewQuery != null && result.Tables.Count > 0)
                     {
                         var rows = result.Tables[0].Rows;

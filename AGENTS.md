@@ -62,6 +62,7 @@ This is a **.NET Framework 4.8** solution using **legacy (non-SDK) `.csproj` fil
 ### Theming (Light & Dark Mode)
 - `AppTheme` (`TabularEditor/UI/AppTheme.cs`) controls light and dark themes (`AppTheme.IsDark`).
 - Any new control, dialog, tooltip, or `ContextMenuStrip` must support both themes (e.g., via `AppTheme.Apply`, `AppTheme.ApplyWorkspaceControl`, `AppTheme.ApplyContextMenu`, `AppTheme.ApplyToolTip`) and refresh cleanly when `ApplyWorkspaceTheme()` is called.
+- **Dark-mode scrollbars on popups & custom controls:** `AppTheme.Apply(form)` only walks controls inside the form's control tree. Any `ListBox`, multiline `TextBox`, or scrollable control hosted inside a `ToolStripDropDown` / custom popup (or created lazily outside `AppTheme.Apply`) will render a bright white Win32 scrollbar in dark mode unless you explicitly call `AppTheme.ApplyScrollBarTheme(control)` on `HandleCreated` and on theme changes (which applies `SetWindowTheme(hwnd, "DarkMode_Explorer", null)`), or wrap standalone `ScrollBar` controls with `DarkScrollBar`.
 
 ### Preferences & Policies
 - User settings are stored in `%LOCALAPPDATA%\TabularEditor\Preferences.json` via `TabularEditor/UIServices/Preferences.cs` (`Newtonsoft.Json` with `ObjectCreationHandling.Replace`).

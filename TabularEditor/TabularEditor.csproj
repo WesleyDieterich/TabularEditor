@@ -284,6 +284,7 @@
     <Compile Include="UIServices\ManagedIpHelper.cs" />
     <Compile Include="UIServices\Policies.cs" />
     <Compile Include="UIServices\PowerBIHelper.cs" />
+    <Compile Include="UIServices\PowerBiWorkspaceService.cs" />
     <Compile Include="UIServices\Preferences.cs" />
     <Compile Include="UIServices\ProxyCache.cs" />
     <Compile Include="UIServices\RecentFiles.cs" />
@@ -307,6 +308,7 @@
     <Compile Include="UI\DaxQueryTabs.cs" />
     <Compile Include="UI\WorkspaceTabManager.cs" />
     <Compile Include="UI\ModernIcons.cs" />
+    <Compile Include="UI\PowerBiBrowserPanel.cs" />
     <Compile Include="UI\EditorScrollBars.cs" />
     <Compile Include="UI\EditorWordWrap.cs" />
     <Compile Include="UI\ColorChipStyle.cs" />

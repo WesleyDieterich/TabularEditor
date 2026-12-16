@@ -195,6 +195,12 @@ namespace TabularEditor.UI
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+        internal static void ApplyScrollBarTheme(Control control)
+        {
+            if (control == null || control.IsDisposed || !control.IsHandleCreated) return;
+            SetWindowTheme(control.Handle, IsDark ? "DarkMode_Explorer" : null, null);
+        }
+
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
         private static extern int SetWindowTheme(IntPtr hwnd, string applicationName, string idList);
 

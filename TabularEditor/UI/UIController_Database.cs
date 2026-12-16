@@ -98,6 +98,17 @@ namespace TabularEditor.UI
             UpdateUIText();
         }
 
+        public void Database_ConnectXmla(string connectionString, string databaseName, Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider = null)
+        {
+            if (DiscardChangesCheck()) return;
+
+            UI.StatusLabel.Text = $"Opening {databaseName}...";
+            ClearUI();
+
+            Database_Open(connectionString, databaseName, accessTokenProvider);
+            UpdateUIText();
+        }
+
         private System.Windows.Forms.Timer KeepAliveTimer;
 
         /// <summary>
@@ -149,7 +160,7 @@ namespace TabularEditor.UI
             }
         }
 
-        public void Database_Open(string connectionString, string databaseName)
+        public void Database_Open(string connectionString, string databaseName, Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider = null)
         {
             using (new Hourglass())
             {
@@ -158,7 +169,7 @@ namespace TabularEditor.UI
 
                 try
                 {
-                    Handler = new TabularModelHandler(connectionString, databaseName);
+                    Handler = new TabularModelHandler(connectionString, databaseName, null, accessTokenProvider);
                     PowerBIGovernanceCheck();
                     CL1571NoPrompt = false;
                     CL1571TranslationsCheck();

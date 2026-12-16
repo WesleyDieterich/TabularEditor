@@ -134,6 +134,7 @@ namespace TabularEditor.UIServices
         public List<ColumnPreferences> View_ColumnPreferences = new List<ColumnPreferences>();
         public List<string> WorkspaceTabOrder = new List<string>();
         public List<string> HiddenWorkspaceTabs = new List<string>();
+        public string PowerBiUserDisplayName = string.Empty;
         #endregion
 
         #region Serialization functionality

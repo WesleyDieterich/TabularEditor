@@ -252,18 +252,38 @@ namespace TabularEditor.TOMWrapper
 
         /// <summary>
         /// Connects to a SQL Server 2016 Analysis Services instance and loads a tabular model
+        private readonly Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider;
+
+        /// <summary>
+        /// Creates a TabularModelHandler object that wraps a Tabular Model loaded
         /// from one of the deployed databases on the instance.
         /// </summary>
         /// <param name="serverName"></param>
         /// <param name="databaseName"></param>
-        public TabularModelHandler(string serverName, string databaseName, TabularModelHandlerSettings settings = null): this(settings)
+        public TabularModelHandler(string serverName, string databaseName, TabularModelHandlerSettings settings = null)
+            : this(serverName, databaseName, settings, null)
+        {
+        }
+
+        public TabularModelHandler(string serverName, string databaseName, TabularModelHandlerSettings settings, Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider) : this(settings)
         {
             try
             {
                 this.serverName = serverName;
+                this.accessTokenProvider = accessTokenProvider;
                 _disableUpdates = true;
 
                 server = new TOM.Server();
+                if (accessTokenProvider != null)
+                {
+                    var initial = accessTokenProvider();
+                    server.AccessToken = new Microsoft.AnalysisServices.AccessToken(initial.Token, initial.ExpiresOn);
+                    server.OnAccessTokenExpired = _ =>
+                    {
+                        var refreshed = accessTokenProvider();
+                        return new Microsoft.AnalysisServices.AccessToken(refreshed.Token, refreshed.ExpiresOn);
+                    };
+                }
 
                 var connectionString = TabularConnection.GetConnectionString(serverName, applicationName, databaseName);
                 server.Connect(connectionString);
@@ -338,6 +358,7 @@ namespace TabularEditor.TOMWrapper
         }
 
         public bool IsConnected { get { return Version != -1; } }
+        internal Func<(string Token, DateTimeOffset ExpiresOn)> AccessTokenProvider => accessTokenProvider;
         internal string GetQueryConnectionString(string databaseName) =>
             TabularConnection.GetConnectionString(serverName, applicationName, databaseName);
 

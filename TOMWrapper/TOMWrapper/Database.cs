@@ -71,10 +71,20 @@ namespace TabularEditor.TOMWrapper
             }
         }
 
-        internal static RefreshResult ExecuteRefresh(string connectionString, string tmsl)
+        internal static RefreshResult ExecuteRefresh(string connectionString, string tmsl, Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider = null)
         {
             using (var server = new TOM.Server())
             {
+                if (accessTokenProvider != null)
+                {
+                    var initial = accessTokenProvider();
+                    server.AccessToken = new Microsoft.AnalysisServices.AccessToken(initial.Token, initial.ExpiresOn);
+                    server.OnAccessTokenExpired = _ =>
+                    {
+                        var refreshed = accessTokenProvider();
+                        return new Microsoft.AnalysisServices.AccessToken(refreshed.Token, refreshed.ExpiresOn);
+                    };
+                }
                 server.Connect(connectionString, propertiesOnly: true);
                 try
                 {
@@ -150,29 +160,41 @@ namespace TabularEditor.TOMWrapper
                 return ReadDaxResults(reader);
         }
 
-        internal static DataSet ExecuteDax(string connectionString, string dax, CancellationToken cancellation)
+        internal static DataSet ExecuteDax(string connectionString, string dax, CancellationToken cancellation, Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider = null)
         {
             cancellation.ThrowIfCancellationRequested();
             // The query owns its session so model editing can continue while it runs.
             using (var connection = new AdomdConnection(connectionString))
-            using (var command = new AdomdCommand(dax, connection))
-            using (var adapter = new AdomdDataAdapter(command))
             {
-                connection.Open();
-                using (cancellation.Register(command.Cancel))
+                if (accessTokenProvider != null)
                 {
-                    cancellation.ThrowIfCancellationRequested();
-                    var dataSet = new DataSet();
-                    try
+                    var initial = accessTokenProvider();
+                    connection.AccessToken = new Microsoft.AnalysisServices.AdomdClient.AccessToken(initial.Token, initial.ExpiresOn);
+                    connection.OnAccessTokenExpired = _ =>
                     {
-                        adapter.Fill(dataSet);
+                        var refreshed = accessTokenProvider();
+                        return new Microsoft.AnalysisServices.AdomdClient.AccessToken(refreshed.Token, refreshed.ExpiresOn);
+                    };
+                }
+                using (var command = new AdomdCommand(dax, connection))
+                using (var adapter = new AdomdDataAdapter(command))
+                {
+                    connection.Open();
+                    using (cancellation.Register(command.Cancel))
+                    {
                         cancellation.ThrowIfCancellationRequested();
-                        return dataSet;
-                    }
-                    catch
-                    {
-                        dataSet.Dispose();
-                        throw;
+                        var dataSet = new DataSet();
+                        try
+                        {
+                            adapter.Fill(dataSet);
+                            cancellation.ThrowIfCancellationRequested();
+                            return dataSet;
+                        }
+                        catch
+                        {
+                            dataSet.Dispose();
+                            throw;
+                        }
                     }
                 }
             }
