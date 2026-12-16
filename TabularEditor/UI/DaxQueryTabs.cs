@@ -20,6 +20,7 @@ namespace TabularEditor.UI
             Dock = DockStyle.Fill, WrapContents = false, AutoScroll = true
         };
         private readonly Panel content = new Panel { Dock = DockStyle.Fill };
+        private readonly Label emptyPrompt;
         private readonly Button addButton;
         private readonly ToolTip toolTip = new ToolTip();
         private readonly ContextMenuStrip queryMenu = new ContextMenuStrip();
@@ -41,6 +42,16 @@ namespace TabularEditor.UI
                 addButton.Click += (sender, args) => AddTab();
                 toolTip.SetToolTip(addButton, "New query");
                 strip.Controls.Add(addButton);
+            }
+            else
+            {
+                emptyPrompt = new Label
+                {
+                    Dock = DockStyle.Fill,
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    Text = "Right-click a table and choose Preview Data to explore its rows."
+                };
+                content.Controls.Add(emptyPrompt);
             }
             bar.Controls.Add(strip);
             Controls.Add(content);
@@ -72,6 +83,11 @@ namespace TabularEditor.UI
         public void ApplyTheme()
         {
             BackColor = bar.BackColor = strip.BackColor = AppTheme.IsDark ? AppTheme.Surface : SystemColors.Control;
+            if (emptyPrompt != null)
+            {
+                emptyPrompt.BackColor = AppTheme.IsDark ? AppTheme.Window : SystemColors.Window;
+                emptyPrompt.ForeColor = AppTheme.IsDark ? AppTheme.Muted : SystemColors.GrayText;
+            }
             AppTheme.ApplyToolTip(toolTip);
             AppTheme.ApplyContextMenu(queryMenu);
             if (addButton != null) StyleButton(addButton);
@@ -120,7 +136,11 @@ namespace TabularEditor.UI
         private void AddTab(QueryTab tab)
         {
             tabs.Add(tab);
-            if (previewOnly) bar.Show();
+            if (previewOnly)
+            {
+                bar.Show();
+                if (emptyPrompt != null) emptyPrompt.Visible = false;
+            }
             tab.Editor.Visible = false;
             content.Controls.Add(tab.Editor);
             tab.Editor.ApplyTheme();
@@ -268,7 +288,11 @@ namespace TabularEditor.UI
             }
             if (tabs.Count == 0)
             {
-                if (previewOnly) bar.Hide();
+                if (previewOnly)
+                {
+                    bar.Hide();
+                    if (emptyPrompt != null) emptyPrompt.Visible = true;
+                }
                 else AddTab();
             }
             else SelectTab(keep ?? tabs[Math.Min(index, tabs.Count - 1)]);

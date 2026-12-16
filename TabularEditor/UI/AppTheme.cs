@@ -581,8 +581,31 @@ namespace TabularEditor.UI
 
     internal sealed class ThemedTabControl : TabControl
     {
+        private const int WM_NCHITTEST = 0x0084;
+        private const int HTTRANSPARENT = -1;
+        private const int HTCLIENT = 1;
+
         private bool drawDarkBackground;
         private bool editorTabStyle;
+        private TabPage dragTab;
+        private Point dragStart;
+        private bool dragging;
+        private int dropInsertIndex = -1;
+
+        internal bool AllowTabReordering { get; set; }
+        internal event Action<TabPage, int> TabReordered;
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == WM_NCHITTEST && (editorTabStyle || AllowTabReordering) && m.Result == (IntPtr)HTTRANSPARENT)
+            {
+                var lParam = m.LParam.ToInt64();
+                var screenPoint = new Point((short)(lParam & 0xFFFF), (short)((lParam >> 16) & 0xFFFF));
+                if (IsPointOnTabStrip(PointToClient(screenPoint)))
+                    m.Result = (IntPtr)HTCLIENT;
+            }
+        }
 
         internal void UseEditorTabStyle()
         {
@@ -602,6 +625,102 @@ namespace TabularEditor.UI
                     value || editorTabStyle);
                 Invalidate();
             }
+        }
+
+        internal int HitTestTab(Point clientPoint)
+        {
+            for (var i = 0; i < TabCount; i++)
+                if (GetTabRect(i).Contains(clientPoint))
+                    return i;
+            return -1;
+        }
+
+        internal bool IsPointOnTabStrip(Point clientPoint)
+        {
+            if (clientPoint.X < 0 || clientPoint.Y < 0 || clientPoint.X > Width) return false;
+            if (TabCount > 0)
+            {
+                var stripBottom = Math.Max(DisplayRectangle.Top, GetTabRect(0).Bottom);
+                return clientPoint.Y <= stripBottom;
+            }
+            return clientPoint.Y < DisplayRectangle.Top;
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (!AllowTabReordering || e.Button != MouseButtons.Left) return;
+            var hit = HitTestTab(e.Location);
+            if (hit < 0) return;
+            dragTab = TabPages[hit];
+            dragStart = e.Location;
+            dragging = false;
+            dropInsertIndex = -1;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!AllowTabReordering || dragTab == null || (e.Button & MouseButtons.Left) == 0) return;
+            if (!dragging && DaxQueryTabs.OutsideDragThreshold(dragStart, e.Location))
+            {
+                dragging = true;
+                Cursor = Cursors.SizeWE;
+            }
+            if (!dragging) return;
+
+            var nextDrop = GetDropInsertIndex(e.X);
+            if (nextDrop != dropInsertIndex)
+            {
+                dropInsertIndex = nextDrop;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left || dragTab == null) return;
+            var moved = dragTab;
+            var wasDragging = dragging;
+            var insertIndex = dropInsertIndex;
+            CancelTabDrag();
+
+            if (!wasDragging || insertIndex < 0) return;
+            var currentIndex = TabPages.IndexOf(moved);
+            if (currentIndex < 0) return;
+            var targetIndex = insertIndex > currentIndex ? insertIndex - 1 : insertIndex;
+            targetIndex = Math.Max(0, Math.Min(TabCount - 1, targetIndex));
+            if (targetIndex != currentIndex)
+                TabReordered?.Invoke(moved, targetIndex);
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (dragTab != null && Control.MouseButtons == MouseButtons.None)
+                CancelTabDrag();
+        }
+
+        private void CancelTabDrag()
+        {
+            var needsRedraw = dragging || dropInsertIndex >= 0;
+            dragTab = null;
+            dragging = false;
+            dropInsertIndex = -1;
+            Cursor = Cursors.Default;
+            if (needsRedraw) Invalidate();
+        }
+
+        private int GetDropInsertIndex(int clientX)
+        {
+            for (var i = 0; i < TabCount; i++)
+            {
+                var bounds = GetTabRect(i);
+                if (clientX < bounds.Left + bounds.Width / 2)
+                    return i;
+            }
+            return TabCount;
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -627,6 +746,15 @@ namespace TabularEditor.UI
                             TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
                         e.Graphics.DrawLine(separator, bounds.Right - 1, bounds.Top + 4, bounds.Right - 1, bounds.Bottom - 5);
                     }
+                if (dragging && dropInsertIndex >= 0 && TabCount > 0)
+                {
+                    var refBounds = dropInsertIndex < TabCount
+                        ? GetTabRect(dropInsertIndex)
+                        : GetTabRect(TabCount - 1);
+                    var x = dropInsertIndex < TabCount ? refBounds.Left : refBounds.Right - 2;
+                    using (var indicator = new SolidBrush(AppTheme.IsDark ? AppTheme.Accent : SystemColors.Highlight))
+                        e.Graphics.FillRectangle(indicator, x, refBounds.Top + 3, 2, Math.Max(0, refBounds.Height - 6));
+                }
                 return;
             }
             if (!drawDarkBackground)
