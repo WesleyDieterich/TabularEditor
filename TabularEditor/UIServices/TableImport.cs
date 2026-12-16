@@ -1,5 +1,4 @@
 ﻿using Newtonsoft.Json;
-using Microsoft.Data.ConnectionUI;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -122,8 +121,6 @@ namespace TabularEditor.UIServices
     public class OtherDataSource: TypedDataSource
     {
         public override ProviderType ProviderType => ProviderType.Unknown;
-        public override DataSource DataSource => null;
-        public override DataProvider DataProvider => null;
         public override DbProviderFactory DbFactory
         {
             get
@@ -172,8 +169,6 @@ namespace TabularEditor.UIServices
     public class SqlDataSource: TypedDataSource
     {   
         public override ProviderType ProviderType => ProviderType.Sql;
-        public override DataSource DataSource => DataSource.SqlDataSource;
-        public override DataProvider DataProvider => DataProvider.SqlDataProvider;
         public override DbProviderFactory DbFactory => DbProviderFactories.GetFactory("System.Data.SqlClient");
 
         public override IEnumerable<SchemaNode> GetDatabases()
@@ -277,8 +272,6 @@ namespace TabularEditor.UIServices
     public class OleDbDataSource : TypedDataSource
     {
         public override ProviderType ProviderType => ProviderType.OleDb;
-        public override DataSource DataSource => DataSource.SqlDataSource;
-        public override DataProvider DataProvider => DataProvider.OleDBDataProvider;
         public override DbProviderFactory DbFactory => DbProviderFactories.GetFactory("System.Data.OleDb");
 
         public override IEnumerable<SchemaNode> GetDatabases()
@@ -388,8 +381,6 @@ namespace TabularEditor.UIServices
     public class OracleDataSource : TypedDataSource
     {
         public override ProviderType ProviderType => ProviderType.Oracle;
-        public override DataSource DataSource => DataSource.OracleDataSource;
-        public override DataProvider DataProvider => DataProvider.OracleDataProvider;
         public override DbProviderFactory DbFactory => DbProviderFactories.GetFactory("System.Data.OracleClient");
 
         public override IEnumerable<SchemaNode> GetDatabases()
@@ -435,8 +426,6 @@ namespace TabularEditor.UIServices
             return "New ODBC Data Source"; // TODO: Maybe we should use the DSN name instead?
         }
         public override ProviderType ProviderType => ProviderType.ODBC;
-        public override DataSource DataSource => DataSource.OdbcDataSource;
-        public override DataProvider DataProvider => DataProvider.OdbcDataProvider;
         public override DbProviderFactory DbFactory => DbProviderFactories.GetFactory("System.Data.Odbc");
 
         public override IEnumerable<SchemaNode> GetDatabases()
@@ -550,8 +539,6 @@ namespace TabularEditor.UIServices
         }
 
         public abstract ProviderType ProviderType { get; }
-        public abstract DataSource DataSource { get; }
-        public abstract DataProvider DataProvider { get; }
         public abstract DbProviderFactory DbFactory { get; }
         public abstract string QuoteColumn(string unQuotedColumnName);
 
@@ -674,15 +661,18 @@ namespace TabularEditor.UIServices
             return ds;
         }
 
-        static public TypedDataSource GetFromConnectionUi(DataConnectionDialog connectionDialog)
+        static public TypedDataSource GetFromConnectionDialog(ProviderConnectionDialog connectionDialog)
         {
             TypedDataSource ds;
 
-            if (connectionDialog.SelectedDataProvider == DataProvider.SqlDataProvider) ds = new SqlDataSource();
-            else if (connectionDialog.SelectedDataProvider == DataProvider.OleDBDataProvider) ds = new OleDbDataSource();
-            else if (connectionDialog.SelectedDataProvider == DataProvider.OdbcDataProvider) ds = new OdbcDataSource();
-            else if (connectionDialog.SelectedDataProvider == DataProvider.OracleDataProvider) ds = new OracleDataSource();
-            else ds = new OtherDataSource();
+            switch (connectionDialog.SelectedProviderType)
+            {
+                case ProviderType.Sql: ds = new SqlDataSource(); break;
+                case ProviderType.OleDb: ds = new OleDbDataSource(); break;
+                case ProviderType.ODBC: ds = new OdbcDataSource(); break;
+                case ProviderType.Oracle: ds = new OracleDataSource(); break;
+                default: ds = new OtherDataSource(); break;
+            }
             ds.ProviderString = connectionDialog.ConnectionString;
 
             return ds;
@@ -760,11 +750,11 @@ namespace TabularEditor.UIServices
     public static class ConnectionUIHelper
     {
 
-        public static string ApplyToTabularDs(this DataConnectionDialog dcd, TOMWrapper.ProviderDataSource tabularDataSource)
+        public static string ApplyToTabularDs(this ProviderConnectionDialog dlg, TOMWrapper.ProviderDataSource tabularDataSource)
         {
-            tabularDataSource.Provider = dcd.SelectedDataProvider.Name;
-            tabularDataSource.ConnectionString = dcd.ConnectionString;
-            return dcd.ConnectionString;
+            tabularDataSource.Provider = dlg.SelectedProviderName;
+            tabularDataSource.ConnectionString = dlg.ConnectionString;
+            return dlg.ConnectionString;
         }
     }
 }

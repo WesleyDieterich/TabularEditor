@@ -1,4 +1,3 @@
-using Microsoft.WindowsAPICodePack.Dialogs;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -264,13 +263,13 @@ namespace TabularEditor.UI.Dialogs
         }
         public void ExportBuild()
         {
-            using (var dlg = new CommonOpenFileDialog()
+            using (var dlg = new NativeFileDialog
             {
                 IsFolderPicker = true,
                 Title = Strings.ExportBuildChooseFolderCaption
             })
             {
-                if (dlg.ShowDialog() != CommonFileDialogResult.Ok) return;
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 ExportBuild(dlg.FileName);
             }
         }

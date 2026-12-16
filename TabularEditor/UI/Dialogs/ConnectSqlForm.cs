@@ -1,15 +1,6 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
-using System.Data.Common;
 using TabularEditor.PropertyGridUI;
-using Microsoft.Data.ConnectionUI;
 using TabularEditor.UIServices;
 
 namespace TabularEditor.UI.Dialogs
@@ -22,50 +13,53 @@ namespace TabularEditor.UI.Dialogs
 
         public void New()
         {
-            var dcd = new DataConnectionDialog();
-            DataSource.AddStandardDataSources(dcd);
-            dcd.SelectedDataSource = DataSource.SqlDataSource;
-            dcd.SelectedDataProvider = DataProvider.SqlDataProvider;
-            var res = DataConnectionDialog.Show(dcd);
-
-            if (res == DialogResult.OK)
+            using (var dlg = new ProviderConnectionDialog())
             {
-                var ds = TypedDataSource.GetFromConnectionUi(dcd);
+                if (dlg.ShowDialog(Form.ActiveForm) == DialogResult.OK)
+                {
+                    _ = TypedDataSource.GetFromConnectionDialog(dlg);
+                }
             }
-
         }
 
         public object Edit(object instance, string property, object value, out bool cancel)
         {
             if (!(instance is TOMWrapper.ProviderDataSource)) throw new NotSupportedException("This data source is not supported by Tabular Editor.");
             cancel = true;
-            
+
             var tabularDs = instance as TOMWrapper.ProviderDataSource;
             if (tabularDs is null) return value;
 
             var ds = TypedDataSource.GetFromTabularDs(tabularDs);
-            var dcd = new DataConnectionDialog();
-            DataSource.AddStandardDataSources(dcd);
+            var initialProvider = ProviderType.Sql;
+            var initialConnString = string.Empty;
+
             if (!string.IsNullOrEmpty(value as string))
             {
                 if (ds.ProviderType != ProviderType.Unknown)
                 {
-                    dcd.SelectedDataSource = ds.DataSource;
-                    dcd.SelectedDataProvider = ds.DataProvider;
-                    dcd.ConnectionString = ds.ProviderString;
+                    initialProvider = ds.ProviderType;
+                    initialConnString = ds.ProviderString;
                 }
                 else
                 {
-                    var mbResult = MessageBox.Show("The provider and/or connection string used by this data source, is not supported by Tabular Editor.", "Unknown provider", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+                    var mbResult = AppMessageBox.Show(
+                        "The provider and/or connection string used by this data source is not directly recognized by Tabular Editor. Do you want to edit it anyway?",
+                        "Unknown provider",
+                        MessageBoxButtons.OKCancel,
+                        MessageBoxIcon.Warning);
                     if (mbResult == DialogResult.Cancel) return value;
+                    initialConnString = value as string;
                 }
             }
-            var res = DataConnectionDialog.Show(dcd);
 
-            if (res == DialogResult.OK)
+            using (var dlg = new ProviderConnectionDialog(initialProvider, initialConnString))
             {
-                cancel = false;
-                return dcd.ApplyToTabularDs(tabularDs);
+                if (dlg.ShowDialog(Form.ActiveForm) == DialogResult.OK)
+                {
+                    cancel = false;
+                    return dlg.ApplyToTabularDs(tabularDs);
+                }
             }
 
             return value;

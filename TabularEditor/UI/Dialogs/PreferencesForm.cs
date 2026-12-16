@@ -1,5 +1,4 @@
 using TOM = Microsoft.AnalysisServices.Tabular;
-using Microsoft.WindowsAPICodePack.Dialogs;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -67,27 +66,18 @@ namespace TabularEditor.UI.Dialogs
 
         private void CmbSerializationMode_SelectionChangeCommitted(object sender, EventArgs e)
         {
-            if(cmbSerializationMode.SelectedIndex == 1 && !tmdlWarningShown)
+            if (cmbSerializationMode.SelectedIndex == 1 && !tmdlWarningShown)
             {
-                var td = new TaskDialog();
-                td.HyperlinksEnabled = true;
-                td.Caption = "TMDL";
-                td.Text = "TMDL (Tabular Model Definition Language)\n\nUse TMDL as the default Save to Folder format in Tabular Editor?";
-                td.Icon = TaskDialogStandardIcon.Information;
-                td.FooterIcon = TaskDialogStandardIcon.None;
-                td.HyperlinkClick += Td_HyperlinkClick;
-                td.StandardButtons = TaskDialogStandardButtons.Ok | TaskDialogStandardButtons.Cancel;
-                var result = td.Show();
+                var result = AppMessageBox.Show(
+                    "TMDL (Tabular Model Definition Language)\n\nUse TMDL as the default Save to Folder format in Tabular Editor?",
+                    "TMDL",
+                    MessageBoxButtons.OKCancel,
+                    MessageBoxIcon.Information);
                 tmdlWarningShown = true;
-                if (result == TaskDialogResult.Cancel) cmbSerializationMode.SelectedIndex = 0;
+                if (result == DialogResult.Cancel) cmbSerializationMode.SelectedIndex = 0;
             }
 
             UpdateTmdlUi();
-        }
-
-        private void Td_HyperlinkClick(object sender, TaskDialogHyperlinkClickedEventArgs e)
-        {
-            Process.Start(e.LinkText);
         }
 
         private void SetCurrentModelTabVisible(bool visible)
@@ -166,10 +156,9 @@ namespace TabularEditor.UI.Dialogs
 
         private void btnFolder_Click(object sender, EventArgs e)
         {
-            using (var fbd = new CommonOpenFileDialog() { IsFolderPicker = true, InitialDirectory = txtBackupPath.Text })
+            using (var fbd = new NativeFileDialog { IsFolderPicker = true, InitialDirectory = txtBackupPath.Text })
             {
-                var res = fbd.ShowDialog();
-                if (res == CommonFileDialogResult.Ok)
+                if (fbd.ShowDialog(this) == DialogResult.OK)
                 {
                     txtBackupPath.Text = fbd.FileName;
                 }

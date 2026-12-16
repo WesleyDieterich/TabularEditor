@@ -6,7 +6,6 @@ using System.Windows.Forms;
 using System.Reflection;
 using System.IO;
 using TabularEditor.TOMWrapper;
-using Microsoft.WindowsAPICodePack.Dialogs;
 using TabularEditor.UIServices;
 
 namespace TabularEditor
@@ -76,29 +75,21 @@ namespace TabularEditor
                 asmName.Name == "Microsoft.AnalysisServices.Tabular.Json"
                 )
             {
-                var td = new TaskDialog();
-                td.Text = @"This version of Tabular Editor requires the SQL AS AMO library version 15.0.0 (or newer).
+                MessageBox.Show(
+                    @"This version of Tabular Editor requires the SQL AS AMO library version 15.0.0 (or newer):
 
 Microsoft.AnalysisServices.Core.dll
 Microsoft.AnalysisServices.Tabular.dll
 Microsoft.AnalysisServices.Tabular.Json.dll
 
-The AMO library may be downloaded from <A HREF=""https://docs.microsoft.com/en-us/azure/analysis-services/analysis-services-data-providers"">here</A>.";
-                td.Caption = "Missing DLL dependencies";
-
-                td.Icon = TaskDialogStandardIcon.Error;
-                td.HyperlinksEnabled = true;
-                td.HyperlinkClick += Td_HyperlinkClick;
-                td.Show();
+Download: https://docs.microsoft.com/en-us/azure/analysis-services/analysis-services-data-providers",
+                    "Missing DLL dependencies",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
                 Environment.Exit(1);
             }
 
             return null;
-        }
-
-        private static void Td_HyperlinkClick(object sender, TaskDialogHyperlinkClickedEventArgs e)
-        {
-            System.Diagnostics.Process.Start(e.LinkText);
         }
 
         /// <summary>

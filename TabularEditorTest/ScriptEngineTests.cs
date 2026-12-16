@@ -141,5 +141,20 @@ TabularEditor.Scripting.ScriptHelper.Output(x);
 );";
             Assert.AreEqual(expected, ScriptEngine.ReplaceGlobalMethodCalls(original));
         }
+
+        [TestMethod]
+        public void CompileModernCSharpWithRoslyn()
+        {
+            var script = @"
+var items = new List<string> { ""a"", ""b"" };
+var label = items?.Count switch { 2 => ""two"", _ => ""other"" };
+var interpolated = $""Count={label}"";
+if (interpolated != ""Count=two"") throw new Exception(""Unexpected result"");
+";
+            var action = ScriptEngine.CompileScript(script, out var results);
+            Assert.AreEqual(0, results.Errors.Count, results.Errors.Count > 0 ? results.Errors[0].ErrorText : "");
+            Assert.IsNotNull(action);
+            action(null, null);
+        }
     }
 }

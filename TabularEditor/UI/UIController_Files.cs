@@ -1,6 +1,4 @@
-﻿using Microsoft.WindowsAPICodePack.Dialogs;
-using Microsoft.WindowsAPICodePack.Dialogs.Controls;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -140,9 +138,9 @@ namespace TabularEditor.UI
             string fileName;
             if(fromFolder)
             {
-                using (var dlg = new CommonOpenFileDialog() { IsFolderPicker = true })
+                using (var dlg = new NativeFileDialog { IsFolderPicker = true })
                 {
-                    if (dlg.ShowDialog() == CommonFileDialogResult.Cancel) return;
+                    if (dlg.ShowDialog() != DialogResult.OK) return;
                     fileName = dlg.FileName;
                 }
             } else
@@ -240,7 +238,7 @@ namespace TabularEditor.UI
             {
                 var res = dialog.ShowDialog();
 
-                if (res == CommonFileDialogResult.Ok && !string.IsNullOrWhiteSpace(dialog.FileName))
+                if (res == DialogResult.OK && !string.IsNullOrWhiteSpace(dialog.FileName))
                 {
                     using (new Hourglass())
                     {
@@ -324,7 +322,7 @@ namespace TabularEditor.UI
             using (var dialog = SaveAsDialog.CreateFolderDialog(showSfa))
             {
                 var res = dialog.ShowDialog();
-                if(res == CommonFileDialogResult.Ok && !string.IsNullOrWhiteSpace(dialog.FileName))
+                if (res == DialogResult.OK && !string.IsNullOrWhiteSpace(dialog.FileName))
                 {
                     using (new Hourglass())
                     {

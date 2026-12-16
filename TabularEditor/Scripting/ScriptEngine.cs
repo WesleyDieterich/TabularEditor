@@ -1,8 +1,12 @@
 ﻿using System;
 using System.CodeDom.Compiler;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
 using Microsoft.CSharp;
 using TabularEditor.TOMWrapper;
 using TabularEditor.UI;
@@ -422,6 +426,8 @@ namespace TabularEditor.Scripting
         };
 
         private readonly static HashSet<string> LoadedCustomAssemblies = new HashSet<string>();
+        private readonly static ConcurrentDictionary<string, MetadataReference> ReferenceCache =
+            new ConcurrentDictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
 
         private static CompilerResults Compile(string code, List<string> customAssemblies = null, Action<CompilerErrorCollection, string> errorCallback = null)
         {
@@ -434,9 +440,9 @@ namespace TabularEditor.Scripting
             var includeAssemblies = new HashSet<string>(defaultAssemblies, StringComparer.OrdinalIgnoreCase);
             includeAssemblies.Add(Assembly.GetExecutingAssembly().Location);       // TabularEditor.exe
             includeAssemblies.Add(WrapperDllPath);                                 // TOMWrapper.dll
-            includeAssemblies.Add(TomDllPath);                                            // Microsoft.AnalysisServices.Tabular.dll
+            includeAssemblies.Add(TomDllPath);                                     // Microsoft.AnalysisServices.Tabular.dll
             includeAssemblies.Add(NewtonsoftJsonDllPath);                          // Newtonsoft.Json.dll
-            includeAssemblies.Add("System.Xml.dll");                          // Newtonsoft.Json.dll
+            includeAssemblies.Add("System.Xml.dll");
 
             // Custom assemblies:
             if (customAssemblies != null)
@@ -452,7 +458,7 @@ namespace TabularEditor.Scripting
                         includeAssemblies.Add(probe);
                         continue;
                     }
-                    
+
                     // Next, probe GAC:
                     var asmPath = GetAssemblyPath(asm);
                     if (!string.IsNullOrEmpty(asmPath))
@@ -462,7 +468,7 @@ namespace TabularEditor.Scripting
                     }
 
                     // Lastly, include ref as is - compiler will throw an error if not resolved:
-                    if(File.Exists(asm))
+                    if (File.Exists(asm))
                     {
                         if (LoadedCustomAssemblies.Add(asm))
                             Assembly.LoadFrom(asm);
@@ -471,10 +477,17 @@ namespace TabularEditor.Scripting
                 }
             }
 
-            using (var provider = GetProviderWithPreferences())
+            if (Directory.Exists(UIServices.Preferences.Current.ScriptCompilerDirectoryPath))
             {
-                var compilerParams = GetCompilerParametersWithPreferences(includeAssemblies);
-                result = provider.CompileAssemblyFromSource(compilerParams, source);
+                using (var provider = GetProviderWithPreferences())
+                {
+                    var compilerParams = GetCompilerParametersWithPreferences(includeAssemblies);
+                    result = provider.CompileAssemblyFromSource(compilerParams, source);
+                }
+            }
+            else
+            {
+                result = CompileWithRoslyn(source, includeAssemblies);
             }
 
             if (result.Errors.Count > 0)
@@ -483,6 +496,107 @@ namespace TabularEditor.Scripting
             }
 
             return result;
+        }
+
+        private static CompilerResults CompileWithRoslyn(string source, IEnumerable<string> includeAssemblies)
+        {
+            var result = new CompilerResults(new TempFileCollection());
+            var references = new List<MetadataReference>();
+            var addedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void TryAddReference(string path)
+            {
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || !addedPaths.Add(path))
+                    return;
+                references.Add(ReferenceCache.GetOrAdd(path, p => MetadataReference.CreateFromFile(p)));
+            }
+
+            // Always include mscorlib and netstandard facade (needed for modern TOM/MSAL types)
+            TryAddReference(typeof(object).Assembly.Location);
+            var runtimeDir = RuntimeEnvironment.GetRuntimeDirectory();
+            var netstandardPath = Path.Combine(runtimeDir, "netstandard.dll");
+            if (File.Exists(netstandardPath)) TryAddReference(netstandardPath);
+            TryAddReference(typeof(System.Runtime.CompilerServices.DynamicAttribute).Assembly.Location);
+
+            foreach (var asm in includeAssemblies)
+            {
+                if (string.IsNullOrWhiteSpace(asm)) continue;
+                var resolved = ResolveReferencePath(asm, runtimeDir);
+                if (resolved != null)
+                {
+                    TryAddReference(resolved);
+                }
+                else
+                {
+                    result.Errors.Add(new CompilerError("", 0, 0, "CS0006", $"Metadata file '{asm}' could not be found."));
+                }
+            }
+
+            if (result.Errors.Count > 0) return result;
+
+            var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
+            var syntaxTree = CSharpSyntaxTree.ParseText(source, parseOptions, encoding: Encoding.UTF8);
+
+            var compilationOptions = new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optimizationLevel: OptimizationLevel.Debug);
+
+            var compilation = CSharpCompilation.Create(
+                "TabularEditorScript_" + Guid.NewGuid().ToString("N"),
+                new[] { syntaxTree },
+                references,
+                compilationOptions);
+
+            using (var peStream = new MemoryStream())
+            using (var pdbStream = new MemoryStream())
+            {
+                var emitOptions = new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb);
+                var emitResult = compilation.Emit(peStream, pdbStream, options: emitOptions);
+                if (!emitResult.Success)
+                {
+                    foreach (var diag in emitResult.Diagnostics)
+                    {
+                        if (diag.Severity != DiagnosticSeverity.Error && !diag.IsWarningAsError) continue;
+                        var lineSpan = diag.Location.GetLineSpan();
+                        var line = lineSpan.IsValid ? lineSpan.StartLinePosition.Line + 1 : 0;
+                        var col = lineSpan.IsValid ? lineSpan.StartLinePosition.Character + 1 : 0;
+                        result.Errors.Add(new CompilerError(lineSpan.Path ?? "", line, col, diag.Id, diag.GetMessage()));
+                    }
+                    return result;
+                }
+
+                result.CompiledAssembly = Assembly.Load(peStream.ToArray(), pdbStream.ToArray());
+                return result;
+            }
+        }
+
+        private static string ResolveReferencePath(string asm, string runtimeDir)
+        {
+            if (File.Exists(asm)) return asm;
+
+            var inRuntime = Path.Combine(runtimeDir, asm);
+            if (File.Exists(inRuntime)) return inRuntime;
+
+            var inBase = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, asm);
+            if (File.Exists(inBase)) return inBase;
+
+            var withoutExt = asm.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                ? asm.Substring(0, asm.Length - 4)
+                : asm;
+            foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (loaded.IsDynamic) continue;
+                if (string.Equals(loaded.GetName().Name, withoutExt, StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrEmpty(loaded.Location) && File.Exists(loaded.Location))
+                {
+                    return loaded.Location;
+                }
+            }
+
+            var gac = GetAssemblyPath(withoutExt);
+            if (!string.IsNullOrEmpty(gac) && File.Exists(gac)) return gac;
+
+            return null;
         }
 
         private static CodeDomProvider GetProviderWithPreferences()

@@ -1,64 +1,70 @@
-﻿using Microsoft.WindowsAPICodePack.Dialogs;
-using Microsoft.WindowsAPICodePack.Dialogs.Controls;
-using System;
-using System.Collections.Generic;
+﻿using System;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.Windows.Forms;
 
 namespace TabularEditor.UI
 {
-    public class SaveAsDialog: IDisposable
+    public class SaveAsDialog : IDisposable
     {
-        private CommonFileDialog dlg;
-        private CommonFileDialogCheckBox sfaCheck = null;
-        public string FileName => dlg.FileName;
-        public bool UseSerializationFromAnnotations => sfaCheck != null && sfaCheck.IsChecked;
+        private NativeFileDialog dlg;
+        private bool hasSfaCheckbox;
 
-        public string FileType => dlg.Filters[dlg.SelectedFileTypeIndex - 1].Extensions.FirstOrDefault();
+        public string FileName => dlg.FileName;
+        public bool UseSerializationFromAnnotations => hasSfaCheckbox && dlg.CheckBoxChecked;
+
+        public string FileType
+        {
+            get
+            {
+                if (dlg.Filters.Count == 0) return null;
+                var idx = Math.Max(0, Math.Min(dlg.SelectedFilterIndex - 1, dlg.Filters.Count - 1));
+                var spec = dlg.Filters[idx].Spec;
+                return spec.TrimStart('*', '.');
+            }
+        }
 
         public void Dispose()
         {
-            dlg.Dispose();
+            dlg?.Dispose();
         }
 
         private void AddSfaCheckbox()
         {
-            sfaCheck = new CommonFileDialogCheckBox
-            {
-                Text = "Use serialization settings from annotations",
-                IsChecked = true
-            };
-            dlg.Controls.Add(sfaCheck);
+            hasSfaCheckbox = true;
+            dlg.CheckBoxText = "Use serialization settings from annotations";
+            dlg.CheckBoxChecked = true;
         }
 
         public static SaveAsDialog CreateFileDialog(bool showSfaCheckbox, string defaultFileName, bool allowPbit)
         {
-            var result = new SaveAsDialog();
-            result.dlg = new CommonSaveFileDialog();
+            var result = new SaveAsDialog
+            {
+                dlg = new NativeFileDialog
+                {
+                    IsSaveDialog = true,
+                    DefaultFileName = defaultFileName
+                }
+            };
             if (showSfaCheckbox) result.AddSfaCheckbox();
-            result.dlg.DefaultFileName = defaultFileName;
-            result.dlg.Filters.Clear();
-            if (allowPbit) result.dlg.Filters.Add(new CommonFileDialogFilter("Power BI Template", "*.pbit"));
-            result.dlg.Filters.Add(new CommonFileDialogFilter("Tabular Model Files", "*.bim"));
-            result.dlg.Filters.Add(new CommonFileDialogFilter("All files", "*.*"));
-
+            if (allowPbit) result.dlg.Filters.Add(("Power BI Template", "*.pbit"));
+            result.dlg.Filters.Add(("Tabular Model Files", "*.bim"));
+            result.dlg.Filters.Add(("All files", "*.*"));
             return result;
         }
 
         public static SaveAsDialog CreateFolderDialog(bool showSfaCheckbox)
         {
-            var result = new SaveAsDialog();
-            result.dlg = new CommonOpenFileDialog();
+            var result = new SaveAsDialog
+            {
+                dlg = new NativeFileDialog
+                {
+                    IsFolderPicker = true
+                }
+            };
             if (showSfaCheckbox) result.AddSfaCheckbox();
-            (result.dlg as CommonOpenFileDialog).IsFolderPicker = true;
-
             return result;
         }
 
-        public CommonFileDialogResult ShowDialog()
-        {
-            return dlg.ShowDialog();
-        }
+        public DialogResult ShowDialog() => dlg.ShowDialog();
     }
 }

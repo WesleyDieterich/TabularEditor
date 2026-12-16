@@ -1,5 +1,4 @@
-﻿using Microsoft.Data.ConnectionUI;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Linq;
@@ -250,25 +249,29 @@ namespace TabularEditor.UI.Dialogs
                         break;
 
                     case Pages.ImportMode.UseNewDs:
-                        var connectionDialog = ShowConnectionDialog();
-                        if (connectionDialog == null) return;
-                        var source = TypedDataSource.GetFromConnectionUi(connectionDialog);
-                        var tabularDs = Model.AddDataSource(source.SuggestSourceName());
-                        ConnectionUIHelper.ApplyToTabularDs(connectionDialog, tabularDs);
-                        source = TypedDataSource.GetFromTabularDs(tabularDs);
-                        page2.Init(source);
-                        CurrentPage = 2;
-                        return;
+                        using (var connectionDialog = ShowConnectionDialog())
+                        {
+                            if (connectionDialog == null) return;
+                            var source = TypedDataSource.GetFromConnectionDialog(connectionDialog);
+                            var tabularDs = Model.AddDataSource(source.SuggestSourceName());
+                            ConnectionUIHelper.ApplyToTabularDs(connectionDialog, tabularDs);
+                            source = TypedDataSource.GetFromTabularDs(tabularDs);
+                            page2.Init(source);
+                            CurrentPage = 2;
+                            return;
+                        }
 
 
                     case Pages.ImportMode.UseTempDs:
-                        connectionDialog = ShowConnectionDialog();
-                        if (connectionDialog == null) return;
-                        source = TypedDataSource.GetFromConnectionUi(connectionDialog);
-                        source.TabularDsName = "(Temporary connection)";
-                        page2.Init(source);
-                        CurrentPage = 2;
-                        return;
+                        using (var connectionDialog = ShowConnectionDialog())
+                        {
+                            if (connectionDialog == null) return;
+                            var source = TypedDataSource.GetFromConnectionDialog(connectionDialog);
+                            source.TabularDsName = "(Temporary connection)";
+                            page2.Init(source);
+                            CurrentPage = 2;
+                            return;
+                        }
 
                     case Pages.ImportMode.UseClipboard:
                         page3.Visible = true;
@@ -279,18 +282,12 @@ namespace TabularEditor.UI.Dialogs
             }
         }
 
-        private DataConnectionDialog ShowConnectionDialog()
+        private ProviderConnectionDialog ShowConnectionDialog()
         {
-            var dcd = new DataConnectionDialog();
-            Microsoft.Data.ConnectionUI.DataSource.AddStandardDataSources(dcd);
-            dcd.SelectedDataSource = Microsoft.Data.ConnectionUI.DataSource.SqlDataSource;
-            dcd.SelectedDataProvider = DataProvider.SqlDataProvider;
-            var res = DataConnectionDialog.Show(dcd);
-
-            if (res == DialogResult.OK)
-            {
-                return dcd;
-            }
+            var dlg = new ProviderConnectionDialog(ProviderType.Sql);
+            if (dlg.ShowDialog(this) == DialogResult.OK)
+                return dlg;
+            dlg.Dispose();
             return null;
         }
 

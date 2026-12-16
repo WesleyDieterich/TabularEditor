@@ -8,8 +8,6 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using Microsoft.WindowsAPICodePack.Dialogs;
-using Microsoft.WindowsAPICodePack.Dialogs.Controls;
 using TabularEditor.UI;
 using TabularEditor.UI.Dialogs;
 using TabularEditor.UIServices;
@@ -52,55 +50,51 @@ namespace TabularEditor.BestPracticeAnalyzer
 
         public bool NewFile()
         {
-            var sfd = new CommonSaveFileDialog("New Rule File");
-            sfd.EnsurePathExists = true;
-            sfd.InitialDirectory = analyzer.BasePath;
-            sfd.DefaultFileName = "BPARules.json";
-            sfd.DefaultExtension = "json";
-            sfd.Filters.Add(new CommonFileDialogFilter("JSON file", "*.json"));
-            sfd.Filters.Add(new CommonFileDialogFilter("All files", "*.*"));
-
-            var localPathCheckBox = new CommonFileDialogCheckBox("Use relative path", true) { Visible = false };
-            if(UIController.Current.File_Current != null)
+            using (var sfd = new NativeFileDialog
             {
-                sfd.Controls.Add(localPathCheckBox);
-                localPathCheckBox.Visible = true;
-                sfd.FolderChanging += (s, e) =>
+                IsSaveDialog = true,
+                Title = "New Rule File",
+                InitialDirectory = analyzer.BasePath,
+                DefaultFileName = "BPARules.json",
+                DefaultExtension = "json"
+            })
+            {
+                sfd.Filters.Add(("JSON file", "*.json"));
+                sfd.Filters.Add(("All files", "*.*"));
+
+                var allowRelative = UIController.Current.File_Current != null;
+                if (allowRelative)
                 {
-                    var relativePath = FileSystemHelper.GetRelativePath(analyzer.BasePath, e.Folder);
-                    if(relativePath.Length >= 2 && relativePath[1] == ':')
+                    sfd.CheckBoxText = "Use relative path";
+                    sfd.CheckBoxChecked = true;
+                }
+
+                parent.Enabled = false;
+                if (sfd.ShowDialog(parent) == DialogResult.OK)
+                {
+                    parent.Enabled = true;
+
+                    try
                     {
-                        localPathCheckBox.Visible = false;
-                    } else
-                    {
-                        localPathCheckBox.Visible = true;
+                        File.WriteAllText(sfd.FileName, "[]");
                     }
-                };
-            }
+                    catch (Exception ex)
+                    {
+                        AppMessageBox.Show(ex.Message, "Unable to create rule file", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return false;
+                    }
 
-            parent.Enabled = false;
-            if(sfd.ShowDialog() == CommonFileDialogResult.Ok)
-            {
-                parent.Enabled = true;
+                    var relativePath = allowRelative ? FileSystemHelper.GetRelativePath(analyzer.BasePath, sfd.FileName) : null;
+                    var canUseRelative = allowRelative && sfd.CheckBoxChecked &&
+                        !(relativePath != null && relativePath.Length >= 2 && relativePath[1] == ':');
+                    var fileName = canUseRelative ? relativePath : sfd.FileName;
 
-                try
-                {
-                    File.WriteAllText(sfd.FileName, "[]");
+                    if (!analyzer.ExternalRuleCollections.Any(
+                        rc => rc.FilePath != null && FileSystemHelper.GetAbsolutePath(analyzer.BasePath, rc.FilePath).EqualsI(sfd.FileName)
+                        ))
+                        analyzer.ExternalRuleCollections.Add(BestPracticeCollection.GetCollectionFromFile(analyzer.BasePath, fileName));
+                    return true;
                 }
-                catch (Exception ex)
-                {
-                    MessageBox.Show(ex.Message, "Unable to create rule file", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return false;
-                }
-
-                var fileName = localPathCheckBox.Visible && localPathCheckBox.IsChecked
-                    ? FileSystemHelper.GetRelativePath(analyzer.BasePath, sfd.FileName) : sfd.FileName;
-
-                if (!analyzer.ExternalRuleCollections.Any(
-                    rc => rc.FilePath != null && FileSystemHelper.GetAbsolutePath(analyzer.BasePath, rc.FilePath).EqualsI(sfd.FileName)
-                    ))
-                    analyzer.ExternalRuleCollections.Add(BestPracticeCollection.GetCollectionFromFile(analyzer.BasePath, fileName));
-                return true;
             }
             parent.Enabled = true;
             return false;
@@ -109,44 +103,39 @@ namespace TabularEditor.BestPracticeAnalyzer
         {
             var startDir = FileSystemHelper.DirectoryFromPath(UIController.Current.File_Current) ?? Environment.CurrentDirectory;
 
-            var sfd = new CommonOpenFileDialog("Open Rule File");
-            sfd.EnsureFileExists = true;
-            sfd.InitialDirectory = startDir;
-            sfd.DefaultExtension = "json";
-            sfd.Filters.Add(new CommonFileDialogFilter("JSON file", "*.json"));
-            sfd.Filters.Add(new CommonFileDialogFilter("All files", "*.*"));
-
-            var localPathCheckBox = new CommonFileDialogCheckBox("Use relative path", true) { Visible = false };
-            if (UIController.Current.File_Current != null)
+            using (var sfd = new NativeFileDialog
             {
-                sfd.Controls.Add(localPathCheckBox);
-                localPathCheckBox.Visible = true;
-                sfd.FolderChanging += (s, e) =>
+                Title = "Open Rule File",
+                EnsureFileExists = true,
+                InitialDirectory = startDir,
+                DefaultExtension = "json"
+            })
+            {
+                sfd.Filters.Add(("JSON file", "*.json"));
+                sfd.Filters.Add(("All files", "*.*"));
+
+                var allowRelative = UIController.Current.File_Current != null;
+                if (allowRelative)
                 {
-                    var relativePath = FileSystemHelper.GetRelativePath(startDir, e.Folder);
-                    if (relativePath.Length >= 2 && relativePath[1] == ':')
-                    {
-                        localPathCheckBox.Visible = false;
-                    }
-                    else
-                    {
-                        localPathCheckBox.Visible = true;
-                    }
-                };
-            }
+                    sfd.CheckBoxText = "Use relative path";
+                    sfd.CheckBoxChecked = true;
+                }
 
-            parent.Enabled = false;
-            if (sfd.ShowDialog() == CommonFileDialogResult.Ok)
-            {
-                parent.Enabled = true;
-                var fileName = localPathCheckBox.Visible && localPathCheckBox.IsChecked
-                    ? FileSystemHelper.GetRelativePath(startDir, sfd.FileName) : sfd.FileName;
+                parent.Enabled = false;
+                if (sfd.ShowDialog(parent) == DialogResult.OK)
+                {
+                    parent.Enabled = true;
+                    var relativePath = allowRelative ? FileSystemHelper.GetRelativePath(startDir, sfd.FileName) : null;
+                    var canUseRelative = allowRelative && sfd.CheckBoxChecked &&
+                        !(relativePath != null && relativePath.Length >= 2 && relativePath[1] == ':');
+                    var fileName = canUseRelative ? relativePath : sfd.FileName;
 
-                if (!analyzer.ExternalRuleCollections.Any(
-                    rc => rc.FilePath != null && FileSystemHelper.GetAbsolutePath(analyzer.BasePath, rc.FilePath).EqualsI(sfd.FileName)
-                    ))
-                    analyzer.ExternalRuleCollections.Add(BestPracticeCollection.GetCollectionFromFile(analyzer.BasePath, fileName));
-                return true;
+                    if (!analyzer.ExternalRuleCollections.Any(
+                        rc => rc.FilePath != null && FileSystemHelper.GetAbsolutePath(analyzer.BasePath, rc.FilePath).EqualsI(sfd.FileName)
+                        ))
+                        analyzer.ExternalRuleCollections.Add(BestPracticeCollection.GetCollectionFromFile(analyzer.BasePath, fileName));
+                    return true;
+                }
             }
             parent.Enabled = true;
             return false;
