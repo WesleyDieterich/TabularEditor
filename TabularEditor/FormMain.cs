@@ -86,9 +86,9 @@ namespace TabularEditor
             else
                 tabCodeEditors.TabPages.Remove(pgCSharpScript);
             tabDefinitions.Add(("DaxQuery", pgDaxScript));
-            tabDefinitions.Add(("PivotTable", pgPivot));
-            tabDefinitions.Add(("ModelDiagram", pgModelDiagram));
             tabDefinitions.Add(("ExploreData", pgExploreData));
+            tabDefinitions.Add(("ModelDiagram", pgModelDiagram));
+            tabDefinitions.Add(("PivotTable", pgPivot));
             tabDefinitions.Add(("RefreshHistory", pgRefreshHistory));
             workspaceTabs = new WorkspaceTabManager(
                 workspaceTabControl,

@@ -13,9 +13,9 @@ namespace TabularEditor
             "ExpressionEditor",
             "CSharpScript",
             "DaxQuery",
-            "PivotTable",
-            "ModelDiagram",
             "ExploreData",
+            "ModelDiagram",
+            "PivotTable",
             "RefreshHistory"
         };
 

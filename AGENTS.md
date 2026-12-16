@@ -54,7 +54,7 @@ This is a **.NET Framework 4.8** solution using **legacy (non-SDK) `.csproj` fil
 
 ### Workspace Tabs (`tabCodeEditors`)
 - The top workspace tab strip in `FormMain` is a `ThemedTabControl` (`UseEditorTabStyle()`) managed by `WorkspaceTabManager` (`TabularEditor/UI/WorkspaceTabManager.cs`).
-- Default tabs (all visible by default, including **Explore Data**): `ExpressionEditor`, `CSharpScript`, `DaxQuery`, `PivotTable`, `ModelDiagram`, `ExploreData`, `RefreshHistory`.
+- Default tabs (all visible by default, including **Explore Data**): `ExpressionEditor`, `CSharpScript`, `DaxQuery`, `ExploreData`, `ModelDiagram`, `PivotTable`, `RefreshHistory`.
 - Users can drag-and-drop to reorder tabs, right-click a tab to hide it, and right-click the tab bar to show hidden tabs or reset order/visibility. Layout is persisted in `Preferences.Current.WorkspaceTabOrder` and `Preferences.Current.HiddenWorkspaceTabs`.
 - **Never switch on `tabCodeEditors.SelectedIndex`.** Always compare `tabCodeEditors.SelectedTab` against the specific `TabPage` field (`pgExpressionEditor`, `pgCSharpScript`, `pgDaxScript`, etc.).
 - When programmatically activating a workspace tab (e.g., `PreviewTableData`, `DefineInDaxQuery`, `RefreshModelData`), call `workspaceTabs.EnsureVisibleAndSelect(page)` so hidden tabs are automatically restored.
