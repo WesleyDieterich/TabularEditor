@@ -156,5 +156,33 @@ if (interpolated != ""Count=two"") throw new Exception(""Unexpected result"");
             Assert.IsNotNull(action);
             action(null, null);
         }
+
+        [TestMethod]
+        public void TryGetBracketReferenceAtResolvesMeasuresAndRejectsCommentsAndStrings()
+        {
+            var dax = "CALCULATE([Total Sales], 'Sales Data'[Net Margin], _measures[Margem [BR]]]) // [Ignored]\r\n+ \"[Also Ignored]\"";
+
+            Assert.IsTrue(TextServices.ExpressionParser.TryGetBracketReferenceAt(dax, dax.IndexOf("Total"), out var t1, out var o1));
+            Assert.IsNull(t1);
+            Assert.AreEqual("Total Sales", o1);
+
+            Assert.IsTrue(TextServices.ExpressionParser.TryGetBracketReferenceAt(dax, dax.IndexOf("Net"), out var t2, out var o2));
+            Assert.AreEqual("Sales Data", t2);
+            Assert.AreEqual("Net Margin", o2);
+
+            // Clicking on the table qualifier part of 'Sales Data'[Net Margin]
+            Assert.IsTrue(TextServices.ExpressionParser.TryGetBracketReferenceAt(dax, dax.IndexOf("Sales Data"), out var t3, out var o3));
+            Assert.AreEqual("Sales Data", t3);
+            Assert.AreEqual("Net Margin", o3);
+
+            // Escaped ']]' inside measure name
+            Assert.IsTrue(TextServices.ExpressionParser.TryGetBracketReferenceAt(dax, dax.IndexOf("Margem"), out var t4, out var o4));
+            Assert.AreEqual("_measures", t4);
+            Assert.AreEqual("Margem [BR]", o4);
+
+            // Comment and string must be ignored
+            Assert.IsFalse(TextServices.ExpressionParser.TryGetBracketReferenceAt(dax, dax.IndexOf("Ignored"), out _, out _));
+            Assert.IsFalse(TextServices.ExpressionParser.TryGetBracketReferenceAt(dax, dax.IndexOf("Also Ignored"), out _, out _));
+        }
     }
 }

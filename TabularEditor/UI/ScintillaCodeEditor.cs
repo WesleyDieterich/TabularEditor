@@ -56,6 +56,20 @@ namespace TabularEditor.UI
         }
     }
 
+    public sealed class EditorContextMenuOpeningEventArgs : EventArgs
+    {
+        public ContextMenuStrip Menu { get; }
+        public Point ClientLocation { get; }
+        public int CharPosition { get; }
+
+        public EditorContextMenuOpeningEventArgs(ContextMenuStrip menu, Point clientLocation, int charPosition)
+        {
+            Menu = menu;
+            ClientLocation = clientLocation;
+            CharPosition = charPosition;
+        }
+    }
+
     public class ScintillaCodeEditor : Scintilla
     {
         public const byte DaxStyleDefault = 0;
@@ -89,6 +103,9 @@ namespace TabularEditor.UI
         private readonly Dictionary<int, int> colorChipStyleMap = new Dictionary<int, int>();
         private readonly List<EditorColorSpan> colorSpans = new List<EditorColorSpan>();
         private EditorFindReplaceDialog findReplaceDialog;
+        private readonly ContextMenuStrip editorContextMenu = new ContextMenuStrip();
+
+        public event EventHandler<EditorContextMenuOpeningEventArgs> EditorContextMenuOpening;
 
         public ScintillaCodeEditor()
         {
@@ -122,11 +139,17 @@ namespace TabularEditor.UI
             // or conflict with FormMain shortcuts.
             ClearConflictingCmdKeys();
 
+            // Replace Scintilla's unthemed Win32 popup menu with a themed ContextMenuStrip
+            UsePopup(false);
+            ContextMenuStrip = editorContextMenu;
+            editorContextMenu.Opening += OnEditorContextMenuOpening;
+
             UpdateUI += OnEditorUpdateUI;
             TextChanged += OnEditorTextChanged;
             CharAdded += OnEditorCharAdded;
             Disposed += (s, e) =>
             {
+                editorContextMenu.Dispose();
                 if (findReplaceDialog != null && !findReplaceDialog.IsDisposed)
                 {
                     findReplaceDialog.Dispose();
@@ -564,6 +587,39 @@ namespace TabularEditor.UI
 
             if (findReplaceDialog != null && !findReplaceDialog.IsDisposed)
                 findReplaceDialog.ApplyTheme();
+            AppTheme.ApplyContextMenu(editorContextMenu);
+        }
+
+        private void OnEditorContextMenuOpening(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            editorContextMenu.Items.Clear();
+
+            var clientPoint = PointToClient(Control.MousePosition);
+            var charPos = IsHandleCreated && ClientRectangle.Contains(clientPoint)
+                ? CharPositionFromPointClose(clientPoint.X, clientPoint.Y)
+                : CurrentPosition;
+
+            EditorContextMenuOpening?.Invoke(this, new EditorContextMenuOpeningEventArgs(editorContextMenu, clientPoint, charPos));
+            if (editorContextMenu.Items.Count > 0)
+                editorContextMenu.Items.Add(new ToolStripSeparator());
+
+            var miUndo = new ToolStripMenuItem("Undo", null, (s, args) => Undo()) { Enabled = !ReadOnly && CanUndo, ShortcutKeyDisplayString = "Ctrl+Z" };
+            var miRedo = new ToolStripMenuItem("Redo", null, (s, args) => Redo()) { Enabled = !ReadOnly && CanRedo, ShortcutKeyDisplayString = "Ctrl+Y" };
+            var miCut = new ToolStripMenuItem("Cut", null, (s, args) => Cut()) { Enabled = !ReadOnly && HasSelection, ShortcutKeyDisplayString = "Ctrl+X" };
+            var miCopy = new ToolStripMenuItem("Copy", null, (s, args) => Copy()) { Enabled = HasSelection, ShortcutKeyDisplayString = "Ctrl+C" };
+            var miPaste = new ToolStripMenuItem("Paste", null, (s, args) => Paste()) { Enabled = !ReadOnly && ClipboardHelper.HasText(), ShortcutKeyDisplayString = "Ctrl+V" };
+            var miSelectAll = new ToolStripMenuItem("Select All", null, (s, args) => SelectAll()) { Enabled = TextLength > 0, ShortcutKeyDisplayString = "Ctrl+A" };
+
+            editorContextMenu.Items.AddRange(new ToolStripItem[]
+            {
+                miUndo, miRedo,
+                new ToolStripSeparator(),
+                miCut, miCopy, miPaste,
+                new ToolStripSeparator(),
+                miSelectAll
+            });
+
+            AppTheme.ApplyContextMenu(editorContextMenu);
         }
 
         protected override void OnHandleCreated(EventArgs e)

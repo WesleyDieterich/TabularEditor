@@ -247,5 +247,134 @@ namespace TabularEditor.TextServices
         {
             return new SolidBrush(ColorTranslator.FromHtml(hex));
         }
+
+        /// <summary>
+        /// Extracts a DAX bracketed reference such as <c>[Measure]</c>, <c>Table[Measure]</c>, or
+        /// <c>'Table Name'[Measure]</c> at <paramref name="position"/>, returning false if the position
+        /// is not on a bracketed reference or lies inside a comment or string literal.
+        /// </summary>
+        public static bool TryGetBracketReferenceAt(string text, int position, out string tableName, out string objectName)
+        {
+            tableName = null;
+            objectName = null;
+            if (string.IsNullOrEmpty(text) || position < 0 || position >= text.Length) return false;
+
+            // Check if position is inside a comment or string literal using DAXCaretContext.
+            var ctx = DaxCaretContext.Analyze(text, position + 1, Preferences.Current.UseSemicolonsAsSeparators);
+            if (ctx.InCommentOrString) return false;
+
+            int openBracket = -1;
+            int closeBracket = -1;
+
+            // Case 1: Position is inside or directly on [...]
+            var scan = position;
+            if (text[scan] == '[')
+            {
+                openBracket = scan;
+            }
+            else
+            {
+                // Walk backward on the current line to see if we're inside [...]
+                var i = scan;
+                if (text[i] == ']') i--;
+                while (i >= 0 && text[i] != '\r' && text[i] != '\n')
+                {
+                    if (text[i] == '[')
+                    {
+                        openBracket = i;
+                        break;
+                    }
+                    if (text[i] == ']')
+                    {
+                        // Escaped ']]' inside a bracketed name
+                        if (i > 0 && text[i - 1] == ']') { i -= 2; continue; }
+                        break;
+                    }
+                    i--;
+                }
+            }
+
+            // Case 2: Position is on the table qualifier right before [...], e.g. 'My Table'[Measure] or Table[Measure]
+            if (openBracket < 0)
+            {
+                var i = position;
+                while (i < text.Length && text[i] != '\r' && text[i] != '\n' && text[i] != '[')
+                {
+                    var ch = text[i];
+                    if (ch == '\'' || char.IsLetterOrDigit(ch) || ch == '_' || ch == ' ')
+                        i++;
+                    else
+                        break;
+                }
+                if (i < text.Length && text[i] == '[')
+                    openBracket = i;
+            }
+
+            if (openBracket < 0) return false;
+
+            // Find matching closing ']' (handling DAX ']]' escape)
+            var nameBuilder = new StringBuilder();
+            for (var i = openBracket + 1; i < text.Length; i++)
+            {
+                var ch = text[i];
+                if (ch == '\r' || ch == '\n') return false;
+                if (ch == ']')
+                {
+                    if (i + 1 < text.Length && text[i + 1] == ']')
+                    {
+                        nameBuilder.Append(']');
+                        i++;
+                        continue;
+                    }
+                    closeBracket = i;
+                    break;
+                }
+                nameBuilder.Append(ch);
+            }
+
+            if (closeBracket < 0 || nameBuilder.Length == 0) return false;
+
+            // Parse optional table qualifier immediately preceding '['
+            var qualEnd = openBracket - 1;
+            var qualStart = openBracket;
+            if (qualEnd >= 0 && text[qualEnd] == '\'')
+            {
+                var tb = new StringBuilder();
+                var i = qualEnd - 1;
+                var foundStart = false;
+                while (i >= 0 && text[i] != '\r' && text[i] != '\n')
+                {
+                    if (text[i] == '\'')
+                    {
+                        if (i > 0 && text[i - 1] == '\'')
+                        {
+                            tb.Insert(0, '\'');
+                            i -= 2;
+                            continue;
+                        }
+                        qualStart = i;
+                        foundStart = true;
+                        break;
+                    }
+                    tb.Insert(0, text[i]);
+                    i--;
+                }
+                if (foundStart && tb.Length > 0)
+                    tableName = tb.ToString();
+            }
+            else if (qualEnd >= 0 && (char.IsLetterOrDigit(text[qualEnd]) || text[qualEnd] == '_'))
+            {
+                var i = qualEnd;
+                while (i >= 0 && (char.IsLetterOrDigit(text[i]) || text[i] == '_')) i--;
+                qualStart = i + 1;
+                tableName = text.Substring(qualStart, qualEnd - qualStart + 1);
+            }
+
+            // Ensure the clicked position actually lies within [qualStart .. closeBracket]
+            if (position < qualStart || position > closeBracket) return false;
+
+            objectName = nameBuilder.ToString();
+            return true;
+        }
     }
 }

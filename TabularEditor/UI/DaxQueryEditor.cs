@@ -95,6 +95,13 @@ namespace TabularEditor.UI
                 editor.TextChanged += (sender, args) => ScheduleHighlight();
                 editor.TextChanged += (sender, args) => ScriptChanged?.Invoke(this, EventArgs.Empty);
                 editor.VisibleChanged += (sender, args) => { if (editor.Visible) ScheduleHighlight(); };
+                editor.EditorContextMenuOpening += (sender, args) =>
+                {
+                    var model = getHandler()?.Model;
+                    var measure = UIController.ResolveMeasureAt(model, editor.Text, args.CharPosition);
+                    if (measure == null) return;
+                    args.Menu.Items.Add(new ToolStripMenuItem("Go to Measure", null, (s, ev) => UIController.Current.ExpressionEditor_Edit(measure)));
+                };
                 editor.Text = "EVALUATE\r\n";
                 EditorWordWrap.Attach(editor);
                 EditorColorPicker.Attach(editor);

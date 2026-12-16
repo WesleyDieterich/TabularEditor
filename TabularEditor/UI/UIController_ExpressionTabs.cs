@@ -60,7 +60,7 @@ namespace TabularEditor.UI
             foreach (var tab in expressionTabs) UpdateExpressionTab(tab);
         }
 
-        private void OpenExpressionTab(IExpressionObject obj)
+        private ExpressionTab EnsureExpressionTab(IExpressionObject obj)
         {
             var tab = expressionTabs.FirstOrDefault(item => ReferenceEquals(item.Object, obj));
             if (tab == null)
@@ -80,7 +80,28 @@ namespace TabularEditor.UI
                 expressionTabStrip.Controls.Add(tab.Header);
                 expressionTabStrip.Show();
             }
+            return tab;
+        }
+
+        private void OpenExpressionTab(IExpressionObject obj)
+        {
+            var tab = EnsureExpressionTab(obj);
             SelectExpressionTab(tab);
+        }
+
+        internal void OpenExpressionTabInBackground(IExpressionObject obj)
+        {
+            if (obj == null) return;
+            var tab = EnsureExpressionTab(obj);
+            if (activeExpressionTab == null)
+            {
+                SelectExpressionTab(tab);
+            }
+            else
+            {
+                UpdateExpressionTab(tab);
+                SizeExpressionTabStrip();
+            }
         }
 
         private void SelectExpressionTab(ExpressionTab tab)

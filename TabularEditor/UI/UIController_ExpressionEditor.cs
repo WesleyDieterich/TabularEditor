@@ -65,6 +65,7 @@ namespace TabularEditor.UI
             UI.ExpressionEditor.KeyPress += ExpressionEditor_KeyPress;
             UI.ExpressionEditor.DragEnter += ExpressionEditor_DragEnter;
             UI.ExpressionEditor.DragLeave += ExpressionEditor_DragLeave;
+            UI.ExpressionEditor.EditorContextMenuOpening += ExpressionEditor_ContextMenuOpening;
             daxIntelliSense = new DaxIntelliSense(UI.ExpressionEditor, () => ExpressionEditor_IsDax, () => Handler?.Model);
 
             UI.ExpressionSelector.ComboBox.ValueMember = "Value";
@@ -349,7 +350,7 @@ namespace TabularEditor.UI
             }
         }
 
-        private void ExpressionEditor_SetText()
+        private void ExpressionEditor_SetText(bool moveCaretToEnd = false)
         {
             daxIntelliSense?.Close();
             ExpressionEditor_SuspendTextChanged = true;
@@ -365,8 +366,10 @@ namespace TabularEditor.UI
             }
             activeDraftPending = false;
             UI.ExpressionEditor.ClearUndo();
-            var clamped = Math.Min(i, UI.ExpressionEditor.TextLength);
-            UI.ExpressionEditor.GotoPosition(clamped);
+            var targetPos = moveCaretToEnd ? UI.ExpressionEditor.TextLength : Math.Min(i, UI.ExpressionEditor.TextLength);
+            UI.ExpressionEditor.GotoPosition(targetPos);
+            UI.ExpressionEditor.ScrollCaret();
+            daxIntelliSense?.Close();
             ExpressionEditor_SuspendTextChanged = false;
         }
 
@@ -403,8 +406,36 @@ namespace TabularEditor.UI
             }
             UI.ExpressionSelector.ComboBox.SelectedValueChanged += ExpressionEditor_ExpressionSelectorChanged;
 
-            ExpressionEditor_SetText();
+            ExpressionEditor_SetText(moveCaretToEnd: true);
             UI.ExpressionEditor.Enabled = obj != null;
+        }
+
+        internal static Measure ResolveMeasureAt(Model model, string text, int position)
+        {
+            if (model == null || string.IsNullOrEmpty(text) || position < 0) return null;
+            if (!ExpressionParser.TryGetBracketReferenceAt(text, position, out var tableName, out var objectName))
+                return null;
+
+            if (!string.IsNullOrEmpty(tableName))
+            {
+                var table = model.Tables.FirstOrDefault(t => string.Equals(t.Name, tableName, StringComparison.OrdinalIgnoreCase));
+                return table?.Measures.FirstOrDefault(m => string.Equals(m.Name, objectName, StringComparison.OrdinalIgnoreCase));
+            }
+
+            return model.AllMeasures.FirstOrDefault(m => string.Equals(m.Name, objectName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private void ExpressionEditor_ContextMenuOpening(object sender, EditorContextMenuOpeningEventArgs e)
+        {
+            if (!ExpressionEditor_IsDax || Handler?.Model == null) return;
+            var measure = ResolveMeasureAt(Handler.Model, UI.ExpressionEditor.Text, e.CharPosition);
+            if (measure == null) return;
+
+            e.Menu.Items.Add(new ToolStripMenuItem("Go to Measure", null, (s, args) => ExpressionEditor_Edit(measure)));
+            if (!ReferenceEquals(measure, ExpressionEditor_Current))
+            {
+                e.Menu.Items.Add(new ToolStripMenuItem("Open Measure in Background Tab", null, (s, args) => OpenExpressionTabInBackground(measure)));
+            }
         }
 
         internal void ExpressionEditor_Edit(IExpressionObject obj, bool switchToTab = true)
@@ -412,15 +443,19 @@ namespace TabularEditor.UI
             if (obj == null) return;
             if (switchToTab)
             {
-                var page = UI.ExpressionEditor.Parent as TabPage;
-                if (page?.Parent is TabControl tabs)
-                    tabs.SelectTab(page);
+                UI.FormMain.SelectExpressionEditorTab();
             }
 
-            if (!ReferenceEquals(ExpressionEditor_Current, obj)) ExpressionEditor_Preview(obj);
+            var switchingObject = !ReferenceEquals(ExpressionEditor_Current, obj);
+            if (switchingObject) ExpressionEditor_Preview(obj);
             UI.StatusLabel.Text = "Editing " + ((obj as IDaxObject)?.DaxObjectFullName ?? obj.Name);
             ExpressionEditor_IsEditing = true;
-            if(!UI.ExpressionEditor.Focused) UI.ExpressionEditor.SelectAll();
+            if (switchingObject)
+            {
+                UI.ExpressionEditor.GotoPosition(UI.ExpressionEditor.TextLength);
+                UI.ExpressionEditor.ScrollCaret();
+            }
+            daxIntelliSense?.Close();
             UI.ExpressionEditor.Focus();
         }
 

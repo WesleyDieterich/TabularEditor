@@ -411,6 +411,8 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             UI.Database_ConnectXmla(endpoint, model.Name, () => powerBiService.AcquireAnalysisServicesToken());
         }
 
+        internal void SelectExpressionEditorTab() => workspaceTabs.EnsureVisibleAndSelect(pgExpressionEditor);
+
         internal void DefineInDaxQuery(string definition)
         {
             workspaceTabs.EnsureVisibleAndSelect(pgDaxScript);
