@@ -793,7 +793,7 @@ namespace TabularEditor.UI.ModelOverview
                 await Task.WhenAll(exportTasks);
                 if (IsDisposed || gen != loadGeneration || cts.IsCancellationRequested) return;
 
-                // 3. Populate Connected Reports grid
+                // 3. Populate Connected Reports grid (including discovery warnings so every failed workspace/report is visible)
                 reportsGrid.Rows.Clear();
                 foreach (var r in discoveredReports)
                 {
@@ -803,6 +803,10 @@ namespace TabularEditor.UI.ModelOverview
                         r.IsPaginated ? "Paginated Report" : "Power BI Report",
                         r.WorkspaceName,
                         st);
+                }
+                foreach (var dw in discovery.Warnings)
+                {
+                    reportsGrid.Rows.Add("(Discovery warning)", "Workspace / Report", "—", dw);
                 }
 
                 if (discoveredReports.Count == 0)
@@ -827,10 +831,12 @@ namespace TabularEditor.UI.ModelOverview
 
                 if (!currentUsage.IsComplete)
                 {
-                    var warnMsg = $"Incomplete analysis: {currentUsage.Warnings.Count:N0} workspace(s)/report(s) could not be analyzed — objects marked Unused may still be used there. ({currentUsage.Warnings[0]})";
+                    var allWarningLines = string.Join(Environment.NewLine, currentUsage.Warnings.Select(w => "• " + w));
+                    var warnMsg = $"Incomplete analysis ({currentUsage.Warnings.Count:N0} warning{(currentUsage.Warnings.Count == 1 ? "" : "s")}) — objects marked Unused may still be used in skipped workspaces/reports:" +
+                        Environment.NewLine + allWarningLines;
                     lblUsageWarning.Text = warnMsg;
                     lblUsageWarning.Visible = true;
-                    ShowBanner(warnMsg);
+                    ShowBanner($"Incomplete analysis ({currentUsage.Warnings.Count:N0} warning{(currentUsage.Warnings.Count == 1 ? "" : "s")}): " + string.Join(" | ", currentUsage.Warnings));
                 }
                 else
                 {

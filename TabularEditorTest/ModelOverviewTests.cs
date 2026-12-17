@@ -305,5 +305,74 @@ namespace TabularEditor
             Assert.IsTrue(model.Tables.Contains("OldTable"));
             Assert.IsTrue(t1.Measures.Contains("UnusedMeasure"));
         }
+
+        [TestMethod]
+        public void UsageAnalyzerMarksCalculationItemDependenciesAsIndirect()
+        {
+            var handler = new TabularModelHandler(1500);
+            var model = handler.Model;
+            var cal = model.AddTable("Calendar");
+            var calDate = cal.AddDataColumn("Date");
+            var sales = model.AddTable("Sales");
+            var salesAmount = sales.AddDataColumn("Amount");
+            var totalSales = sales.AddMeasure("Total Sales", "SUM(Sales[Amount])");
+            var cg = model.AddCalculationGroup("Time Intelligence");
+            cg.AddCalculationItem("YTD", "CALCULATE([Total Sales], DATESYTD(Calendar[Date]))");
+
+            var directRefs = new[]
+            {
+                new ReportObjectReference("Exec", "BI", false, "Time Intelligence", cg.Columns.First().Name, ReportReferenceKind.Column)
+            };
+
+            var result = ModelUsageAnalyzer.Analyze(model, directRefs);
+            UsageStatus StatusOf(ITabularNamedObject obj) =>
+                result.Items.Single(i => ReferenceEquals(i.Target, obj)).Status;
+
+            Assert.AreEqual(UsageStatus.Indirect, StatusOf(totalSales), "Measure referenced by calculation item must be Indirect.");
+            Assert.AreEqual(UsageStatus.Indirect, StatusOf(salesAmount), "Column referenced transitively by calculation item must be Indirect.");
+            Assert.AreEqual(UsageStatus.Indirect, StatusOf(calDate), "Calendar[Date] referenced by calculation item must be Indirect.");
+        }
+
+        [TestMethod]
+        public void UsageAnalyzerMarksRlsSecurityTableAndJoinKeysAsIndirect()
+        {
+            var handler = new TabularModelHandler(1500);
+            var model = handler.Model;
+            var sales = model.AddTable("Sales");
+            var salesAmount = sales.AddDataColumn("Amount");
+            var salesRegionKey = sales.AddDataColumn("RegionKey");
+
+            var sec = model.AddTable("RegionSecurity");
+            var secRegionKey = sec.AddDataColumn("RegionKey");
+            var secEmail = sec.AddDataColumn("UserEmail");
+
+            var rel = model.AddRelationship();
+            rel.FromColumn = salesRegionKey;
+            rel.ToColumn = secRegionKey;
+
+            var role = model.AddRole("RegionalManagers");
+            role.RowLevelSecurity[sec] = "RegionSecurity[UserEmail] = USERPRINCIPALNAME()";
+
+            var directRefs = new[]
+            {
+                new ReportObjectReference("SalesRpt", "BI", false, "Sales", "Amount", ReportReferenceKind.Column)
+            };
+
+            var result = ModelUsageAnalyzer.Analyze(model, directRefs);
+            UsageStatus StatusOf(ITabularNamedObject obj) =>
+                result.Items.Single(i => ReferenceEquals(i.Target, obj)).Status;
+
+            Assert.AreEqual(UsageStatus.Direct, StatusOf(salesAmount));
+            Assert.AreEqual(UsageStatus.Indirect, StatusOf(sec), "RLS security table connected to used fact table must be Indirect.");
+            Assert.AreEqual(UsageStatus.Indirect, StatusOf(secEmail), "Column referenced in RLS filter expression must be Indirect.");
+            Assert.AreEqual(UsageStatus.Indirect, StatusOf(secRegionKey), "Security table join key must be Indirect.");
+            Assert.AreEqual(UsageStatus.Indirect, StatusOf(salesRegionKey), "Fact table join key to security table must be Indirect.");
+        }
+
+        [TestMethod]
+        public void ExportHttpClientAllowsFull60SecondPerReportTimeout()
+        {
+            Assert.AreEqual(System.Threading.Timeout.InfiniteTimeSpan, PowerBiWorkspaceService.ExportHttpClientTimeout);
+        }
     }
 }

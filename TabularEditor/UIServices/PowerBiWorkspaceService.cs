@@ -278,6 +278,8 @@ namespace TabularEditor.UIServices
         private const string RedirectUri = "http://localhost";
         private static readonly string[] Scopes = { "https://analysis.windows.net/powerbi/api/.default" };
         private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        private static readonly HttpClient ExportHttp = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        internal static TimeSpan ExportHttpClientTimeout => ExportHttp.Timeout;
         private static readonly object CacheLock = new object();
 
         private readonly string cachePath;
@@ -583,7 +585,7 @@ namespace TabularEditor.UIServices
                         using (var request = new HttpRequestMessage(HttpMethod.Get, url))
                         {
                             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-                            using (var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false))
+                            using (var response = await ExportHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false))
                             {
                                 if ((int)response.StatusCode == 429 && attempt < maxRetries)
                                 {

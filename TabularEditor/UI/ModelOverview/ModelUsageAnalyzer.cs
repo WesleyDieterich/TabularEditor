@@ -234,6 +234,25 @@ namespace TabularEditor.UI.ModelOverview
                         if (MarkIndirect(meas.Table, $"Contains used measure [{meas.Name}]"))
                             changed = true;
                     }
+                    else if (obj is CalculationGroupTable calcGroup)
+                    {
+                        foreach (var ci in calcGroup.CalculationItems)
+                        {
+                            foreach (var kvp in ci.DependsOn)
+                            {
+                                if (kvp.Value != null && kvp.Value.All(l =>
+                                    l.property == DAXProperty.DefaultDetailRowsExpression ||
+                                    l.property == DAXProperty.DetailRowsExpression))
+                                    continue;
+
+                                if (kvp.Key is ITabularNamedObject dep)
+                                {
+                                    if (MarkIndirect(dep, $"Calculation item: {calcGroup.Name}[{ci.Name}]"))
+                                        changed = true;
+                                }
+                            }
+                        }
+                    }
 
                     // (d) DAX DependsOn chains (measures, calc columns, calc tables, calc items, functions)
                     if (obj is IDaxDependantObject depObj)
@@ -255,14 +274,22 @@ namespace TabularEditor.UI.ModelOverview
                     }
                 }
 
-                // (e) RLS TablePermission expressions on any used table
+                // (e) RLS TablePermission expressions on any used table OR any security/dimension table
+                // connected to a used table via relationships (so RLS-filtering tables are never marked Unused).
                 var usedTables = new HashSet<Table>(usedObjects.OfType<Table>());
+                var rlsReachableTables = usedTables.Count > 0
+                    ? FindTablesConnectedToUsedTables(model, usedTables)
+                    : usedTables;
+
                 foreach (var role in model.Roles)
                 {
                     foreach (var tp in role.TablePermissions)
                     {
-                        if (tp.Table == null || !usedTables.Contains(tp.Table)) continue;
+                        if (tp.Table == null || !rlsReachableTables.Contains(tp.Table)) continue;
                         if (string.IsNullOrWhiteSpace(tp.FilterExpression)) continue;
+
+                        if (MarkIndirect(tp.Table, $"RLS role: {role.Name}"))
+                            changed = true;
 
                         if (tp is IDaxDependantObject rlsDep)
                         {
@@ -293,6 +320,9 @@ namespace TabularEditor.UI.ModelOverview
                         }
                     }
                 }
+
+                // Refresh usedTables in case RLS added security/dimension tables before relationship propagation
+                usedTables = new HashSet<Table>(usedObjects.OfType<Table>());
 
                 // (f) Relationships: mark join columns (and bridge/snowflake tables) ONLY when connecting two used tables
                 if (usedTables.Count >= 2)
@@ -350,6 +380,36 @@ namespace TabularEditor.UI.ModelOverview
         /// Finds intermediate (bridge/snowflake) tables that lie on a shortest undirected relationship path
         /// between any pair of already-used tables, without marking unrelated hanging dimension tables.
         /// </summary>
+        private static HashSet<Table> FindTablesConnectedToUsedTables(Model model, HashSet<Table> usedTables)
+        {
+            var adj = new Dictionary<Table, HashSet<Table>>();
+            foreach (var rel in model.Relationships.OfType<SingleColumnRelationship>())
+            {
+                var a = rel.FromColumn?.Table;
+                var b = rel.ToColumn?.Table;
+                if (a == null || b == null || ReferenceEquals(a, b)) continue;
+
+                if (!adj.TryGetValue(a, out var setA)) { setA = new HashSet<Table>(); adj[a] = setA; }
+                if (!adj.TryGetValue(b, out var setB)) { setB = new HashSet<Table>(); adj[b] = setB; }
+                setA.Add(b);
+                setB.Add(a);
+            }
+
+            var reachable = new HashSet<Table>(usedTables);
+            var queue = new Queue<Table>(usedTables);
+            while (queue.Count > 0)
+            {
+                var curr = queue.Dequeue();
+                if (!adj.TryGetValue(curr, out var neighbors)) continue;
+                foreach (var next in neighbors)
+                {
+                    if (reachable.Add(next))
+                        queue.Enqueue(next);
+                }
+            }
+            return reachable;
+        }
+
         private static HashSet<Table> FindTablesOnPathsBetweenUsedTables(Model model, HashSet<Table> usedTables)
         {
             var adj = new Dictionary<Table, HashSet<Table>>();
