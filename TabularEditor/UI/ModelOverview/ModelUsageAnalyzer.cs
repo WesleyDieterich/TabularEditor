@@ -426,4 +426,132 @@ namespace TabularEditor.UI.ModelOverview
             return new ModelObjectUsage(obj, obj.Name, kind, tableName, isHidden, status, reports, reasonList);
         }
     }
+
+    internal sealed class UsageActionPreviewItem
+    {
+        public ModelObjectUsage Usage { get; }
+        public bool CanApply { get; }
+        public string BlockReason { get; }
+
+        public UsageActionPreviewItem(ModelObjectUsage usage, bool canApply, string blockReason)
+        {
+            Usage = usage;
+            CanApply = canApply;
+            BlockReason = blockReason ?? string.Empty;
+        }
+    }
+
+    internal static class ModelUsageActions
+    {
+        public static List<UsageActionPreviewItem> PrepareHide(TabularModelHandler handler, IEnumerable<ModelObjectUsage> selected)
+        {
+            var result = new List<UsageActionPreviewItem>();
+            if (handler == null || selected == null) return result;
+
+            foreach (var item in selected)
+            {
+                if (item?.Target == null || item.Target.IsRemoved) continue;
+                if (!(item.Target is IHideableObject hideable))
+                {
+                    result.Add(new UsageActionPreviewItem(item, false, "Object cannot be hidden."));
+                    continue;
+                }
+                if (!handler.PowerBIGovernance.AllowEditProperty(item.Target.ObjectType, TOMWrapper.Properties.ISHIDDEN))
+                {
+                    result.Add(new UsageActionPreviewItem(item, false, "Blocked by Power BI governance mode."));
+                    continue;
+                }
+                if (hideable.IsHidden)
+                {
+                    result.Add(new UsageActionPreviewItem(item, false, "Already hidden."));
+                    continue;
+                }
+                result.Add(new UsageActionPreviewItem(item, true, string.Empty));
+            }
+            return result;
+        }
+
+        public static List<UsageActionPreviewItem> PrepareDelete(TabularModelHandler handler, IEnumerable<ModelObjectUsage> selected)
+        {
+            var result = new List<UsageActionPreviewItem>();
+            if (handler == null || selected == null) return result;
+
+            foreach (var item in selected)
+            {
+                if (item?.Target == null || item.Target.IsRemoved) continue;
+                if (!handler.PowerBIGovernance.AllowDelete(item.Target.GetType()))
+                {
+                    result.Add(new UsageActionPreviewItem(item, false, "Blocked by Power BI governance mode."));
+                    continue;
+                }
+                if (!item.Target.CanDelete(out var reason))
+                {
+                    result.Add(new UsageActionPreviewItem(item, false, string.IsNullOrWhiteSpace(reason) ? "Object cannot be deleted." : reason));
+                    continue;
+                }
+                result.Add(new UsageActionPreviewItem(item, true, string.Empty));
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Applies Hide in memory only (single Undo transaction; never saves to the server).
+        /// </summary>
+        public static int ApplyHide(TabularModelHandler handler, IEnumerable<UsageActionPreviewItem> previewItems)
+        {
+            if (handler == null || previewItems == null) return 0;
+            var targets = previewItems
+                .Where(p => p.CanApply && p.Usage?.Target is IHideableObject && !p.Usage.Target.IsRemoved)
+                .Select(p => (IHideableObject)p.Usage.Target)
+                .Distinct()
+                .ToList();
+            if (targets.Count == 0) return 0;
+
+            handler.BeginUpdate("Hide unused objects");
+            try
+            {
+                foreach (var obj in targets)
+                    obj.IsHidden = true;
+            }
+            finally
+            {
+                handler.EndUpdate();
+            }
+            return targets.Count;
+        }
+
+        /// <summary>
+        /// Applies Delete in memory only (single Undo transaction; never saves to the server).
+        /// Deletes child objects before tables and skips objects already removed by a parent table deletion.
+        /// </summary>
+        public static int ApplyDelete(TabularModelHandler handler, IEnumerable<UsageActionPreviewItem> previewItems)
+        {
+            if (handler == null || previewItems == null) return 0;
+            var targets = previewItems
+                .Where(p => p.CanApply && p.Usage?.Target != null && !p.Usage.Target.IsRemoved)
+                .Select(p => p.Usage.Target)
+                .Distinct()
+                .OrderBy(t => t is Table ? 1 : 0) // delete columns/measures first, then tables
+                .ToList();
+            if (targets.Count == 0) return 0;
+
+            var deleted = 0;
+            handler.BeginUpdate("Delete unused objects");
+            try
+            {
+                foreach (var obj in targets)
+                {
+                    if (obj.IsRemoved) continue;
+                    if (!obj.CanDelete(out _)) continue;
+                    obj.Delete();
+                    deleted++;
+                }
+            }
+            finally
+            {
+                handler.EndUpdate();
+            }
+            return deleted;
+        }
+    }
 }

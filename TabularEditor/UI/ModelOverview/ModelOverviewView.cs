@@ -81,10 +81,18 @@ namespace TabularEditor.UI.ModelOverview
         private readonly Label lblTypeFilter = new Label { Text = "Type:", AutoSize = true };
         private readonly ModernDropdown cmbTypeFilter = new ModernDropdown();
         private readonly TextBox txtUsageSearch = new TextBox { BorderStyle = BorderStyle.FixedSingle };
+        private readonly Label lblUsageCounts = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
+
+        private readonly Panel usageActionBar = new Panel { Dock = DockStyle.Bottom, Height = 38, Padding = new Padding(0, 5, 0, 4) };
+        private readonly ModernButton btnSelectAllVisible = new ModernButton("Select Visible", primary: false) { Enabled = false };
+        private readonly ModernButton btnClearSelection = new ModernButton("Clear", primary: false) { Enabled = false };
+        private readonly ModernButton btnHideSelected = new ModernButton("Hide Selected (0)", primary: false) { Enabled = false };
+        private readonly ModernButton btnDeleteSelected = new ModernButton("Delete Selected (0)", primary: false) { Enabled = false };
         private readonly ModernButton btnGoToObject = new ModernButton("Go to Object", primary: false) { Enabled = false };
         private readonly ModernButton btnObjectLineage = new ModernButton("Object Lineage", primary: false) { Enabled = false };
-        private readonly Label lblUsageCounts = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
-        private readonly DataGridView usageGrid = CreateReadOnlyGrid();
+
+        private readonly DataGridView usageGrid = CreateUsageGrid();
+        private readonly HashSet<ITabularNamedObject> checkedUsageObjects = new HashSet<ITabularNamedObject>();
 
         private readonly List<(Panel Card, Label Value, Label Caption)> metricCards = new List<(Panel, Label, Label)>();
         private Font metricValueFont;
@@ -150,34 +158,73 @@ namespace TabularEditor.UI.ModelOverview
             cmbTypeFilter.SetItems(new[] { "All", "Table", "Column", "Measure" }, 0);
             cmbTypeFilter.SelectedIndexChanged += (s, e) => PopulateUsageGrid();
             txtUsageSearch.TextChanged += (s, e) => PopulateUsageGrid();
-            btnGoToObject.Click += (s, e) => NavigateToSelectedUsageObject();
-            btnObjectLineage.Click += (s, e) => OpenSelectedUsageObjectLineage();
 
             usageFilterBar.Controls.AddRange(new Control[]
             {
-                lblStatusFilter, cmbStatusFilter, lblTypeFilter, cmbTypeFilter, txtUsageSearch,
-                btnGoToObject, btnObjectLineage, lblUsageCounts
+                lblStatusFilter, cmbStatusFilter, lblTypeFilter, cmbTypeFilter, txtUsageSearch, lblUsageCounts
             });
             usageFilterBar.Resize += (s, e) => LayoutUsageFilterBar();
 
+            btnSelectAllVisible.Click += (s, e) => SetAllVisibleChecked(true);
+            btnClearSelection.Click += (s, e) => SetAllVisibleChecked(false);
+            btnHideSelected.Click += (s, e) => ExecuteUsageAction(isDelete: false);
+            btnDeleteSelected.Click += (s, e) => ExecuteUsageAction(isDelete: true);
+            btnGoToObject.Click += (s, e) => NavigateToSelectedUsageObject();
+            btnObjectLineage.Click += (s, e) => OpenSelectedUsageObjectLineage();
+
+            usageActionBar.Controls.AddRange(new Control[]
+            {
+                btnSelectAllVisible, btnClearSelection, btnHideSelected, btnDeleteSelected, btnGoToObject, btnObjectLineage
+            });
+            usageActionBar.Resize += (s, e) => LayoutUsageActionBar();
+
+            var selectCol = new DataGridViewCheckBoxColumn
+            {
+                Name = "Select",
+                HeaderText = "",
+                Width = 34,
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+                ReadOnly = false
+            };
+            usageGrid.Columns.Add(selectCol);
             usageGrid.Columns.Add("Name", "Name");
             usageGrid.Columns.Add("Type", "Type");
             usageGrid.Columns.Add("Table", "Table");
             usageGrid.Columns.Add("Hidden", "Hidden");
             usageGrid.Columns.Add("Usage", "Usage");
             usageGrid.Columns.Add("Details", "Reports / Dependency Reason");
-            foreach (DataGridViewColumn col in usageGrid.Columns)
-                col.SortMode = DataGridViewColumnSortMode.NotSortable;
+            for (var i = 0; i < usageGrid.Columns.Count; i++)
+            {
+                usageGrid.Columns[i].SortMode = DataGridViewColumnSortMode.NotSortable;
+                if (i > 0) usageGrid.Columns[i].ReadOnly = true;
+            }
             usageGrid.CellFormatting += FormatUsageStatusCell;
             usageGrid.SelectionChanged += (s, e) => UpdateUsageActionButtons();
+            usageGrid.CellContentClick += (s, e) =>
+            {
+                if (e.RowIndex >= 0 && e.ColumnIndex == 0)
+                    usageGrid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+            };
+            usageGrid.CellValueChanged += (s, e) =>
+            {
+                if (e.RowIndex < 0 || e.ColumnIndex != 0) return;
+                if (usageGrid.Rows[e.RowIndex].Tag is ModelObjectUsage item && item.Target != null)
+                {
+                    var isChecked = Equals(usageGrid.Rows[e.RowIndex].Cells[0].Value, true);
+                    if (isChecked) checkedUsageObjects.Add(item.Target);
+                    else checkedUsageObjects.Remove(item.Target);
+                    UpdateUsageActionButtons();
+                }
+            };
             usageGrid.CellDoubleClick += (s, e) =>
             {
-                if (e.RowIndex >= 0) NavigateToSelectedUsageObject();
+                if (e.RowIndex >= 0 && e.ColumnIndex > 0) NavigateToSelectedUsageObject();
             };
 
             pgUsage.Controls.Add(usageGrid);
             pgUsage.Controls.Add(usageFilterBar);
             pgUsage.Controls.Add(lblUsageWarning);
+            pgUsage.Controls.Add(usageActionBar);
 
             sectionTabs.TabPages.Add(pgSummary);
             sectionTabs.TabPages.Add(pgReports);
@@ -203,8 +250,25 @@ namespace TabularEditor.UI.ModelOverview
             UpdateHeader();
             LayoutHeaderBar();
             LayoutUsageFilterBar();
+            LayoutUsageActionBar();
             ApplyTheme();
         }
+
+        private static DataGridView CreateUsageGrid() => new QueryResultGrid
+        {
+            Dock = DockStyle.Fill,
+            ReadOnly = false,
+            AllowUserToAddRows = false,
+            AllowUserToDeleteRows = false,
+            MultiSelect = true,
+            SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+            RowHeadersVisible = false,
+            AllowUserToResizeRows = false,
+            CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+            ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+            BorderStyle = BorderStyle.None
+        };
 
         private static DataGridView CreateReadOnlyGrid() => new QueryResultGrid
         {
@@ -269,6 +333,7 @@ namespace TabularEditor.UI.ModelOverview
             pgUsage.BackColor = BackColor;
             metricsPanel.BackColor = BackColor;
             usageFilterBar.BackColor = BackColor;
+            usageActionBar.BackColor = BackColor;
             emptyStateLabel.BackColor = BackColor;
             emptyStateLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
             lblDataSources.BackColor = BackColor;
@@ -294,6 +359,10 @@ namespace TabularEditor.UI.ModelOverview
             cancelButton.ApplyTheme();
             cmbStatusFilter.ApplyTheme();
             cmbTypeFilter.ApplyTheme();
+            btnSelectAllVisible.ApplyTheme();
+            btnClearSelection.ApplyTheme();
+            btnHideSelected.ApplyTheme();
+            btnDeleteSelected.ApplyTheme();
             btnGoToObject.ApplyTheme();
             btnObjectLineage.ApplyTheme();
             sectionTabs.Invalidate();
@@ -321,6 +390,7 @@ namespace TabularEditor.UI.ModelOverview
             ModernUi.StyleGrid(usageGrid, ref usageHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
             LayoutHeaderBar();
             LayoutUsageFilterBar();
+            LayoutUsageActionBar();
         }
 
         private void LayoutHeaderBar()
@@ -366,13 +436,8 @@ namespace TabularEditor.UI.ModelOverview
             cmbTypeFilter.SetBounds(x, y, (int)Math.Round(94 * scale), h);
             x = cmbTypeFilter.Right + gap;
 
-            txtUsageSearch.SetBounds(x, y + 1, (int)Math.Round(180 * scale), Math.Max(22, h - 2));
+            txtUsageSearch.SetBounds(x, y + 1, (int)Math.Round(210 * scale), Math.Max(22, h - 2));
             x = txtUsageSearch.Right + gap;
-
-            btnGoToObject.SetBounds(x, y, btnGoToObject.PreferredWidth(), h);
-            x = btnGoToObject.Right + gap;
-            btnObjectLineage.SetBounds(x, y, btnObjectLineage.PreferredWidth(), h);
-            x = btnObjectLineage.Right + gap;
 
             var countSize = lblUsageCounts.PreferredSize;
             lblUsageCounts.Location = new Point(
@@ -380,9 +445,32 @@ namespace TabularEditor.UI.ModelOverview
                 (usageFilterBar.Height - countSize.Height) / 2);
         }
 
+        private void LayoutUsageActionBar()
+        {
+            var scale = DeviceDpi / 96.0;
+            var h = Math.Max(26, (int)Math.Round(28 * scale));
+            var y = (usageActionBar.Height - h) / 2;
+            var gap = Math.Max(6, (int)Math.Round(8 * scale));
+            var x = 0;
+
+            btnSelectAllVisible.SetBounds(x, y, btnSelectAllVisible.PreferredWidth(), h);
+            x = btnSelectAllVisible.Right + gap;
+            btnClearSelection.SetBounds(x, y, btnClearSelection.PreferredWidth(), h);
+            x = btnClearSelection.Right + gap * 2;
+            btnHideSelected.SetBounds(x, y, btnHideSelected.PreferredWidth(), h);
+            x = btnHideSelected.Right + gap;
+            btnDeleteSelected.SetBounds(x, y, btnDeleteSelected.PreferredWidth(), h);
+
+            var lineageW = btnObjectLineage.PreferredWidth();
+            var gotoW = btnGoToObject.PreferredWidth();
+            var rightX = Math.Max(btnDeleteSelected.Right + gap * 2, usageActionBar.Width - lineageW - gotoW - gap);
+            btnGoToObject.SetBounds(rightX, y, gotoW, h);
+            btnObjectLineage.SetBounds(btnGoToObject.Right + gap, y, lineageW, h);
+        }
+
         private void FormatUsageStatusCell(object sender, DataGridViewCellFormattingEventArgs e)
         {
-            if (e.ColumnIndex != 4 || e.RowIndex < 0 || !(e.Value is string status)) return;
+            if (e.ColumnIndex != 5 || e.RowIndex < 0 || !(e.Value is string status)) return;
             var dark = AppTheme.IsDark;
             switch (status)
             {
@@ -496,6 +584,7 @@ namespace TabularEditor.UI.ModelOverview
         private void ResetScanResults()
         {
             discoveredReports.Clear();
+            checkedUsageObjects.Clear();
             currentUsage = null;
             reportsGrid.Rows.Clear();
             usageGrid.Rows.Clear();
@@ -811,11 +900,14 @@ namespace TabularEditor.UI.ModelOverview
             {
                 foreach (var item in filtered)
                 {
+                    var isHidden = (item.Target as IHideableObject)?.IsHidden ?? item.IsHidden;
+                    var isChecked = checkedUsageObjects.Contains(item.Target);
                     var idx = usageGrid.Rows.Add(
+                        isChecked,
                         item.Name,
                         item.ObjectKind,
                         item.TableName,
-                        item.IsHidden ? "Yes" : "No",
+                        isHidden ? "Yes" : "No",
                         item.Status.ToString(),
                         item.SummaryText);
                     usageGrid.Rows[idx].Tag = item;
@@ -831,12 +923,88 @@ namespace TabularEditor.UI.ModelOverview
             UpdateUsageActionButtons();
         }
 
+        private List<ModelObjectUsage> GetSelectedUsageItems()
+        {
+            if (currentUsage == null) return new List<ModelObjectUsage>();
+            if (checkedUsageObjects.Count > 0)
+            {
+                return currentUsage.Items
+                    .Where(i => i.Target != null && !i.Target.IsRemoved && checkedUsageObjects.Contains(i.Target))
+                    .ToList();
+            }
+
+            return usageGrid.SelectedRows
+                .Cast<DataGridViewRow>()
+                .Select(r => r.Tag as ModelObjectUsage)
+                .Where(i => i?.Target != null && !i.Target.IsRemoved)
+                .ToList();
+        }
+
+        private void SetAllVisibleChecked(bool isChecked)
+        {
+            foreach (DataGridViewRow row in usageGrid.Rows)
+            {
+                if (row.Tag is ModelObjectUsage item && item.Target != null)
+                {
+                    row.Cells[0].Value = isChecked;
+                    if (isChecked) checkedUsageObjects.Add(item.Target);
+                    else checkedUsageObjects.Remove(item.Target);
+                }
+            }
+            UpdateUsageActionButtons();
+        }
+
         private void UpdateUsageActionButtons()
         {
-            var selected = usageGrid.CurrentRow?.Tag as ModelObjectUsage;
-            var valid = selected?.Target != null && !selected.Target.IsRemoved;
-            btnGoToObject.Enabled = valid;
-            btnObjectLineage.Enabled = valid && (selected.Target is IDaxObject || selected.Target is NamedExpression);
+            var focused = usageGrid.CurrentRow?.Tag as ModelObjectUsage;
+            var validFocus = focused?.Target != null && !focused.Target.IsRemoved;
+            btnGoToObject.Enabled = validFocus;
+            btnObjectLineage.Enabled = validFocus && (focused.Target is IDaxObject || focused.Target is NamedExpression);
+
+            var hasRows = usageGrid.Rows.Count > 0;
+            btnSelectAllVisible.Enabled = hasRows;
+            btnClearSelection.Enabled = checkedUsageObjects.Count > 0;
+
+            var selected = GetSelectedUsageItems();
+            var handler = getHandler?.Invoke();
+            var canHide = handler != null && ModelUsageActions.PrepareHide(handler, selected).Any(p => p.CanApply);
+            var canDelete = handler != null && ModelUsageActions.PrepareDelete(handler, selected).Any(p => p.CanApply);
+
+            btnHideSelected.Text = $"Hide Selected ({selected.Count})";
+            btnDeleteSelected.Text = $"Delete Selected ({selected.Count})";
+            btnHideSelected.Enabled = canHide;
+            btnDeleteSelected.Enabled = canDelete;
+            LayoutUsageActionBar();
+        }
+
+        private void ExecuteUsageAction(bool isDelete)
+        {
+            var handler = getHandler?.Invoke();
+            if (handler == null || currentUsage == null) return;
+
+            var selected = GetSelectedUsageItems();
+            if (selected.Count == 0) return;
+
+            var preview = isDelete
+                ? ModelUsageActions.PrepareDelete(handler, selected)
+                : ModelUsageActions.PrepareHide(handler, selected);
+            if (!preview.Any(p => p.CanApply)) return;
+
+            var hasUsedSelection = selected.Any(s => s.Status == UsageStatus.Direct || s.Status == UsageStatus.Indirect);
+            using (var dlg = new UsageActionConfirmDialog(isDelete, preview, currentUsage.IsComplete, hasUsedSelection))
+            {
+                if (dlg.ShowDialog(FindForm()) != DialogResult.OK)
+                    return;
+            }
+
+            if (isDelete)
+                ModelUsageActions.ApplyDelete(handler, preview);
+            else
+                ModelUsageActions.ApplyHide(handler, preview);
+
+            checkedUsageObjects.RemoveWhere(o => o.IsRemoved);
+            RenderLocalSummary();
+            PopulateUsageGrid();
         }
 
         private void NavigateToSelectedUsageObject()
@@ -925,6 +1093,113 @@ namespace TabularEditor.UI.ModelOverview
             if (IsDisposed || Disposing) return;
             statusBanner.Text = string.Empty;
             statusBanner.Visible = false;
+        }
+
+        private sealed class UsageActionConfirmDialog : Form
+        {
+            private Font gridHeaderFont;
+
+            public UsageActionConfirmDialog(
+                bool isDelete,
+                List<UsageActionPreviewItem> items,
+                bool analysisComplete,
+                bool hasUsedSelection)
+            {
+                var actionName = isDelete ? "Delete" : "Hide";
+                var applicableCount = items.Count(i => i.CanApply);
+                var skippedCount = items.Count - applicableCount;
+
+                Text = $"Confirm {actionName} ({applicableCount} object{(applicableCount == 1 ? "" : "s")})";
+                StartPosition = FormStartPosition.CenterParent;
+                ClientSize = new Size(720, 460);
+                MinimumSize = new Size(540, 360);
+                MaximizeBox = false;
+                MinimizeBox = false;
+                ShowInTaskbar = false;
+                AutoScaleMode = AutoScaleMode.Dpi;
+                Padding = new Padding(14);
+
+                var headerText = isDelete
+                    ? $"The following {applicableCount} object{(applicableCount == 1 ? "" : "s")} will be deleted from Model Explorer" +
+                      (skippedCount > 0 ? $" ({skippedCount} skipped)" : "") + ":"
+                    : $"The following {applicableCount} object{(applicableCount == 1 ? "" : "s")} will be hidden in Model Explorer" +
+                      (skippedCount > 0 ? $" ({skippedCount} skipped)" : "") + ":";
+
+                var lblHeader = new Label { Text = headerText, Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 8) };
+
+                var warnings = new List<string>();
+                if (isDelete && !analysisComplete)
+                    warnings.Add("Warning: Report analysis was incomplete — some objects marked Unused may still be used in reports that could not be analyzed.");
+                if (isDelete && hasUsedSelection)
+                    warnings.Add("Warning: One or more selected objects are currently classified as Direct or Indirect.");
+                warnings.Add("Changes are applied only in Model Explorer (undoable with Ctrl+Z) and will NOT be saved to the semantic model until you press Ctrl+S or Ctrl+Shift+S.");
+
+                var lblNote = new Label
+                {
+                    Text = string.Join(Environment.NewLine, warnings),
+                    Dock = DockStyle.Top,
+                    AutoSize = true,
+                    Padding = new Padding(8, 6, 8, 8)
+                };
+
+                var listGrid = CreateReadOnlyGrid();
+                listGrid.Columns.Add("Name", "Name");
+                listGrid.Columns.Add("Type", "Type");
+                listGrid.Columns.Add("Table", "Table");
+                listGrid.Columns.Add("Usage", "Usage");
+                listGrid.Columns.Add("Result", "Action / Reason");
+                foreach (DataGridViewColumn col in listGrid.Columns)
+                    col.SortMode = DataGridViewColumnSortMode.NotSortable;
+
+                foreach (var item in items)
+                {
+                    listGrid.Rows.Add(
+                        item.Usage.Name,
+                        item.Usage.ObjectKind,
+                        item.Usage.TableName,
+                        item.Usage.Status.ToString(),
+                        item.CanApply ? actionName : $"Skipped: {item.BlockReason}");
+                }
+
+                var btnCancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+                var btnConfirm = new Button
+                {
+                    Text = $"{actionName} {applicableCount} object{(applicableCount == 1 ? "" : "s")}",
+                    AutoSize = true,
+                    DialogResult = DialogResult.OK,
+                    Enabled = applicableCount > 0
+                };
+                var footer = new FlowLayoutPanel
+                {
+                    Dock = DockStyle.Bottom,
+                    AutoSize = true,
+                    FlowDirection = FlowDirection.RightToLeft,
+                    Padding = new Padding(0, 10, 0, 0)
+                };
+                footer.Controls.Add(btnCancel);
+                footer.Controls.Add(btnConfirm);
+
+                Controls.Add(listGrid);
+                Controls.Add(lblNote);
+                Controls.Add(lblHeader);
+                Controls.Add(footer);
+                CancelButton = btnCancel;
+
+                AppTheme.Apply(this);
+                var dark = AppTheme.IsDark;
+                if (isDelete && (!analysisComplete || hasUsedSelection))
+                {
+                    lblNote.BackColor = dark ? Color.FromArgb(62, 48, 22) : Color.FromArgb(255, 244, 206);
+                    lblNote.ForeColor = dark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(128, 72, 0);
+                }
+                else
+                {
+                    lblNote.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+                }
+                ModernUi.StyleGrid(listGrid, ref gridHeaderFont, minRowHeight: 24, minHeaderHeight: 26);
+
+                Disposed += (s, e) => gridHeaderFont?.Dispose();
+            }
         }
 
         internal sealed class ModelContext

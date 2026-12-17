@@ -256,5 +256,54 @@ namespace TabularEditor
             var incomplete = ModelUsageAnalyzer.Analyze(model, directRefs, new[] { "Report X: HTTP 403" });
             Assert.IsFalse(incomplete.IsComplete);
         }
+
+        [TestMethod]
+        public void ApplyHideAndApplyDeleteMutateInMemoryWithSingleUndoTransaction()
+        {
+            var handler = new TabularModelHandler(1500);
+            var model = handler.Model;
+            var t1 = model.AddTable("Sales");
+            var cUnused = t1.AddDataColumn("UnusedCol");
+            var mUnused = t1.AddMeasure("UnusedMeasure", "1");
+            var tUnused = model.AddTable("OldTable");
+            var cChild = tUnused.AddDataColumn("ChildCol");
+
+            var analysis = ModelUsageAnalyzer.Analyze(model, Enumerable.Empty<ReportObjectReference>());
+            var toHide = analysis.Items.Where(i => ReferenceEquals(i.Target, cUnused) || ReferenceEquals(i.Target, mUnused)).ToList();
+
+            var hidePreview = ModelUsageActions.PrepareHide(handler, toHide);
+            Assert.AreEqual(2, hidePreview.Count(p => p.CanApply));
+
+            var hiddenCount = ModelUsageActions.ApplyHide(handler, hidePreview);
+            Assert.AreEqual(2, hiddenCount);
+            Assert.IsTrue(cUnused.IsHidden);
+            Assert.IsTrue(mUnused.IsHidden);
+
+            // Single undo restores both hidden flags
+            handler.UndoManager.Undo();
+            Assert.IsFalse(cUnused.IsHidden);
+            Assert.IsFalse(mUnused.IsHidden);
+
+            // Delete child + parent table together without crashing, undoable in a single transaction
+            var toDelete = analysis.Items.Where(i =>
+                ReferenceEquals(i.Target, tUnused) ||
+                ReferenceEquals(i.Target, cChild) ||
+                ReferenceEquals(i.Target, mUnused)).ToList();
+
+            var deletePreview = ModelUsageActions.PrepareDelete(handler, toDelete);
+            Assert.IsTrue(deletePreview.All(p => p.CanApply));
+
+            var deletedCount = ModelUsageActions.ApplyDelete(handler, deletePreview);
+            Assert.AreEqual(3, deletedCount);
+            Assert.IsTrue(tUnused.IsRemoved);
+            Assert.IsTrue(cChild.IsRemoved);
+            Assert.IsTrue(mUnused.IsRemoved);
+            Assert.IsFalse(model.Tables.Contains("OldTable"));
+
+            // Single undo restores deleted objects
+            handler.UndoManager.Undo();
+            Assert.IsTrue(model.Tables.Contains("OldTable"));
+            Assert.IsTrue(t1.Measures.Contains("UnusedMeasure"));
+        }
     }
 }
