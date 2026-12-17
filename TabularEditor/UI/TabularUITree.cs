@@ -31,7 +31,9 @@ namespace TabularEditor
 
         public TabularUITree(TabularModelHandler handler) : base(handler) { }
 
-        bool FilterActive => !string.IsNullOrEmpty(Filter);
+        bool FilterActive => !string.IsNullOrEmpty(Filter) && (!_useRankedSearch || !string.IsNullOrEmpty(_rankedQuery));
+        internal bool IsRankedSearch => _useRankedSearch && !string.IsNullOrEmpty(_rankedQuery);
+        private bool IsFlatListing => FilterActive && (FilterMode == FilterMode.Flat || IsRankedSearch);
 
         internal IEnumerable<ITabularNamedObject> GetChildrenInternal(TreePath treePath)
         {
@@ -41,7 +43,25 @@ namespace TabularEditor
 
             if (treePath.IsEmpty())
             {
-                if (FilterActive && FilterMode == FilterMode.Flat)
+                if (IsRankedSearch)
+                {
+                    var scored = new List<(ITabularNamedObject Item, int Score)>();
+                    foreach (var child in GetAllItems())
+                    {
+                        var score = ScoreRankedMatch(child?.Name, _rankedQuery);
+                        if (score.HasValue)
+                            scored.Add((child, score.Value));
+                    }
+                    scored.Sort((a, b) =>
+                    {
+                        var cmp = a.Score.CompareTo(b.Score);
+                        if (cmp != 0) return cmp;
+                        return StringComparer.CurrentCultureIgnoreCase.Compare(a.Item?.Name, b.Item?.Name);
+                    });
+                    foreach (var entry in scored)
+                        items.Add(entry.Item);
+                }
+                else if (FilterActive && FilterMode == FilterMode.Flat)
                 {
                     foreach (var child in GetAllItems())
                     {
@@ -60,7 +80,7 @@ namespace TabularEditor
             else
             {
                 var container = treePath.LastNode as ITabularObjectContainer;
-                return (string.IsNullOrEmpty(Filter) || FilterMode == FilterMode.Flat) ? GetChildren(container) : GetChildrenFilteredLocal(container);
+                return (!FilterActive || IsFlatListing) ? GetChildren(container) : GetChildrenFilteredLocal(container);
             }
             return items;
         }
@@ -141,11 +161,13 @@ namespace TabularEditor
 
         private bool SatisfiesFilterCriteria(ITabularNamedObject obj)
         {
+            if (obj == null || string.IsNullOrEmpty(obj.Name)) return false;
             if (_useWildcardSearch) return obj.Name.ToUpperInvariant().EqualsWildcard(_filterUpper);
             else if (_useLinqSearch) return SatisfiesLinq(obj);
             else if (FuzzySearch && _fuzzyTerms.Length > 0)
                 return MatchesInOrder(obj.Name, _fuzzyTerms, System.Globalization.CultureInfo.CurrentCulture.CompareInfo);
-            else return obj.Name.ToUpperInvariant().Contains(_filterUpper);
+            else return System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf(
+                obj.Name, _filter, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
         }
 
         private static bool MatchesInOrder(string label, string[] terms, System.Globalization.CompareInfo comparison)
@@ -159,6 +181,153 @@ namespace TabularEditor
                 start = Math.Min(label.Length, index + term.Length);
             }
             return true;
+        }
+
+        internal static int? ScoreRankedMatch(string candidateName, string rawQuery)
+        {
+            if (string.IsNullOrWhiteSpace(candidateName) || string.IsNullOrWhiteSpace(rawQuery))
+                return null;
+
+            var name = NormalizeForRankedSearch(candidateName);
+            var query = NormalizeForRankedSearch(rawQuery.Trim());
+            if (name.Length == 0 || query.Length == 0)
+                return null;
+
+            var lengthDiff = Math.Abs(name.Length - query.Length);
+
+            // Tier 0: exact match
+            if (string.Equals(name, query, StringComparison.Ordinal))
+                return 0;
+
+            // Tier 1: prefix match
+            if (name.StartsWith(query, StringComparison.Ordinal))
+                return 100 + lengthDiff;
+
+            // Tier 2 & 3: word-boundary match vs general substring match
+            var idx = name.IndexOf(query, StringComparison.Ordinal);
+            if (idx >= 0)
+            {
+                var isWordBoundary = idx == 0 || !char.IsLetterOrDigit(name[idx - 1]);
+                if (isWordBoundary)
+                    return 300 + idx + lengthDiff;
+
+                // Check if there is a later occurrence at a word boundary
+                var nextIdx = name.IndexOf(query, idx + 1, StringComparison.Ordinal);
+                while (nextIdx > 0)
+                {
+                    if (!char.IsLetterOrDigit(name[nextIdx - 1]))
+                        return 300 + nextIdx + lengthDiff;
+                    nextIdx = name.IndexOf(query, nextIdx + 1, StringComparison.Ordinal);
+                }
+
+                return 600 + idx + lengthDiff;
+            }
+
+            // Tier 4a: ordered multi-word terms
+            var terms = FuzzyTermsRegex.Matches(query).Cast<Match>().Select(m => m.Value).ToArray();
+            if (terms.Length > 1)
+            {
+                var pos = 0;
+                var firstPos = -1;
+                var allMatched = true;
+                foreach (var term in terms)
+                {
+                    var found = name.IndexOf(term, pos, StringComparison.Ordinal);
+                    if (found < 0) { allMatched = false; break; }
+                    if (firstPos < 0) firstPos = found;
+                    pos = found + term.Length;
+                }
+                if (allMatched)
+                    return 900 + firstPos + (pos - firstPos - query.Length) + lengthDiff;
+            }
+
+            // Tier 4b: ordered character subsequence (for queries of length >= 3)
+            if (query.Length >= 3)
+            {
+                var qi = 0;
+                var gaps = 0;
+                var prev = -1;
+                for (var ni = 0; ni < name.Length && qi < query.Length; ni++)
+                {
+                    if (name[ni] == query[qi])
+                    {
+                        if (prev >= 0) gaps += (ni - prev - 1);
+                        prev = ni;
+                        qi++;
+                    }
+                }
+                if (qi == query.Length)
+                    return 1200 + Math.Min(gaps, 200) + lengthDiff;
+            }
+
+            // Tier 5: typo tolerance (Levenshtein distance against full name or individual words)
+            if (query.Length >= 4)
+            {
+                var maxDist = query.Length >= 7 ? 2 : 1;
+                var bestDist = maxDist + 1;
+
+                if (Math.Abs(name.Length - query.Length) <= maxDist)
+                {
+                    var d = LevenshteinDistance(query, name, maxDist);
+                    if (d < bestDist) bestDist = d;
+                }
+
+                foreach (Match wordMatch in FuzzyTermsRegex.Matches(name))
+                {
+                    var word = wordMatch.Value;
+                    if (Math.Abs(word.Length - query.Length) > maxDist) continue;
+                    var d = LevenshteinDistance(query, word, maxDist);
+                    if (d < bestDist) bestDist = d;
+                }
+
+                if (bestDist <= maxDist)
+                    return 1500 + bestDist * 100 + lengthDiff;
+            }
+
+            return null;
+        }
+
+        private static string NormalizeForRankedSearch(string text)
+        {
+            var decomposed = text.Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder(decomposed.Length);
+            foreach (var ch in decomposed)
+            {
+                if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch) != System.Globalization.UnicodeCategory.NonSpacingMark)
+                    sb.Append(char.ToLowerInvariant(ch));
+            }
+            return sb.ToString();
+        }
+
+        private static int LevenshteinDistance(string a, string b, int maxDistance)
+        {
+            var n = a.Length;
+            var m = b.Length;
+            if (Math.Abs(n - m) > maxDistance) return maxDistance + 1;
+
+            var prev = new int[m + 1];
+            var curr = new int[m + 1];
+            for (var j = 0; j <= m; j++) prev[j] = j;
+
+            for (var i = 1; i <= n; i++)
+            {
+                curr[0] = i;
+                var rowMin = curr[0];
+                var ai = a[i - 1];
+                for (var j = 1; j <= m; j++)
+                {
+                    var cost = ai == b[j - 1] ? 0 : 1;
+                    var val = Math.Min(Math.Min(prev[j] + 1, curr[j - 1] + 1), prev[j - 1] + cost);
+                    curr[j] = val;
+                    if (val < rowMin) rowMin = val;
+                }
+                if (rowMin > maxDistance) return maxDistance + 1;
+                var tmp = prev;
+                prev = curr;
+                curr = tmp;
+            }
+
+            return prev[m];
         }
 
         private bool VisibleInTreeLocal(ITabularNamedObject obj)
@@ -185,7 +354,7 @@ namespace TabularEditor
                         return SatisfiesFilterCriteria(obj) || GetChildren(obj as ITabularObjectContainer).Any(child => VisibleInTreeLocal(child));
 
                     // Logical groups and collections are shown if any child is visible:
-                    if (obj.ObjectType == ObjectType.Group || obj.ObjectType == ObjectType.CalculationItemCollection || obj.ObjectType == ObjectType.PartitionCollection)
+                    if (obj.ObjectType == ObjectType.Group || obj.ObjectType == ObjectType.CalculationItemCollection || obj.ObjectType == ObjectType.PartitionCollection || obj.ObjectType == ObjectType.CalendarCollection)
                         return GetChildren(obj as ITabularObjectContainer).Any(child => VisibleInTreeLocal(child));
 
                     if (obj.ObjectType == ObjectType.Relationship)
@@ -241,7 +410,7 @@ namespace TabularEditor
                         return (rel.FromColumn != null && SatisfiesFilterCriteria(rel.FromColumn)) || (rel.ToColumn != null && SatisfiesFilterCriteria(rel.ToColumn));
                     }
 
-                    if (obj.ObjectType == ObjectType.PartitionCollection)
+                    if (obj.ObjectType == ObjectType.PartitionCollection || obj.ObjectType == ObjectType.CalendarCollection)
                         return GetChildren(obj as ITabularObjectContainer).Any(child => VisibleInTreeLocal(child));
 
                     // All other objects are shown if they satisfy the filter criteria:
@@ -254,8 +423,10 @@ namespace TabularEditor
         private string _filterUpper;
         private string _filter;
         private string _linqFilter;
+        private string _rankedQuery;
         private bool _useWildcardSearch;
         private bool _useLinqSearch;
+        private bool _useRankedSearch;
         public string Filter
         {
             get { return _filter; }
@@ -268,7 +439,9 @@ namespace TabularEditor
                     _fuzzyTerms = FuzzyTermsRegex.Matches(_filter).Cast<Match>().Select(m => m.Value).ToArray();
                     _useLinqSearch = _filter.StartsWith(":");
                     _linqFilter = _useLinqSearch ? _filter.Substring(1) : null;
-                    _useWildcardSearch = !_useLinqSearch && (_filter.Contains('*') || _filter.Contains('?'));
+                    _useRankedSearch = !_useLinqSearch && _filter.StartsWith("~");
+                    _rankedQuery = _useRankedSearch ? _filter.Substring(1).Trim() : null;
+                    _useWildcardSearch = !_useLinqSearch && !_useRankedSearch && (_filter.Contains('*') || _filter.Contains('?'));
                     if (_useLinqSearch)
                     {
                         var valid = PrepareDynamicLinqLambdas();
@@ -284,8 +457,10 @@ namespace TabularEditor
                 {
                     _filterUpper = null;
                     _linqFilter = null;
+                    _rankedQuery = null;
                     _fuzzyTerms = Array.Empty<string>();
                     _useLinqSearch = false;
+                    _useRankedSearch = false;
                     _useWildcardSearch = false;
                 }
             }
@@ -440,7 +615,7 @@ namespace TabularEditor
         /// <returns></returns>
         public virtual bool CanDrop(TreeNodeAdv[] sourceNodes, TreeNodeAdv targetNode, NodePosition position)
         {
-            if ((FilterActive && FilterMode == FilterMode.Flat) || sourceNodes == null || sourceNodes.Length == 0) return false;
+            if (IsFlatListing || sourceNodes == null || sourceNodes.Length == 0) return false;
             DragInfo = TreeDragInformation.FromNodes(sourceNodes, targetNode, position);
 
             // Must not drop nodes on themselves or any of their children:
@@ -655,7 +830,7 @@ namespace TabularEditor
             }
             else
             {
-                if (FilterActive && FilterMode == FilterMode.Flat)
+                if (IsFlatListing)
                 {
                     StructureChanged?.Invoke(this, new TreePathEventArgs());
                 }
@@ -673,7 +848,7 @@ namespace TabularEditor
             }
             else
             {
-                if (FilterActive && FilterMode == FilterMode.Flat)
+                if (IsFlatListing)
                 {
                     StructureChanged?.Invoke(this, new TreePathEventArgs());
                 }
@@ -706,7 +881,7 @@ namespace TabularEditor
             }
             else
             {
-                if(FilterActive && FilterMode == FilterMode.Flat)
+                if (IsFlatListing)
                 {
                     StructureChanged?.Invoke(this, new TreePathEventArgs());
                 }

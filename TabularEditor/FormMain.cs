@@ -130,6 +130,7 @@ namespace TabularEditor
             UI.ModelLoaded += (sender, args) => daxQueryTabs.ClearResults();
             UI.ModelLoaded += (sender, args) => exploreDataTabs.ClearResults();
             txtFilter.PlaceholderText = "Search...";
+            txtFilter.ToolTipText = "Filter objects by name. Prefixes: ~ ranked closest match, * / ? wildcards, : Dynamic LINQ (press Enter).";
 
             ///// Populate macros and samples /////
             // TODO: Do this somewhere else
@@ -923,6 +924,13 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             // interaction, once we pass it a reference to the main UI elements. This is not
             // really a "loose coupling" between UI and model code, but it helps to keep the
             // code nicely separated.
+            if (!Preferences.Current.View_SearchResultsAllDefaultApplied)
+            {
+                Preferences.Current.View_SearchResults = SearchResultOption.All;
+                Preferences.Current.View_SearchResultsAllDefaultApplied = true;
+                Preferences.Current.Save();
+            }
+
             UI = new UIController(elements);
             UI.ModelLoaded += UI_ModelLoaded;
 
@@ -937,13 +945,6 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             actToggleCalendars.Checked = Preferences.Current.View_Calendars;
             actToggleAllObjectTypes.Checked = Preferences.Current.View_AllObjectTypes;
             actToggleOrderByName.Checked = !Preferences.Current.View_SortAlphabetically;
-
-            if (!Preferences.Current.View_SearchResultsAllDefaultApplied)
-            {
-                Preferences.Current.View_SearchResults = SearchResultOption.All;
-                Preferences.Current.View_SearchResultsAllDefaultApplied = true;
-                Preferences.Current.Save();
-            }
 
             if (searchAllMenuItem != null) searchAllMenuItem.Checked = Preferences.Current.View_SearchResults == SearchResultOption.All;
             actSearchChild.Checked = Preferences.Current.View_SearchResults == SearchResultOption.ByChild;
@@ -1615,7 +1616,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private void DisableIfFlatResult(object sender, UpdateExEventArgs e)
         {
-            e.Enabled = !UI.FilterEnabled || UI.FilterMode != FilterMode.Flat;
+            e.Enabled = !UI.IsFlatFilterActive;
         }
 
         private void nodeTextBox5_ValueNeeded(object sender, Aga.Controls.Tree.NodeControls.NodeControlValueEventArgs e)

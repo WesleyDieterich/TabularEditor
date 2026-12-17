@@ -70,6 +70,88 @@ namespace TabularEditor.UI.Tree
 
         private readonly Font BoldFont = new Font(SystemFonts.DefaultFont, FontStyle.Bold);
 
+        private bool ShouldDrawSecondaryLabel(TreeNodeAdv node, out string secondary)
+        {
+            secondary = null;
+            if (node?.Tag == null || UI == null || !UI.IsFlatFilterActive)
+                return false;
+            if (Parent?.UseColumns == true && FormMain.Singleton?._colTable?.IsVisible == true)
+                return false;
+
+            secondary = GetFlatSecondaryLabel(node.Tag);
+            return !string.IsNullOrEmpty(secondary);
+        }
+
+        internal static string GetFlatSecondaryLabel(object tag)
+        {
+            if (tag is Level level)
+                return level.Hierarchy?.Table?.Name ?? level.Table?.Name;
+            if (tag is ITabularTableObject tableObj && !string.IsNullOrEmpty(tableObj.Table?.Name))
+                return tableObj.Table.Name;
+            if (tag is CalculatedTable) return "Calculated Table";
+            if (tag is CalculationGroupTable) return "Calculation Group";
+            if (tag is Table) return "Table";
+            if (tag is NamedExpression) return "Shared Expression";
+            if (tag is Function) return "Function";
+            if (tag is Relationship) return "Relationship";
+            if (tag is ModelRole) return "Role";
+            if (tag is Perspective) return "Perspective";
+            if (tag is DataSource) return "Data Source";
+            if (tag is Culture) return "Translation";
+            if (tag is Model) return "Model";
+            return null;
+        }
+
+        public override Size MeasureSize(TreeNodeAdv node, DrawContext context)
+        {
+            var baseSize = base.MeasureSize(node, context);
+            if (!ShouldDrawSecondaryLabel(node, out var secondary))
+                return baseSize;
+
+            var secSize = TextRenderer.MeasureText(secondary, context.Font, Size.Empty, TextFormatFlags.NoPrefix);
+            return new Size(baseSize.Width + 10 + secSize.Width, Math.Max(baseSize.Height, secSize.Height));
+        }
+
+        public override void Draw(TreeNodeAdv node, DrawContext context)
+        {
+            base.Draw(node, context);
+
+            if (context.CurrentEditorOwner == this && node == Parent.CurrentNode)
+                return;
+
+            if (!ShouldDrawSecondaryLabel(node, out var secondary))
+                return;
+
+            var bounds = GetBounds(node, context);
+            var primaryWidth = GetLabelSize(node, context).Width;
+            var secX = bounds.X + primaryWidth + 8;
+            var secWidth = bounds.Right - secX;
+            if (secWidth <= 4)
+                return;
+
+            var isSelected = context.DrawSelection == DrawSelectionMode.Active || context.DrawSelection == DrawSelectionMode.FullRowSelect;
+            Color secColor;
+            if (AppTheme.IsDark)
+                secColor = isSelected ? Color.FromArgb(172, 184, 200) : AppTheme.Muted;
+            else
+                secColor = isSelected ? Color.FromArgb(220, 232, 248) : AppTheme.LightMuted;
+
+            var secRect = new Rectangle(secX, bounds.Y, secWidth, bounds.Height);
+            TextRenderer.DrawText(
+                context.Graphics,
+                secondary,
+                context.Font,
+                secRect,
+                secColor,
+                TextFormatFlags.PreserveGraphicsClipping |
+                TextFormatFlags.PreserveGraphicsTranslateTransform |
+                TextFormatFlags.Left |
+                TextFormatFlags.VerticalCenter |
+                TextFormatFlags.EndEllipsis |
+                TextFormatFlags.NoPrefix |
+                TextFormatFlags.SingleLine);
+        }
+
         public override string GetToolTip(TreeNodeAdv node)
         {
             var err = (node.Tag as IErrorMessageObject)?.ErrorMessage;

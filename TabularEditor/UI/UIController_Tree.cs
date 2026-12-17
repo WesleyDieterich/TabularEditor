@@ -156,6 +156,7 @@ namespace TabularEditor.UI
             UI.TreeView.DragOver += TreeView_DragOver;
             UI.TreeView.DragEnter += TreeView_DragEnter;
             UI.TreeView.Expanded += TreeView_Expanded;
+            UI.TreeView.Collapsed += (s, e) => ScheduleAutoSizeTreeColumns();
             UI.TreeView.Leave += TreeView_Leave;
             UI.TreeView.NodeMouseDoubleClick += TreeView_NodeMouseDoubleClick;
             UI.TreeView.KeyDown += TreeView_KeyDown;
@@ -182,6 +183,7 @@ namespace TabularEditor.UI
             {
                 e.Node.ExpandAll();
             }
+            ScheduleAutoSizeTreeColumns();
         }
 
         private void TvName_EditorShowing(object sender, CancelEventArgs e)
@@ -341,11 +343,125 @@ namespace TabularEditor.UI
             for (int i = 1; i < UI.TreeView.Columns.Count; i++)
             {
                 UI.TreeView.Columns[i].IsVisible = showInfoColumns && 
-                    (UI.TreeView.Columns[i] != UI.FormMain._colTable || FilterMode == FilterMode.Flat);
+                    (UI.TreeView.Columns[i] != UI.FormMain._colTable || IsFlatFilterActive);
             }
 
             UI.TreeView.UseColumns = showInfoColumns;
             UI.TreeView.FullRowSelect = showInfoColumns;
+            if (showInfoColumns)
+                ScheduleAutoSizeTreeColumns();
+        }
+
+        private bool autoSizeColumnsPending;
+
+        internal void ScheduleAutoSizeTreeColumns()
+        {
+            if (!UI.TreeView.UseColumns || UI.FormMain.IsDisposed || autoSizeColumnsPending)
+                return;
+            if (!UI.TreeView.IsHandleCreated)
+                return;
+
+            autoSizeColumnsPending = true;
+            UI.TreeView.BeginInvoke(new System.Action(() =>
+            {
+                autoSizeColumnsPending = false;
+                AutoSizeTreeColumns();
+            }));
+        }
+
+        internal void AutoSizeTreeColumns()
+        {
+            var tv = UI.TreeView;
+            if (tv == null || tv.IsDisposed || !tv.UseColumns || tv.Columns.Count == 0)
+                return;
+
+            var visibleColumns = tv.Columns.Where(c => c.IsVisible).ToList();
+            if (visibleColumns.Count == 0)
+                return;
+
+            var scale = tv.DeviceDpi / 96.0;
+            var headerPad = (int)Math.Round(22 * scale);
+            var cellPad = (int)Math.Round(14 * scale);
+            var plusMinusWidth = tv.ShowPlusMinus ? (int)Math.Round(18 * scale) : 0;
+
+            var maxWidths = new Dictionary<TreeColumn, int>();
+            foreach (var col in visibleColumns)
+            {
+                var headerWidth = TextRenderer.MeasureText(col.Header ?? string.Empty, tv.Font, Size.Empty, TextFormatFlags.NoPrefix).Width + headerPad;
+                maxWidths[col] = Math.Max((int)Math.Round(56 * scale), headerWidth);
+            }
+
+            var controlsByCol = visibleColumns.ToDictionary(
+                col => col,
+                col => tv.NodeControls.Where(nc => nc.ParentColumn == col).ToList());
+
+            using (var bmp = new Bitmap(1, 1))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                var context = new DrawContext
+                {
+                    Graphics = g,
+                    Font = tv.Font
+                };
+
+                var count = 0;
+                const int maxSampleRows = 500;
+                foreach (var node in tv.AllNodes)
+                {
+                    if (!IsNodeExpandedToRoot(node)) continue;
+                    if (++count > maxSampleRows) break;
+
+                    foreach (var col in visibleColumns)
+                    {
+                        var controls = controlsByCol[col];
+                        if (controls.Count == 0) continue;
+
+                        var w = 0;
+                        if (col == tv.Columns[0])
+                            w += node.Level * tv.Indent + 7 + plusMinusWidth;
+
+                        foreach (var nc in controls)
+                            w += nc.GetActualSize(node, context).Width;
+
+                        w += cellPad;
+                        if (w > maxWidths[col])
+                            maxWidths[col] = w;
+                    }
+                }
+            }
+
+            var changed = false;
+            foreach (var col in visibleColumns)
+            {
+                int cap;
+                if (col == tv.Columns[0]) cap = (int)Math.Round(360 * scale);
+                else if (col == UI.FormMain._colTable) cap = (int)Math.Round(260 * scale);
+                else if (string.Equals(col.Header, "Source", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(col.Header, "Description", StringComparison.OrdinalIgnoreCase))
+                    cap = (int)Math.Round(280 * scale);
+                else cap = (int)Math.Round(200 * scale);
+
+                var target = Math.Min(maxWidths[col], cap);
+                if (col.Width != target)
+                {
+                    col.Width = target;
+                    changed = true;
+                }
+            }
+
+            if (changed)
+                tv.Invalidate();
+        }
+
+        private static bool IsNodeExpandedToRoot(TreeNodeAdv node)
+        {
+            var p = node?.Parent;
+            while (p != null && p.Parent != null)
+            {
+                if (!p.IsExpanded) return false;
+                p = p.Parent;
+            }
+            return true;
         }
 
         #region TreeView events
@@ -477,17 +593,23 @@ namespace TabularEditor.UI
 
         private string CurrentFilter;*/
 
+        public bool IsFlatFilterActive => FilterEnabled && (FilterMode == FilterMode.Flat || TreeModel?.IsRankedSearch == true);
+
         public void SetFilterMode(FilterMode mode)
         {
-            if (TreeModel == null) return;
             FilterMode = mode;
+            if (TreeModel == null) return;
+            TreeModel.FilterMode = mode;
             if (FilterEnabled)
             {
-                TreeModel.FilterMode = mode;
                 TreeModel.OnStructureChanged();
+                if (!TreeModel.IsRankedSearch && (TreeModel.FilterMode == FilterMode.Child || TreeModel.FilterMode == FilterMode.All))
+                    UI.TreeView.ExpandAll();
 
-                UI.FormMain._colTable.IsVisible = TreeModel.FilterMode == FilterMode.Flat && UI.TreeView.UseColumns;
-            } else
+                UI.FormMain._colTable.IsVisible = IsFlatFilterActive && UI.TreeView.UseColumns;
+                ScheduleAutoSizeTreeColumns();
+            }
+            else
             {
                 UI.FormMain._colTable.IsVisible = false;
             }
@@ -503,8 +625,9 @@ namespace TabularEditor.UI
                 if (FilterEnabled)
                 {
                     TreeModel.OnStructureChanged();
-                    if (TreeModel.FilterMode == FilterMode.Child || TreeModel.FilterMode == FilterMode.All)
+                    if (!TreeModel.IsRankedSearch && (TreeModel.FilterMode == FilterMode.Child || TreeModel.FilterMode == FilterMode.All))
                         UI.TreeView.ExpandAll();
+                    ScheduleAutoSizeTreeColumns();
                 }
             }
         }
@@ -519,8 +642,9 @@ namespace TabularEditor.UI
                 if (FilterEnabled)
                 {
                     TreeModel.OnStructureChanged();
-                    if (TreeModel.FilterMode == FilterMode.Child || TreeModel.FilterMode == FilterMode.All)
+                    if (!TreeModel.IsRankedSearch && (TreeModel.FilterMode == FilterMode.Child || TreeModel.FilterMode == FilterMode.All))
                         UI.TreeView.ExpandAll();
+                    ScheduleAutoSizeTreeColumns();
                 }
             }
         }
@@ -643,9 +767,10 @@ namespace TabularEditor.UI
                 UI.FormMain.actToggleFilter.Checked = false;
             }
             TreeModel.FilterMode = FilterMode;
+            UI.FormMain._colTable.IsVisible = IsFlatFilterActive && UI.TreeView.UseColumns;
             TreeModel.OnStructureChanged();
 
-            if (FilterEnabled && (TreeModel.FilterMode == FilterMode.Child || TreeModel.FilterMode == FilterMode.All))
+            if (FilterEnabled && !TreeModel.IsRankedSearch && (TreeModel.FilterMode == FilterMode.Child || TreeModel.FilterMode == FilterMode.All))
             {
                 UI.TreeView.ExpandAll();
             }
@@ -654,6 +779,8 @@ namespace TabularEditor.UI
                 RestoreExpandedTags(expandedBeforeFilter);
                 expandedBeforeFilter = null;
             }
+
+            ScheduleAutoSizeTreeColumns();
         }
 
         public void SetDisplayOptions(bool showHidden, bool showDisplayFolders, bool showColumns, 

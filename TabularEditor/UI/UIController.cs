@@ -186,6 +186,7 @@ namespace TabularEditor.UI
 
             UI.TreeView.Model = TreeModel;
             UI.TreeView.FindNode(new TreePath(Handler.Model))?.Expand();
+            ScheduleAutoSizeTreeColumns();
 
             UI.ScriptEditor.Enabled = true;
 
