@@ -112,7 +112,7 @@ namespace TabularEditor.RegressionTests
                 Assert.AreSame(model.Tables["Employee"], treeView.Nodes[0].Tag);
                 var childrenBefore = treeView.Nodes[0].Nodes.Count;
 
-                ui.Actions.OfType<UI.Actions.Action>().First(a => a.Name == "Create New\\Measure").Execute(null);
+                ui.Actions.OfType<UI.Actions.Action>().First(a => a.Name == "New\\Measure").Execute(null);
                 Application.DoEvents();
                 ui.ExpressionEditor_BeginEdit();
                 SendKeys.SendWait("COUNTROWS{(}'Employee'{)}");

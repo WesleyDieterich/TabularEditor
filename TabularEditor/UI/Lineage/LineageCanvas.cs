@@ -427,7 +427,7 @@ namespace TabularEditor.UI.Lineage
 
             if (graph == null || graph.Nodes.Count == 0)
             {
-                var msg = "Drag a measure, column, or table here from the Model Explorer\n— or right-click an object and choose \"Show Item Lineage\".";
+                var msg = "Drag a measure, column, or table here from the Model Explorer\n— or right-click an object and choose \"Object Lineage\".";
                 var rect = new Rectangle(24, 24, Math.Max(10, ClientSize.Width - 48), Math.Max(10, ClientSize.Height - 48));
                 TextRenderer.DrawText(g, msg, emptyFont, rect, dark ? AppTheme.Muted : AppTheme.LightMuted,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);

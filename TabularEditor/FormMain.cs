@@ -39,6 +39,7 @@ namespace TabularEditor
         private readonly WorkspaceTabManager workspaceTabs;
         private readonly PowerBiWorkspaceService powerBiService;
         private readonly PowerBiBrowserPanel powerBiBrowser;
+        private (PowerBiWorkspaceItem Workspace, PowerBiSemanticModelItem Model)? pendingPowerBiModel;
         private ToolStripMenuItem searchAllMenuItem;
         private ToolStripMenuItem searchFuzzyMenuItem;
         private ToolStripButton btnSignIn;
@@ -79,20 +80,26 @@ namespace TabularEditor
             pgModelDiagram.Controls.Add(modelDiagram);
             tabCodeEditors.TabPages.Add(pgModelDiagram);
             lineageView = new LineageView(() => UI.Handler);
-            pgLineage = new TabPage("Item Lineage");
+            pgLineage = new TabPage("Object Lineage");
             pgLineage.Controls.Add(lineageView);
             tabCodeEditors.TabPages.Add(pgLineage);
             exploreDataTabs = new DaxQueryTabs(() => UI.Handler, previewOnly: true);
             pgExploreData = new TabPage("Explore Data");
             pgExploreData.Controls.Add(exploreDataTabs);
             tabCodeEditors.TabPages.Add(pgExploreData);
-            refreshHistory = new RefreshHistory();
+            refreshHistory = new RefreshHistory(powerBiService, () => UI.Handler);
             pgRefreshHistory = new TabPage("Refresh History");
             pgRefreshHistory.Controls.Add(refreshHistory);
             tabCodeEditors.TabPages.Add(pgRefreshHistory);
+            tabCodeEditors.SelectedIndexChanged += (sender, args) =>
+            {
+                if (tabCodeEditors.SelectedTab == pgRefreshHistory)
+                    refreshHistory.OnTabActivated();
+            };
             UI.ModelLoaded += (sender, args) => pivotView.ResetModel();
             UI.ModelLoaded += (sender, args) => modelDiagram.ResetModel();
             UI.ModelLoaded += (sender, args) => lineageView.ResetModel();
+            UI.ModelLoaded += (sender, args) => SyncRefreshHistoryModel();
             var workspaceTabControl = (ThemedTabControl)tabCodeEditors;
             workspaceTabControl.UseEditorTabStyle();
             var tabDefinitions = new List<(string Id, TabPage Page)>
@@ -105,8 +112,8 @@ namespace TabularEditor
                 tabCodeEditors.TabPages.Remove(pgCSharpScript);
             tabDefinitions.Add(("DaxQuery", pgDaxScript));
             tabDefinitions.Add(("ExploreData", pgExploreData));
-            tabDefinitions.Add(("Lineage", pgLineage));
             tabDefinitions.Add(("ModelDiagram", pgModelDiagram));
+            tabDefinitions.Add(("Lineage", pgLineage));
             tabDefinitions.Add(("PivotTable", pgPivot));
             tabDefinitions.Add(("RefreshHistory", pgRefreshHistory));
             workspaceTabs = new WorkspaceTabManager(
@@ -414,6 +421,31 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                     ? "Sign out"
                     : $"Sign out ({powerBiService.Username})";
             }
+
+            refreshHistory?.OnPowerBiAuthChanged(tabCodeEditors.SelectedTab == pgRefreshHistory);
+        }
+
+        private void SyncRefreshHistoryModel()
+        {
+            var loadImmediately = tabCodeEditors.SelectedTab == pgRefreshHistory;
+            if (pendingPowerBiModel.HasValue &&
+                UI.Handler?.IsConnected == true &&
+                string.Equals(UI.Handler.Database?.Name, pendingPowerBiModel.Value.Model.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                refreshHistory.SetModelContext(
+                    pendingPowerBiModel.Value.Workspace,
+                    pendingPowerBiModel.Value.Model,
+                    UI.Handler,
+                    loadImmediately);
+            }
+            else if (UI.Handler?.Model != null)
+            {
+                refreshHistory.SetModelContextFromHandler(UI.Handler, loadImmediately);
+            }
+            else
+            {
+                refreshHistory.ClearModelContext();
+            }
         }
 
         private void OpenPowerBiSemanticModel(PowerBiWorkspaceItem workspace, PowerBiSemanticModelItem model)
@@ -421,7 +453,15 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             if (workspace == null || model == null) return;
 
             var endpoint = PowerBiWorkspaceService.BuildXmlaEndpoint(workspace.Name);
-            UI.Database_ConnectXmla(endpoint, model.Name, () => powerBiService.AcquireAnalysisServicesToken());
+            pendingPowerBiModel = (workspace, model);
+            try
+            {
+                UI.Database_ConnectXmla(endpoint, model.Name, () => powerBiService.AcquireAnalysisServicesToken());
+            }
+            finally
+            {
+                pendingPowerBiModel = null;
+            }
         }
 
         internal void SelectExpressionEditorTab() => workspaceTabs.EnsureVisibleAndSelect(pgExpressionEditor);

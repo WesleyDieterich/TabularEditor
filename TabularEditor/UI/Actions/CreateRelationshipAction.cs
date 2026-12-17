@@ -130,7 +130,7 @@ namespace TabularEditor.UI.Actions
         {
             get
             {
-                return @"Create New\Relationship " + (Direction == CreateRelationshipDirection.To ? "To" : "From");
+                return @"New\Relationship " + (Direction == CreateRelationshipDirection.To ? "To" : "From");
             }
         }
 

@@ -122,7 +122,7 @@ namespace TabularEditor.UI
                 if (contextFilter != Context.Everywhere && !action.ValidContexts.HasX(contextFilter)) continue;
                 if (contextFilter == Context.Everywhere && !action.ValidContexts.HasX(Selection.Context)) continue;
 
-                if (action is IModelAction act && act.Name.StartsWith("Create New\\")) createNewActions++;
+                if (action is IModelAction act && act.Name.StartsWith("New\\")) createNewActions++;
                 availableActions.Add(action);
             }
 
@@ -138,8 +138,8 @@ namespace TabularEditor.UI
                     if (ma.HideWhenDisabled && !enabled) continue;
 
                     var name = ma.Name;
-                    if((createNewActions <= 2 || menu == UI.ModelMenu.DropDown) && name.StartsWith("Create New\\"))
-                        name = name.Replace("Create New\\", "New ");
+                    if((createNewActions <= 2 || menu == UI.ModelMenu.DropDown) && name.StartsWith("New\\"))
+                        name = name.Replace("New\\", "New ");
 
                     var item = ContextMenu_AddFromAction(name, menu);
                     
