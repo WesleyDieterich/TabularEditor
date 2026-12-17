@@ -95,7 +95,7 @@ namespace TabularEditor
             pgRefreshHistory.Controls.Add(refreshHistory);
             tabCodeEditors.TabPages.Add(pgRefreshHistory);
             modelOverview = new ModelOverviewView(powerBiService, () => UI.Handler);
-            pgModelOverview = new TabPage("Report Usage");
+            pgModelOverview = new TabPage("Report Usage (preview)");
             pgModelOverview.Controls.Add(modelOverview);
             tabCodeEditors.TabPages.Add(pgModelOverview);
             tabCodeEditors.SelectedIndexChanged += (sender, args) =>
