@@ -39,6 +39,7 @@ namespace TabularEditor.UI.Lineage
         public bool IsDaxExpression { get; }
         public PointF Position { get; set; }
         public SizeF Size { get; set; } = new SizeF(210f, 56f);
+        public bool HasManualPosition { get; set; }
 
         public RectangleF Bounds => new RectangleF(Position, Size);
 
@@ -129,6 +130,7 @@ namespace TabularEditor.UI.Lineage
         public LineageNode From { get; }
         public LineageNode To { get; }
         public bool IsCircular { get; set; }
+        public List<PointF> Waypoints { get; } = new List<PointF>();
 
         public LineageEdge(LineageNode from, LineageNode to, bool isCircular = false)
         {
@@ -310,6 +312,7 @@ namespace TabularEditor.UI.Lineage
         {
             var yielded = new HashSet<ITabularNamedObject>();
 
+            // Unified DAX dependency rule (same as Measures/Columns/Calculated Tables/Functions)
             if (obj is IDaxDependantObject depObj)
             {
                 var deps = new List<ITabularNamedObject>();
@@ -343,6 +346,14 @@ namespace TabularEditor.UI.Lineage
                 }
             }
 
+            // Non-calculated columns (DataColumn / CalculatedTableColumn) originate from their owning Table,
+            // enabling full end-to-end upstream lineage: Shared Expression -> Table -> Column -> Measure.
+            if (obj is Column sourceCol && !(sourceCol is CalculatedColumn) && sourceCol.Table != null)
+            {
+                if (yielded.Add(sourceCol.Table))
+                    yield return sourceCol.Table;
+            }
+
             // Shared Expressions referenced by another Shared Expression (M code)
             if (obj is NamedExpression namedExpr && namedExpr.Model != null && !string.IsNullOrWhiteSpace(namedExpr.Expression))
             {
@@ -354,53 +365,14 @@ namespace TabularEditor.UI.Lineage
                 }
             }
 
-            // Shared Expressions referenced by a Partition (Direct Lake EntityPartition.ExpressionSource or MPartition M code)
-            if (obj is EntityPartition entityPartition && entityPartition.ExpressionSource != null)
-            {
-                if (yielded.Add(entityPartition.ExpressionSource))
-                    yield return entityPartition.ExpressionSource;
-            }
-            else if (obj is Partition part && part.Model != null && !string.IsNullOrWhiteSpace(part.Expression))
-            {
-                foreach (var shared in part.Model.Expressions)
-                {
-                    if (string.IsNullOrEmpty(shared.Name)) continue;
-                    if (ReferencesMIdentifier(part.Expression, shared.Name) && yielded.Add(shared))
-                        yield return shared;
-                }
-            }
-
-            // When a regular Table is in the graph (e.g. root is Table), only include its Partitions
-            // that actually reference a Shared Expression (measures never traverse through regular tables/partitions).
+            // Shared Expressions directly referenced by a regular Table (via its Partitions or RefreshPolicy SourceExpression),
+            // without inserting intermediate Partition cards.
             if (obj is Table regularTable && !(regularTable is CalculatedTable) && regularTable.Model != null)
             {
-                var sharedExprs = regularTable.Model.Expressions.Where(e => !string.IsNullOrEmpty(e.Name)).ToList();
-                if (sharedExprs.Count > 0)
+                foreach (var shared in GetSharedExpressionsReferencedByTable(regularTable))
                 {
-                    foreach (var partition in regularTable.Partitions)
-                    {
-                        if (partition is EntityPartition ep && ep.ExpressionSource != null)
-                        {
-                            if (yielded.Add(ep))
-                                yield return ep;
-                        }
-                        else if (!string.IsNullOrWhiteSpace(partition.Expression) &&
-                            sharedExprs.Any(s => ReferencesMIdentifier(partition.Expression, s.Name)))
-                        {
-                            if (yielded.Add(partition))
-                                yield return partition;
-                        }
-                    }
-
-                    // Incremental Refresh / RefreshPolicy SourceExpression on the Table itself
-                    if (!string.IsNullOrWhiteSpace(regularTable.SourceExpression))
-                    {
-                        foreach (var shared in sharedExprs)
-                        {
-                            if (ReferencesMIdentifier(regularTable.SourceExpression, shared.Name) && yielded.Add(shared))
-                                yield return shared;
-                        }
-                    }
+                    if (yielded.Add(shared))
+                        yield return shared;
                 }
             }
         }
@@ -409,6 +381,7 @@ namespace TabularEditor.UI.Lineage
         {
             var yielded = new HashSet<ITabularNamedObject>();
 
+            // Unified DAX consumer rule (same as Measures/Columns/Tables/Functions)
             if (obj is IDaxObject daxObj)
             {
                 foreach (var r in daxObj.ReferencedBy)
@@ -418,21 +391,8 @@ namespace TabularEditor.UI.Lineage
                 }
             }
 
-            // When starting from a Table, also surface objects that depend on any of its columns
-            if (obj is Table table)
-            {
-                foreach (var col in table.Columns)
-                {
-                    foreach (var r in col.ReferencedBy)
-                    {
-                        if (r is ITabularNamedObject named && !ReferenceEquals(named, table) && yielded.Add(named))
-                            yield return named;
-                    }
-                }
-            }
-
-            // Downstream of a Shared Expression: other Shared Expressions, Direct Lake EntityPartitions,
-            // M Partitions, and Tables with RefreshPolicy SourceExpression referencing it.
+            // Downstream of a Shared Expression: other Shared Expressions and Tables referencing it directly
+            // (same direct-object rule as DAX objects, without Partition hops or exploding all table columns).
             if (obj is NamedExpression sharedExpr && sharedExpr.Model != null && !string.IsNullOrEmpty(sharedExpr.Name))
             {
                 foreach (var other in sharedExpr.Model.Expressions)
@@ -445,37 +405,40 @@ namespace TabularEditor.UI.Lineage
                 foreach (var tbl in sharedExpr.Model.Tables)
                 {
                     if (tbl is CalculatedTable) continue;
-
-                    var matchedPartition = false;
-                    foreach (var partition in tbl.Partitions)
-                    {
-                        if (partition is EntityPartition ep && ReferenceEquals(ep.ExpressionSource, sharedExpr))
-                        {
-                            matchedPartition = true;
-                            if (yielded.Add(ep))
-                                yield return ep;
-                        }
-                        else if (!string.IsNullOrWhiteSpace(partition.Expression) &&
-                            ReferencesMIdentifier(partition.Expression, sharedExpr.Name))
-                        {
-                            matchedPartition = true;
-                            if (yielded.Add(partition))
-                                yield return partition;
-                        }
-                    }
-
-                    if (!matchedPartition && !string.IsNullOrWhiteSpace(tbl.SourceExpression) &&
-                        ReferencesMIdentifier(tbl.SourceExpression, sharedExpr.Name))
-                    {
-                        if (yielded.Add(tbl))
-                            yield return tbl;
-                    }
+                    if (TableReferencesSharedExpression(tbl, sharedExpr) && yielded.Add(tbl))
+                        yield return tbl;
                 }
             }
+        }
 
-            // Trace Partition forward to its owning Table
-            if (obj is Partition p && p.Table != null && yielded.Add(p.Table))
-                yield return p.Table;
+        private static IEnumerable<NamedExpression> GetSharedExpressionsReferencedByTable(Table table)
+        {
+            var sharedExprs = table.Model.Expressions.Where(e => !string.IsNullOrEmpty(e.Name)).ToList();
+            if (sharedExprs.Count == 0) yield break;
+
+            foreach (var shared in sharedExprs)
+            {
+                if (TableReferencesSharedExpression(table, shared))
+                    yield return shared;
+            }
+        }
+
+        private static bool TableReferencesSharedExpression(Table table, NamedExpression sharedExpr)
+        {
+            if (table == null || sharedExpr == null || string.IsNullOrEmpty(sharedExpr.Name))
+                return false;
+
+            foreach (var partition in table.Partitions)
+            {
+                if (partition is EntityPartition ep && ReferenceEquals(ep.ExpressionSource, sharedExpr))
+                    return true;
+                if (!string.IsNullOrWhiteSpace(partition.Expression) &&
+                    ReferencesMIdentifier(partition.Expression, sharedExpr.Name))
+                    return true;
+            }
+
+            return !string.IsNullOrWhiteSpace(table.SourceExpression) &&
+                   ReferencesMIdentifier(table.SourceExpression, sharedExpr.Name);
         }
 
         /// <summary>
@@ -578,36 +541,97 @@ namespace TabularEditor.UI.Lineage
         private static string GetObjectKey(ITabularNamedObject obj) =>
             obj.ObjectType + ":" + ((obj as IDaxObject)?.DaxObjectFullName ?? obj.Name ?? obj.GetHashCode().ToString());
 
+        private sealed class LayoutSlot
+        {
+            public int Layer { get; }
+            public LineageNode Node { get; }
+            public LineageEdge LongEdge { get; }
+            public bool IsVirtual => Node == null;
+            public float CenterY { get; set; }
+            public List<LayoutSlot> Incoming { get; } = new List<LayoutSlot>();
+            public List<LayoutSlot> Outgoing { get; } = new List<LayoutSlot>();
+
+            public LayoutSlot(LineageNode node)
+            {
+                Layer = node.Layer;
+                Node = node;
+            }
+
+            public LayoutSlot(int layer, LineageEdge longEdge)
+            {
+                Layer = layer;
+                LongEdge = longEdge;
+            }
+        }
+
         public void ComputeLayout()
         {
             const float columnSpacing = 285f;
-            const float rowSpacing = 80f;
             const float nodeWidth = 216f;
             const float nodeHeight = 56f;
+            const float nodeGap = 24f;
+            const float virtualHeight = 14f;
+            const float virtualGap = 16f;
 
             foreach (var n in Nodes)
-                n.Size = new SizeF(nodeWidth, nodeHeight);
-
-            var incoming = Nodes.ToDictionary(n => n, n => new List<LineageNode>());
-            var outgoing = Nodes.ToDictionary(n => n, n => new List<LineageNode>());
-            foreach (var e in Edges)
             {
-                if (e.IsCircular) continue;
-                incoming[e.To].Add(e.From);
-                outgoing[e.From].Add(e.To);
+                n.Size = new SizeF(nodeWidth, nodeHeight);
+                n.HasManualPosition = false;
             }
 
-            var layerMap = Nodes
-                .GroupBy(n => n.Layer)
+            foreach (var e in Edges)
+                e.Waypoints.Clear();
+
+            var nodeSlots = Nodes.ToDictionary(n => n, n => new LayoutSlot(n));
+            var allSlots = new List<LayoutSlot>(nodeSlots.Values);
+            var edgeChains = new Dictionary<LineageEdge, List<LayoutSlot>>();
+
+            // Insert Sugiyama virtual routing slots in intermediate layers for long edges (span > 1)
+            foreach (var edge in Edges)
+            {
+                if (edge.IsCircular) continue;
+                var fromSlot = nodeSlots[edge.From];
+                var toSlot = nodeSlots[edge.To];
+                var span = edge.To.Layer - edge.From.Layer;
+
+                if (span <= 1)
+                {
+                    fromSlot.Outgoing.Add(toSlot);
+                    toSlot.Incoming.Add(fromSlot);
+                }
+                else
+                {
+                    var chain = new List<LayoutSlot>(span - 1);
+                    var prev = fromSlot;
+                    for (var layer = edge.From.Layer + 1; layer < edge.To.Layer; layer++)
+                    {
+                        var virt = new LayoutSlot(layer, edge);
+                        allSlots.Add(virt);
+                        chain.Add(virt);
+                        prev.Outgoing.Add(virt);
+                        virt.Incoming.Add(prev);
+                        prev = virt;
+                    }
+                    prev.Outgoing.Add(toSlot);
+                    toSlot.Incoming.Add(prev);
+                    edgeChains[edge] = chain;
+                }
+            }
+
+            var layerMap = allSlots
+                .GroupBy(s => s.Layer)
                 .ToDictionary(
                     g => g.Key,
-                    g => g.OrderBy(n => n.IsRoot ? 0 : 1)
-                          .ThenBy(n => (int)n.Kind)
-                          .ThenBy(n => n.Subtitle, StringComparer.OrdinalIgnoreCase)
-                          .ThenBy(n => n.Title, StringComparer.OrdinalIgnoreCase)
+                    g => g.OrderBy(s => s.IsVirtual ? 1 : (s.Node.IsRoot ? 0 : 2))
+                          .ThenBy(s => s.IsVirtual ? 0 : (int)s.Node.Kind)
+                          .ThenBy(s => s.IsVirtual ? s.LongEdge.From.Title : s.Node.Subtitle, StringComparer.OrdinalIgnoreCase)
+                          .ThenBy(s => s.IsVirtual ? s.LongEdge.To.Title : s.Node.Title, StringComparer.OrdinalIgnoreCase)
                           .ToList());
 
             var sortedLayers = layerMap.Keys.OrderBy(k => k).ToList();
+
+            float SlotHeight(LayoutSlot slot) => slot.IsVirtual ? virtualHeight : nodeHeight;
+            float GapBetween(LayoutSlot a, LayoutSlot b) => (a.IsVirtual || b.IsVirtual) ? virtualGap : nodeGap;
 
             void AssignCoordinates()
             {
@@ -615,43 +639,70 @@ namespace TabularEditor.UI.Lineage
                 {
                     var list = layerMap[layerKey];
                     var x = layerKey * columnSpacing;
-                    var totalHeight = (list.Count - 1) * rowSpacing + nodeHeight;
-                    var startY = -totalHeight / 2f;
+                    var totalHeight = 0f;
                     for (var i = 0; i < list.Count; i++)
-                        list[i].Position = new PointF(x, startY + i * rowSpacing);
+                    {
+                        totalHeight += SlotHeight(list[i]);
+                        if (i > 0) totalHeight += GapBetween(list[i - 1], list[i]);
+                    }
+
+                    var cursorY = -totalHeight / 2f;
+                    for (var i = 0; i < list.Count; i++)
+                    {
+                        var slot = list[i];
+                        var h = SlotHeight(slot);
+                        slot.CenterY = cursorY + h / 2f;
+                        if (!slot.IsVirtual)
+                            slot.Node.Position = new PointF(x, cursorY);
+
+                        cursorY += h;
+                        if (i + 1 < list.Count)
+                            cursorY += GapBetween(slot, list[i + 1]);
+                    }
                 }
             }
 
             AssignCoordinates();
 
-            // Two barycenter sweeps (left-to-right for downstream, right-to-left for upstream) to reduce edge crossings
-            for (var sweep = 0; sweep < 2; sweep++)
+            // Bidirectional Sugiyama barycenter sweeps to minimize crossings and place long-edge lanes clear of cards
+            for (var sweep = 0; sweep < 4; sweep++)
             {
-                foreach (var layerKey in sortedLayers.Where(k => k > 0))
+                // Left-to-right sweep
+                for (var i = 1; i < sortedLayers.Count; i++)
                 {
+                    var layerKey = sortedLayers[i];
                     layerMap[layerKey] = layerMap[layerKey]
-                        .OrderBy(n =>
-                        {
-                            var preds = incoming[n];
-                            return preds.Count > 0 ? preds.Average(p => p.Position.Y) : n.Position.Y;
-                        })
-                        .ThenBy(n => n.Title, StringComparer.OrdinalIgnoreCase)
+                        .OrderBy(s => s.Incoming.Count > 0 ? s.Incoming.Average(p => p.CenterY) : s.CenterY)
+                        .ThenBy(s => s.IsVirtual ? 0 : 1)
+                        .ThenBy(s => s.IsVirtual ? s.LongEdge.From.Title : s.Node.Title, StringComparer.OrdinalIgnoreCase)
                         .ToList();
                 }
-
-                foreach (var layerKey in sortedLayers.Where(k => k < 0).OrderByDescending(k => k))
-                {
-                    layerMap[layerKey] = layerMap[layerKey]
-                        .OrderBy(n =>
-                        {
-                            var succs = outgoing[n];
-                            return succs.Count > 0 ? succs.Average(s => s.Position.Y) : n.Position.Y;
-                        })
-                        .ThenBy(n => n.Title, StringComparer.OrdinalIgnoreCase)
-                        .ToList();
-                }
-
                 AssignCoordinates();
+
+                // Right-to-left sweep
+                for (var i = sortedLayers.Count - 2; i >= 0; i--)
+                {
+                    var layerKey = sortedLayers[i];
+                    layerMap[layerKey] = layerMap[layerKey]
+                        .OrderBy(s => s.Outgoing.Count > 0 ? s.Outgoing.Average(n => n.CenterY) : s.CenterY)
+                        .ThenBy(s => s.IsVirtual ? 0 : 1)
+                        .ThenBy(s => s.IsVirtual ? s.LongEdge.To.Title : s.Node.Title, StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                }
+                AssignCoordinates();
+            }
+
+            // Record explicit lane entry/exit waypoints for every long edge so lines glide cleanly across intermediate columns
+            foreach (var kvp in edgeChains)
+            {
+                var edge = kvp.Key;
+                foreach (var virt in kvp.Value)
+                {
+                    var colLeft = virt.Layer * columnSpacing;
+                    var colRight = colLeft + nodeWidth;
+                    edge.Waypoints.Add(new PointF(colLeft, virt.CenterY));
+                    edge.Waypoints.Add(new PointF(colRight, virt.CenterY));
+                }
             }
         }
 

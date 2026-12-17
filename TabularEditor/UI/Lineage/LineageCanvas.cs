@@ -252,6 +252,7 @@ namespace TabularEditor.UI.Lineage
             if (draggingNode != null && movedDuringDrag)
             {
                 draggingNode.Position = new PointF(draggingNode.Position.X + dx / zoom, draggingNode.Position.Y + dy / zoom);
+                draggingNode.HasManualPosition = true;
                 lastMouse = e.Location;
                 Invalidate();
                 return;
@@ -452,12 +453,20 @@ namespace TabularEditor.UI.Lineage
             g.TranslateTransform(pan.X, pan.Y);
             g.ScaleTransform(zoom, zoom);
 
-            // Draw edges first
-            foreach (var edge in graph.Edges)
+            // Compute distributed start/end ports so multiple edges never overlap on the same card side
+            var ports = ComputeEdgePorts(graph);
+
+            // Draw non-highlighted edges first, then highlighted edges on top
+            foreach (var drawHighlighted in new[] { false, true })
             {
-                var highlighted = focusNode != null && (ReferenceEquals(edge.From, focusNode) || ReferenceEquals(edge.To, focusNode));
-                var dimmed = focusNode != null && !highlighted;
-                DrawEdge(g, edge, dark, highlighted, dimmed);
+                foreach (var edge in graph.Edges)
+                {
+                    var highlighted = focusNode != null && (ReferenceEquals(edge.From, focusNode) || ReferenceEquals(edge.To, focusNode));
+                    if (highlighted != drawHighlighted) continue;
+                    var dimmed = focusNode != null && !highlighted;
+                    var (startPt, endPt) = ports[edge];
+                    DrawEdge(g, edge, startPt, endPt, dark, highlighted, dimmed);
+                }
             }
 
             // Draw nodes
@@ -500,15 +509,70 @@ namespace TabularEditor.UI.Lineage
             }
         }
 
-        private static void DrawEdge(Graphics g, LineageEdge edge, bool dark, bool highlighted, bool dimmed)
+        private static Dictionary<LineageEdge, (PointF Start, PointF End)> ComputeEdgePorts(LineageGraph g)
         {
-            var start = new PointF(edge.From.Bounds.Right, edge.From.Bounds.Top + edge.From.Bounds.Height / 2f);
-            var end = new PointF(edge.To.Bounds.Left, edge.To.Bounds.Top + edge.To.Bounds.Height / 2f);
+            var startY = new Dictionary<LineageEdge, float>();
+            var endY = new Dictionary<LineageEdge, float>();
 
-            var dx = Math.Max(42f, Math.Abs(end.X - start.X) * 0.45f);
-            var c1 = new PointF(start.X + dx, start.Y);
-            var c2 = new PointF(end.X - dx, end.Y);
+            foreach (var group in g.Edges.GroupBy(e => e.From))
+            {
+                var node = group.Key;
+                var list = group
+                    .OrderBy(e => (!e.IsCircular && !e.From.HasManualPosition && !e.To.HasManualPosition && e.Waypoints.Count > 0)
+                        ? e.Waypoints[0].Y
+                        : e.To.Bounds.Top + e.To.Bounds.Height / 2f)
+                    .ToList();
+                var ys = DistributePortY(node.Bounds, list.Count);
+                for (var i = 0; i < list.Count; i++)
+                    startY[list[i]] = ys[i];
+            }
 
+            foreach (var group in g.Edges.GroupBy(e => e.To))
+            {
+                var node = group.Key;
+                var list = group
+                    .OrderBy(e => (!e.IsCircular && !e.From.HasManualPosition && !e.To.HasManualPosition && e.Waypoints.Count > 0)
+                        ? e.Waypoints[e.Waypoints.Count - 1].Y
+                        : e.From.Bounds.Top + e.From.Bounds.Height / 2f)
+                    .ToList();
+                var ys = DistributePortY(node.Bounds, list.Count);
+                for (var i = 0; i < list.Count; i++)
+                    endY[list[i]] = ys[i];
+            }
+
+            var result = new Dictionary<LineageEdge, (PointF Start, PointF End)>(g.Edges.Count);
+            foreach (var edge in g.Edges)
+            {
+                var sy = startY.TryGetValue(edge, out var y1) ? y1 : edge.From.Bounds.Top + edge.From.Bounds.Height / 2f;
+                var ey = endY.TryGetValue(edge, out var y2) ? y2 : edge.To.Bounds.Top + edge.To.Bounds.Height / 2f;
+                result[edge] = (
+                    new PointF(edge.From.Bounds.Right, sy),
+                    new PointF(edge.To.Bounds.Left, ey));
+            }
+            return result;
+        }
+
+        private static float[] DistributePortY(RectangleF bounds, int count)
+        {
+            var ys = new float[count];
+            if (count <= 0) return ys;
+            if (count == 1)
+            {
+                ys[0] = bounds.Top + bounds.Height / 2f;
+                return ys;
+            }
+
+            var pad = Math.Min(14f, bounds.Height * 0.25f);
+            var top = bounds.Top + pad;
+            var bottom = bounds.Bottom - pad;
+            var step = (bottom - top) / (count - 1);
+            for (var i = 0; i < count; i++)
+                ys[i] = top + i * step;
+            return ys;
+        }
+
+        private static void DrawEdge(Graphics g, LineageEdge edge, PointF start, PointF end, bool dark, bool highlighted, bool dimmed)
+        {
             Color lineColor;
             if (edge.IsCircular)
                 lineColor = Color.FromArgb(dimmed ? 90 : 220, 235, 95, 90);
@@ -523,7 +587,52 @@ namespace TabularEditor.UI.Lineage
             {
                 if (edge.IsCircular)
                     pen.DashStyle = DashStyle.Dash;
-                g.DrawBezier(pen, start, c1, c2, end);
+
+                var useWaypoints = !edge.IsCircular &&
+                    !edge.From.HasManualPosition &&
+                    !edge.To.HasManualPosition &&
+                    edge.Waypoints.Count >= 2;
+
+                if (useWaypoints)
+                {
+                    using (var path = new GraphicsPath())
+                    {
+                        var current = start;
+                        for (var i = 0; i < edge.Waypoints.Count; i += 2)
+                        {
+                            var laneIn = edge.Waypoints[i];
+                            var laneOut = (i + 1 < edge.Waypoints.Count) ? edge.Waypoints[i + 1] : laneIn;
+
+                            var dx = Math.Max(22f, Math.Abs(laneIn.X - current.X) * 0.5f);
+                            path.AddBezier(
+                                current,
+                                new PointF(current.X + dx, current.Y),
+                                new PointF(laneIn.X - dx, laneIn.Y),
+                                laneIn);
+
+                            if (Math.Abs(laneOut.X - laneIn.X) > 0.5f || Math.Abs(laneOut.Y - laneIn.Y) > 0.5f)
+                                path.AddLine(laneIn, laneOut);
+
+                            current = laneOut;
+                        }
+
+                        var finalDx = Math.Max(22f, Math.Abs(end.X - current.X) * 0.5f);
+                        path.AddBezier(
+                            current,
+                            new PointF(current.X + finalDx, current.Y),
+                            new PointF(end.X - finalDx, end.Y),
+                            end);
+
+                        g.DrawPath(pen, path);
+                    }
+                }
+                else
+                {
+                    var dx = Math.Max(42f, Math.Abs(end.X - start.X) * 0.45f);
+                    var c1 = new PointF(start.X + dx, start.Y);
+                    var c2 = new PointF(end.X - dx, end.Y);
+                    g.DrawBezier(pen, start, c1, c2, end);
+                }
             }
 
             // Arrowhead at end

@@ -93,6 +93,7 @@
     <Compile Include="BestPracticeAnalyzer\FileTests.cs" />
     <Compile Include="ColorLiteralsTests.cs" />
     <Compile Include="Constants.cs" />
+    <Compile Include="LineageGraphTests.cs" />
     <Compile Include="ModelDiagramTests.cs" />
     <Compile Include="PreferencesTests.cs" />
     <Compile Include="WorkspaceTabLayoutTests.cs" />
