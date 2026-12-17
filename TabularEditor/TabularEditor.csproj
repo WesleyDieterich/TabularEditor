@@ -343,6 +343,8 @@
     <Compile Include="UI\PivotFilterDialog.cs" />
     <Compile Include="UI\RefreshHistory.cs" />
     <Compile Include="UI\ModelOverview\ModelOverviewSummary.cs" />
+    <Compile Include="UI\ModelOverview\ReportReferenceParsers.cs" />
+    <Compile Include="UI\ModelOverview\ModelUsageAnalyzer.cs" />
     <Compile Include="UI\ModelOverview\ModelOverviewView.cs">
       <SubType>UserControl</SubType>
     </Compile>

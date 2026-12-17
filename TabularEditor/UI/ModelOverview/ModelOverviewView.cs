@@ -35,6 +35,7 @@ namespace TabularEditor.UI.ModelOverview
         private readonly ThemedTabControl sectionTabs = new ThemedTabControl { Dock = DockStyle.Fill };
         private readonly TabPage pgSummary = new TabPage("Overview & Data Sources") { Padding = new Padding(10) };
         private readonly TabPage pgReports = new TabPage("Connected Reports") { Padding = new Padding(10) };
+        private readonly TabPage pgUsage = new TabPage("Usage Analysis") { Padding = new Padding(10) };
 
         private readonly FlowLayoutPanel metricsPanel = new FlowLayoutPanel
         {
@@ -66,17 +67,37 @@ namespace TabularEditor.UI.ModelOverview
 
         private readonly DataGridView reportsGrid = CreateReadOnlyGrid();
 
+        // Usage Analysis controls
+        private readonly Label lblUsageWarning = new Label
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            Visible = false,
+            Padding = new Padding(10, 6, 10, 6)
+        };
+        private readonly Panel usageFilterBar = new Panel { Dock = DockStyle.Top, Height = 36, Padding = new Padding(0, 4, 0, 4) };
+        private readonly Label lblStatusFilter = new Label { Text = "Usage:", AutoSize = true };
+        private readonly ModernDropdown cmbStatusFilter = new ModernDropdown();
+        private readonly Label lblTypeFilter = new Label { Text = "Type:", AutoSize = true };
+        private readonly ModernDropdown cmbTypeFilter = new ModernDropdown();
+        private readonly TextBox txtUsageSearch = new TextBox { BorderStyle = BorderStyle.FixedSingle };
+        private readonly ModernButton btnGoToObject = new ModernButton("Go to Object", primary: false) { Enabled = false };
+        private readonly ModernButton btnObjectLineage = new ModernButton("Object Lineage", primary: false) { Enabled = false };
+        private readonly Label lblUsageCounts = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
+        private readonly DataGridView usageGrid = CreateReadOnlyGrid();
+
         private readonly List<(Panel Card, Label Value, Label Caption)> metricCards = new List<(Panel, Label, Label)>();
         private Font metricValueFont;
         private Font metricCaptionFont;
         private Font sectionFont;
         private Font dataSourcesHeaderFont;
         private Font reportsHeaderFont;
+        private Font usageHeaderFont;
 
         private ModelContext currentContext;
         private ModelOverviewSummary currentSummary;
         private List<PowerBiReportItem> discoveredReports = new List<PowerBiReportItem>();
-        private List<string> scanWarnings = new List<string>();
+        private UsageAnalysisResult currentUsage;
         private CancellationTokenSource activeCts;
         private int loadGeneration;
         private bool isLoading;
@@ -94,7 +115,7 @@ namespace TabularEditor.UI.ModelOverview
             lblDataSources.Font = sectionFont;
 
             refreshButton.Click += async (s, e) => await ReloadOverviewAsync();
-            scanButton.Click += async (s, e) => await ScanReportsAsync();
+            scanButton.Click += async (s, e) => await ScanReportsAndUsageAsync();
             cancelButton.Click += (s, e) => CancelActiveWork();
             headerBar.Controls.AddRange(new Control[] { refreshButton, scanButton, cancelButton, summaryLabel });
             headerBar.Resize += (s, e) => LayoutHeaderBar();
@@ -123,8 +144,44 @@ namespace TabularEditor.UI.ModelOverview
             pgReports.Controls.Add(reportsGrid);
             pgReports.Controls.Add(lblReportsInfo);
 
+            // Usage Analysis tab setup
+            cmbStatusFilter.SetItems(new[] { "All", "Unused", "Direct", "Indirect" }, 0);
+            cmbStatusFilter.SelectedIndexChanged += (s, e) => PopulateUsageGrid();
+            cmbTypeFilter.SetItems(new[] { "All", "Table", "Column", "Measure" }, 0);
+            cmbTypeFilter.SelectedIndexChanged += (s, e) => PopulateUsageGrid();
+            txtUsageSearch.TextChanged += (s, e) => PopulateUsageGrid();
+            btnGoToObject.Click += (s, e) => NavigateToSelectedUsageObject();
+            btnObjectLineage.Click += (s, e) => OpenSelectedUsageObjectLineage();
+
+            usageFilterBar.Controls.AddRange(new Control[]
+            {
+                lblStatusFilter, cmbStatusFilter, lblTypeFilter, cmbTypeFilter, txtUsageSearch,
+                btnGoToObject, btnObjectLineage, lblUsageCounts
+            });
+            usageFilterBar.Resize += (s, e) => LayoutUsageFilterBar();
+
+            usageGrid.Columns.Add("Name", "Name");
+            usageGrid.Columns.Add("Type", "Type");
+            usageGrid.Columns.Add("Table", "Table");
+            usageGrid.Columns.Add("Hidden", "Hidden");
+            usageGrid.Columns.Add("Usage", "Usage");
+            usageGrid.Columns.Add("Details", "Reports / Dependency Reason");
+            foreach (DataGridViewColumn col in usageGrid.Columns)
+                col.SortMode = DataGridViewColumnSortMode.NotSortable;
+            usageGrid.CellFormatting += FormatUsageStatusCell;
+            usageGrid.SelectionChanged += (s, e) => UpdateUsageActionButtons();
+            usageGrid.CellDoubleClick += (s, e) =>
+            {
+                if (e.RowIndex >= 0) NavigateToSelectedUsageObject();
+            };
+
+            pgUsage.Controls.Add(usageGrid);
+            pgUsage.Controls.Add(usageFilterBar);
+            pgUsage.Controls.Add(lblUsageWarning);
+
             sectionTabs.TabPages.Add(pgSummary);
             sectionTabs.TabPages.Add(pgReports);
+            sectionTabs.TabPages.Add(pgUsage);
             contentHost.Controls.Add(sectionTabs);
 
             Controls.Add(contentHost);
@@ -140,10 +197,12 @@ namespace TabularEditor.UI.ModelOverview
                 sectionFont?.Dispose();
                 dataSourcesHeaderFont?.Dispose();
                 reportsHeaderFont?.Dispose();
+                usageHeaderFont?.Dispose();
             };
 
             UpdateHeader();
             LayoutHeaderBar();
+            LayoutUsageFilterBar();
             ApplyTheme();
         }
 
@@ -207,19 +266,38 @@ namespace TabularEditor.UI.ModelOverview
             contentHost.BackColor = BackColor;
             pgSummary.BackColor = BackColor;
             pgReports.BackColor = BackColor;
+            pgUsage.BackColor = BackColor;
             metricsPanel.BackColor = BackColor;
+            usageFilterBar.BackColor = BackColor;
             emptyStateLabel.BackColor = BackColor;
             emptyStateLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
             lblDataSources.BackColor = BackColor;
             lblDataSources.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
             lblReportsInfo.BackColor = BackColor;
             lblReportsInfo.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblStatusFilter.BackColor = BackColor;
+            lblStatusFilter.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblTypeFilter.BackColor = BackColor;
+            lblTypeFilter.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblUsageCounts.BackColor = BackColor;
+            lblUsageCounts.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblUsageWarning.BackColor = dark ? Color.FromArgb(62, 48, 22) : Color.FromArgb(255, 244, 206);
+            lblUsageWarning.ForeColor = dark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(128, 72, 0);
+
+            txtUsageSearch.BackColor = dark ? AppTheme.Surface : SystemColors.Window;
+            txtUsageSearch.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+            txtUsageSearch.SetCueBanner("Filter by name or table...");
 
             headerBar.ApplyTheme();
             refreshButton.ApplyTheme();
             scanButton.ApplyTheme();
             cancelButton.ApplyTheme();
+            cmbStatusFilter.ApplyTheme();
+            cmbTypeFilter.ApplyTheme();
+            btnGoToObject.ApplyTheme();
+            btnObjectLineage.ApplyTheme();
             sectionTabs.Invalidate();
+
             summaryLabel.BackColor = headerBar.BackColor;
             summaryLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
             statusBanner.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
@@ -240,7 +318,9 @@ namespace TabularEditor.UI.ModelOverview
 
             ModernUi.StyleGrid(dataSourcesGrid, ref dataSourcesHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
             ModernUi.StyleGrid(reportsGrid, ref reportsHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
+            ModernUi.StyleGrid(usageGrid, ref usageHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
             LayoutHeaderBar();
+            LayoutUsageFilterBar();
         }
 
         private void LayoutHeaderBar()
@@ -268,6 +348,56 @@ namespace TabularEditor.UI.ModelOverview
                 (headerBar.Height - sumSize.Height) / 2);
         }
 
+        private void LayoutUsageFilterBar()
+        {
+            var scale = DeviceDpi / 96.0;
+            var h = Math.Max(24, (int)Math.Round(26 * scale));
+            var y = (usageFilterBar.Height - h) / 2;
+            var gap = Math.Max(6, (int)Math.Round(8 * scale));
+            var x = 0;
+
+            lblStatusFilter.Location = new Point(x, (usageFilterBar.Height - lblStatusFilter.Height) / 2);
+            x = lblStatusFilter.Right + 4;
+            cmbStatusFilter.SetBounds(x, y, (int)Math.Round(96 * scale), h);
+            x = cmbStatusFilter.Right + gap;
+
+            lblTypeFilter.Location = new Point(x, (usageFilterBar.Height - lblTypeFilter.Height) / 2);
+            x = lblTypeFilter.Right + 4;
+            cmbTypeFilter.SetBounds(x, y, (int)Math.Round(94 * scale), h);
+            x = cmbTypeFilter.Right + gap;
+
+            txtUsageSearch.SetBounds(x, y + 1, (int)Math.Round(180 * scale), Math.Max(22, h - 2));
+            x = txtUsageSearch.Right + gap;
+
+            btnGoToObject.SetBounds(x, y, btnGoToObject.PreferredWidth(), h);
+            x = btnGoToObject.Right + gap;
+            btnObjectLineage.SetBounds(x, y, btnObjectLineage.PreferredWidth(), h);
+            x = btnObjectLineage.Right + gap;
+
+            var countSize = lblUsageCounts.PreferredSize;
+            lblUsageCounts.Location = new Point(
+                Math.Max(x + 4, usageFilterBar.Width - countSize.Width),
+                (usageFilterBar.Height - countSize.Height) / 2);
+        }
+
+        private void FormatUsageStatusCell(object sender, DataGridViewCellFormattingEventArgs e)
+        {
+            if (e.ColumnIndex != 4 || e.RowIndex < 0 || !(e.Value is string status)) return;
+            var dark = AppTheme.IsDark;
+            switch (status)
+            {
+                case "Direct":
+                    e.CellStyle.ForeColor = dark ? Color.FromArgb(106, 209, 134) : Color.FromArgb(16, 124, 65);
+                    break;
+                case "Indirect":
+                    e.CellStyle.ForeColor = AppTheme.AccentColor;
+                    break;
+                case "Unused":
+                    e.CellStyle.ForeColor = dark ? Color.FromArgb(240, 190, 90) : Color.FromArgb(157, 93, 0);
+                    break;
+            }
+        }
+
         public void SetModelContext(PowerBiWorkspaceItem workspace, PowerBiSemanticModelItem model, TabularModelHandler handler, bool loadImmediately)
         {
             var serverConnection = handler?.Database?.Server?.ConnectionString ?? handler?.ConnectionInfo;
@@ -293,9 +423,7 @@ namespace TabularEditor.UI.ModelOverview
             loadGeneration++;
             isLoading = false;
             progressText = null;
-            discoveredReports.Clear();
-            scanWarnings.Clear();
-            reportsGrid.Rows.Clear();
+            ResetScanResults();
 
             RenderLocalSummary();
             if (powerBiService != null && powerBiService.IsSignedIn)
@@ -317,7 +445,7 @@ namespace TabularEditor.UI.ModelOverview
         {
             if (currentContext == null) return;
             RenderLocalSummary();
-            if (currentContext.IsPowerBiService && powerBiService?.IsSignedIn == true && !isLoading)
+            if (currentContext.IsPowerBiService && powerBiService?.IsSignedIn == true && !isLoading && currentUsage == null)
                 _ = ReloadOverviewAsync();
         }
 
@@ -329,9 +457,7 @@ namespace TabularEditor.UI.ModelOverview
             progressText = null;
             currentContext = next;
             currentSummary = null;
-            discoveredReports.Clear();
-            scanWarnings.Clear();
-            reportsGrid.Rows.Clear();
+            ResetScanResults();
             ClearBanner();
 
             if (currentContext == null)
@@ -365,6 +491,18 @@ namespace TabularEditor.UI.ModelOverview
             UpdateHeader();
             if (loadImmediately && currentContext.IsPowerBiService && powerBiService?.IsSignedIn == true)
                 _ = ReloadOverviewAsync();
+        }
+
+        private void ResetScanResults()
+        {
+            discoveredReports.Clear();
+            currentUsage = null;
+            reportsGrid.Rows.Clear();
+            usageGrid.Rows.Clear();
+            lblUsageWarning.Visible = false;
+            lblUsageWarning.Text = string.Empty;
+            lblUsageCounts.Text = string.Empty;
+            UpdateUsageActionButtons();
         }
 
         private void RenderLocalSummary()
@@ -459,10 +597,11 @@ namespace TabularEditor.UI.ModelOverview
             }
         }
 
-        public async Task ScanReportsAsync()
+        public async Task ScanReportsAndUsageAsync()
         {
             var context = currentContext;
-            if (context == null || !context.IsPowerBiService || powerBiService == null || !powerBiService.IsSignedIn)
+            var handler = getHandler?.Invoke();
+            if (context == null || handler?.Model == null || !context.IsPowerBiService || powerBiService == null || !powerBiService.IsSignedIn)
                 return;
 
             CancelActiveWork();
@@ -471,9 +610,7 @@ namespace TabularEditor.UI.ModelOverview
             var gen = ++loadGeneration;
             isLoading = true;
             progressText = "Starting scan…";
-            discoveredReports.Clear();
-            scanWarnings.Clear();
-            reportsGrid.Rows.Clear();
+            ResetScanResults();
             ClearBanner();
             UpdateHeader();
 
@@ -486,7 +623,7 @@ namespace TabularEditor.UI.ModelOverview
                     return;
                 }
 
-                // Also refresh service data sources alongside report discovery
+                // Refresh Power BI Service data sources
                 try
                 {
                     var serviceSources = await powerBiService.GetDatasetDatasourcesAsync(
@@ -500,6 +637,7 @@ namespace TabularEditor.UI.ModelOverview
                 catch (OperationCanceledException) { throw; }
                 catch { }
 
+                // 1. Discover connected normal & paginated reports across accessible shared workspaces
                 var discovery = await powerBiService.DiscoverConnectedReportsAsync(
                     context.WorkspaceName,
                     context.DatasetId,
@@ -510,21 +648,78 @@ namespace TabularEditor.UI.ModelOverview
                 if (IsDisposed || gen != loadGeneration || cts.IsCancellationRequested) return;
 
                 discoveredReports = discovery.Reports;
-                scanWarnings = discovery.Warnings;
+                var allWarnings = new List<string>(discovery.Warnings);
+                var allDirectRefs = new List<ReportObjectReference>();
+                var reportStatuses = new Dictionary<PowerBiReportItem, string>();
 
+                // 2. Export & parse each matched report (bounded concurrency = 3)
+                var concurrency = new SemaphoreSlim(3);
+                var sync = new object();
+                var analyzedCount = 0;
+
+                var exportTasks = discoveredReports.Select(async report =>
+                {
+                    await concurrency.WaitAsync(cts.Token).ConfigureAwait(false);
+                    try
+                    {
+                        cts.Token.ThrowIfCancellationRequested();
+                        var exported = await powerBiService.ExportReportAsync(report, cancellation: cts.Token).ConfigureAwait(false);
+                        if (!exported.Succeeded)
+                        {
+                            lock (sync)
+                            {
+                                reportStatuses[report] = "Failed: " + exported.FailureReason;
+                                allWarnings.Add($"Report \"{report.Name}\" ({report.WorkspaceName}): {exported.FailureReason}");
+                            }
+                            return;
+                        }
+
+                        string parseError;
+                        var refs = report.IsPaginated
+                            ? RdlReportParser.ParseRdlBytes(exported.Bytes, report.Name, report.WorkspaceName, out parseError)
+                            : PbixLayoutParser.ParsePbixBytes(exported.Bytes, report.Name, report.WorkspaceName, out parseError);
+
+                        lock (sync)
+                        {
+                            if (!string.IsNullOrEmpty(parseError))
+                            {
+                                reportStatuses[report] = "Failed: " + parseError;
+                                allWarnings.Add($"Report \"{report.Name}\" ({report.WorkspaceName}): {parseError}");
+                            }
+                            else
+                            {
+                                allDirectRefs.AddRange(refs);
+                                reportStatuses[report] = $"Analyzed ({refs.Count:N0} ref{(refs.Count == 1 ? "" : "s")})";
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        var done = Interlocked.Increment(ref analyzedCount);
+                        ReportProgressOnUi(gen, $"Analyzing reports ({done}/{discoveredReports.Count})...");
+                        concurrency.Release();
+                    }
+                }).ToList();
+
+                await Task.WhenAll(exportTasks);
+                if (IsDisposed || gen != loadGeneration || cts.IsCancellationRequested) return;
+
+                // 3. Populate Connected Reports grid
                 reportsGrid.Rows.Clear();
                 foreach (var r in discoveredReports)
                 {
+                    var st = reportStatuses.TryGetValue(r, out var s) ? s : "Unknown";
                     reportsGrid.Rows.Add(
                         r.Name,
                         r.IsPaginated ? "Paginated Report" : "Power BI Report",
                         r.WorkspaceName,
-                        "Discovered");
+                        st);
                 }
 
                 if (discoveredReports.Count == 0)
                 {
-                    lblReportsInfo.Text = $"No connected reports found across {discovery.WorkspacesScanned:N0} accessible shared workspace(s) (My Workspace excluded).";
+                    lblReportsInfo.Text = $"No connected reports found in accessible workspaces ({discovery.WorkspacesScanned:N0} shared workspace(s) scanned; My Workspace excluded).";
+                    allWarnings.Add("No connected reports were found in accessible workspaces — Unused counts reflect only scanned workspaces.");
                 }
                 else
                 {
@@ -534,12 +729,28 @@ namespace TabularEditor.UI.ModelOverview
                     lblReportsInfo.Text = $"Found {discoveredReports.Count:N0} connected report(s) ({normalCount:N0} Power BI, {paginatedCount:N0} Paginated) across {wsCount:N0} workspace(s).";
                 }
 
-                if (scanWarnings.Count > 0)
+                // 4. Run Direct / Indirect / Unused analysis on the active model
+                ReportProgressOnUi(gen, "Computing indirect dependencies…");
+                var currentModel = getHandler?.Invoke()?.Model;
+                if (currentModel == null || IsDisposed || gen != loadGeneration) return;
+
+                currentUsage = ModelUsageAnalyzer.Analyze(currentModel, allDirectRefs, allWarnings);
+
+                if (!currentUsage.IsComplete)
                 {
-                    ShowBanner($"Incomplete scan: {scanWarnings.Count:N0} workspace(s)/report(s) could not be inspected ({scanWarnings[0]}).");
+                    var warnMsg = $"Incomplete analysis: {currentUsage.Warnings.Count:N0} workspace(s)/report(s) could not be analyzed — objects marked Unused may still be used there. ({currentUsage.Warnings[0]})";
+                    lblUsageWarning.Text = warnMsg;
+                    lblUsageWarning.Visible = true;
+                    ShowBanner(warnMsg);
+                }
+                else
+                {
+                    lblUsageWarning.Visible = false;
+                    ClearBanner();
                 }
 
-                sectionTabs.SelectedTab = pgReports;
+                PopulateUsageGrid();
+                sectionTabs.SelectedTab = pgUsage;
             }
             catch (OperationCanceledException)
             {
@@ -560,6 +771,86 @@ namespace TabularEditor.UI.ModelOverview
                     UpdateHeader();
                 }
             }
+        }
+
+        private void PopulateUsageGrid()
+        {
+            usageGrid.Rows.Clear();
+            if (currentUsage == null)
+            {
+                lblUsageCounts.Text = string.Empty;
+                UpdateUsageActionButtons();
+                return;
+            }
+
+            var statusFilter = cmbStatusFilter.SelectedIndex; // 0=All, 1=Unused, 2=Direct, 3=Indirect
+            var typeFilter = cmbTypeFilter.SelectedIndex;     // 0=All, 1=Table, 2=Column, 3=Measure
+            var search = (txtUsageSearch.Text ?? string.Empty).Trim();
+
+            var filtered = currentUsage.Items.Where(item =>
+            {
+                if (item.Target == null || item.Target.IsRemoved) return false;
+                if (statusFilter == 1 && item.Status != UsageStatus.Unused) return false;
+                if (statusFilter == 2 && item.Status != UsageStatus.Direct) return false;
+                if (statusFilter == 3 && item.Status != UsageStatus.Indirect) return false;
+
+                if (typeFilter == 1 && item.ObjectKind != "Table") return false;
+                if (typeFilter == 2 && item.ObjectKind != "Column") return false;
+                if (typeFilter == 3 && item.ObjectKind != "Measure") return false;
+
+                if (!string.IsNullOrEmpty(search) &&
+                    item.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0 &&
+                    item.TableName.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0)
+                    return false;
+
+                return true;
+            }).ToList();
+
+            usageGrid.SuspendLayout();
+            try
+            {
+                foreach (var item in filtered)
+                {
+                    var idx = usageGrid.Rows.Add(
+                        item.Name,
+                        item.ObjectKind,
+                        item.TableName,
+                        item.IsHidden ? "Yes" : "No",
+                        item.Status.ToString(),
+                        item.SummaryText);
+                    usageGrid.Rows[idx].Tag = item;
+                }
+            }
+            finally
+            {
+                usageGrid.ResumeLayout();
+            }
+
+            lblUsageCounts.Text = $"{filtered.Count:N0} shown · Direct: {currentUsage.DirectCount:N0} · Indirect: {currentUsage.IndirectCount:N0} · Unused: {currentUsage.UnusedCount:N0}";
+            LayoutUsageFilterBar();
+            UpdateUsageActionButtons();
+        }
+
+        private void UpdateUsageActionButtons()
+        {
+            var selected = usageGrid.CurrentRow?.Tag as ModelObjectUsage;
+            var valid = selected?.Target != null && !selected.Target.IsRemoved;
+            btnGoToObject.Enabled = valid;
+            btnObjectLineage.Enabled = valid && (selected.Target is IDaxObject || selected.Target is NamedExpression);
+        }
+
+        private void NavigateToSelectedUsageObject()
+        {
+            var selected = usageGrid.CurrentRow?.Tag as ModelObjectUsage;
+            if (selected?.Target != null && !selected.Target.IsRemoved)
+                UIController.Current?.Goto(selected.Target);
+        }
+
+        private void OpenSelectedUsageObjectLineage()
+        {
+            var selected = usageGrid.CurrentRow?.Tag as ModelObjectUsage;
+            if (selected?.Target != null && !selected.Target.IsRemoved)
+                FormMain.Singleton?.ShowLineage(selected.Target);
         }
 
         private async Task<bool> EnsureResolvedContextAsync(ModelContext context, int gen, CancellationToken cancellation)
