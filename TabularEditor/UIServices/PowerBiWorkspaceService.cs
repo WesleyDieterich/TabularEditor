@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Identity.Client;
 using Newtonsoft.Json.Linq;
@@ -155,6 +157,68 @@ namespace TabularEditor.UIServices
         }
     }
 
+    internal sealed class PowerBiApiException : HttpRequestException
+    {
+        public int StatusCode { get; }
+        public string ReasonPhrase { get; }
+        public string ResponseBody { get; }
+
+        public PowerBiApiException(int statusCode, string reasonPhrase, string responseBody)
+            : base($"Power BI API returned {statusCode} ({reasonPhrase}).")
+        {
+            StatusCode = statusCode;
+            ReasonPhrase = reasonPhrase ?? string.Empty;
+            ResponseBody = responseBody ?? string.Empty;
+        }
+    }
+
+    internal sealed class PowerBiDatasetDatasource
+    {
+        public string Name { get; }
+        public string DatasourceType { get; }
+        public string Server { get; }
+        public string Database { get; }
+        public string Url { get; }
+        public string Path { get; }
+        public string GatewayId { get; }
+
+        public PowerBiDatasetDatasource(
+            string name,
+            string datasourceType,
+            string server,
+            string database,
+            string url,
+            string path,
+            string gatewayId)
+        {
+            Name = name ?? string.Empty;
+            DatasourceType = datasourceType ?? string.Empty;
+            Server = server ?? string.Empty;
+            Database = database ?? string.Empty;
+            Url = url ?? string.Empty;
+            Path = path ?? string.Empty;
+            GatewayId = gatewayId ?? string.Empty;
+        }
+
+        public string DisplayConnection
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(Server) && !string.IsNullOrWhiteSpace(Database))
+                    return $"{Server} / {Database}";
+                if (!string.IsNullOrWhiteSpace(Server))
+                    return Server;
+                if (!string.IsNullOrWhiteSpace(Url))
+                    return Url;
+                if (!string.IsNullOrWhiteSpace(Path))
+                    return Path;
+                if (!string.IsNullOrWhiteSpace(Database))
+                    return Database;
+                return string.Empty;
+            }
+        }
+    }
+
     internal sealed class PowerBiWorkspaceService
     {
         // Microsoft first-party public client ID for Power BI desktop/CLI user login (no custom Azure app registration needed).
@@ -276,6 +340,47 @@ namespace TabularEditor.UIServices
             var url = $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(workspaceId)}/datasets";
             var json = await GetJsonAsync(url, token).ConfigureAwait(false);
             return ParseSemanticModelsJson(json);
+        }
+
+        public async Task<List<PowerBiDatasetDatasource>> GetDatasetDatasourcesAsync(
+            string workspaceId,
+            string datasetId,
+            CancellationToken cancellation = default)
+        {
+            if (string.IsNullOrWhiteSpace(datasetId))
+                return new List<PowerBiDatasetDatasource>();
+
+            var token = await AcquireAccessTokenAsync().ConfigureAwait(false);
+            var url = string.IsNullOrWhiteSpace(workspaceId)
+                ? $"https://api.powerbi.com/v1.0/myorg/datasets/{Uri.EscapeDataString(datasetId)}/datasources"
+                : $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(workspaceId)}/datasets/{Uri.EscapeDataString(datasetId)}/datasources";
+            var json = await GetJsonAsync(url, token, cancellation).ConfigureAwait(false);
+            return ParseDatasourcesJson(json);
+        }
+
+        internal static List<PowerBiDatasetDatasource> ParseDatasourcesJson(string json)
+        {
+            var items = new List<PowerBiDatasetDatasource>();
+            if (string.IsNullOrWhiteSpace(json)) return items;
+
+            var root = JObject.Parse(json);
+            var values = root["value"] as JArray;
+            if (values == null) return items;
+
+            foreach (var token in values.OfType<JObject>())
+            {
+                var conn = token["connectionDetails"] as JObject;
+                items.Add(new PowerBiDatasetDatasource(
+                    name: token["name"]?.Value<string>(),
+                    datasourceType: token["datasourceType"]?.Value<string>(),
+                    server: conn?["server"]?.Value<string>(),
+                    database: conn?["database"]?.Value<string>(),
+                    url: conn?["url"]?.Value<string>(),
+                    path: conn?["path"]?.Value<string>(),
+                    gatewayId: token["gatewayId"]?.Value<string>()));
+            }
+
+            return items;
         }
 
         public async Task<List<PowerBiRefreshEntry>> GetRefreshHistoryAsync(string workspaceId, string datasetId, int top = 60)
@@ -639,20 +744,48 @@ namespace TabularEditor.UIServices
             }
         }
 
-        private async Task<string> GetJsonAsync(string url, string accessToken)
+        private async Task<string> GetJsonAsync(string url, string accessToken, CancellationToken cancellation = default)
         {
-            using (var request = new HttpRequestMessage(HttpMethod.Get, url))
+            const int maxRetries = 3;
+            for (var attempt = 0; ; attempt++)
             {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-                using (var response = await Http.SendAsync(request).ConfigureAwait(false))
+                using (var request = new HttpRequestMessage(HttpMethod.Get, url))
                 {
-                    var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    if (!response.IsSuccessStatusCode)
-                        throw new HttpRequestException($"Power BI API returned {(int)response.StatusCode} ({response.ReasonPhrase}).");
-                    return body;
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+                    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                    using (var response = await Http.SendAsync(request, cancellation).ConfigureAwait(false))
+                    {
+                        if ((int)response.StatusCode == 429 && attempt < maxRetries)
+                        {
+                            var delay = GetRetryAfterDelay(response, attempt);
+                            await Task.Delay(delay, cancellation).ConfigureAwait(false);
+                            continue;
+                        }
+
+                        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        if (!response.IsSuccessStatusCode)
+                            throw new PowerBiApiException((int)response.StatusCode, response.ReasonPhrase, body);
+                        return body;
+                    }
                 }
             }
+        }
+
+        internal static TimeSpan GetRetryAfterDelay(HttpResponseMessage response, int attempt)
+        {
+            var retryAfter = response?.Headers?.RetryAfter;
+            if (retryAfter?.Delta.HasValue == true)
+            {
+                var secs = Math.Max(1, Math.Min(30, retryAfter.Delta.Value.TotalSeconds));
+                return TimeSpan.FromSeconds(secs);
+            }
+            if (retryAfter?.Date.HasValue == true)
+            {
+                var delta = retryAfter.Date.Value - DateTimeOffset.UtcNow;
+                var secs = Math.Max(1, Math.Min(30, delta.TotalSeconds));
+                return TimeSpan.FromSeconds(secs);
+            }
+            return TimeSpan.FromSeconds(Math.Min(16, Math.Pow(2, attempt + 1)));
         }
 
         private void SetSignedInResult(AuthenticationResult result)

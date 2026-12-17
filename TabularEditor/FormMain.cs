@@ -8,6 +8,7 @@ using TabularEditor.UI.Extensions;
 using TabularEditor.UI.Actions;
 using TabularEditor.UI.Lineage;
 using TabularEditor.UI.ModelDiagram;
+using TabularEditor.UI.ModelOverview;
 using TabularEditor.UI.Dialogs;
 using TabularEditor.UIServices;
 using System.Collections.Generic;
@@ -36,6 +37,8 @@ namespace TabularEditor
         private readonly TabPage pgExploreData;
         private readonly RefreshHistory refreshHistory;
         private readonly TabPage pgRefreshHistory;
+        private readonly ModelOverviewView modelOverview;
+        private readonly TabPage pgModelOverview;
         private readonly WorkspaceTabManager workspaceTabs;
         private readonly PowerBiWorkspaceService powerBiService;
         private readonly PowerBiBrowserPanel powerBiBrowser;
@@ -91,10 +94,16 @@ namespace TabularEditor
             pgRefreshHistory = new TabPage("Refresh History");
             pgRefreshHistory.Controls.Add(refreshHistory);
             tabCodeEditors.TabPages.Add(pgRefreshHistory);
+            modelOverview = new ModelOverviewView(powerBiService, () => UI.Handler);
+            pgModelOverview = new TabPage("Model Overview");
+            pgModelOverview.Controls.Add(modelOverview);
+            tabCodeEditors.TabPages.Add(pgModelOverview);
             tabCodeEditors.SelectedIndexChanged += (sender, args) =>
             {
                 if (tabCodeEditors.SelectedTab == pgRefreshHistory)
                     refreshHistory.OnTabActivated();
+                else if (tabCodeEditors.SelectedTab == pgModelOverview)
+                    modelOverview.OnTabActivated();
             };
             UI.ModelLoaded += (sender, args) => pivotView.ResetModel();
             UI.ModelLoaded += (sender, args) => modelDiagram.ResetModel();
@@ -113,6 +122,7 @@ namespace TabularEditor
             tabDefinitions.Add(("DaxQuery", pgDaxScript));
             tabDefinitions.Add(("ExploreData", pgExploreData));
             tabDefinitions.Add(("ModelDiagram", pgModelDiagram));
+            tabDefinitions.Add(("ModelOverview", pgModelOverview));
             tabDefinitions.Add(("Lineage", pgLineage));
             tabDefinitions.Add(("PivotTable", pgPivot));
             tabDefinitions.Add(("RefreshHistory", pgRefreshHistory));
@@ -234,6 +244,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             lineageView.ApplyTheme();
             exploreDataTabs.ApplyTheme();
             refreshHistory.ApplyTheme();
+            modelOverview.ApplyTheme();
             workspaceTabs.ApplyTheme();
             powerBiBrowser?.ApplyTheme();
             txtFilter.ApplyTheme();
@@ -424,11 +435,13 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             }
 
             refreshHistory?.OnPowerBiAuthChanged(tabCodeEditors.SelectedTab == pgRefreshHistory);
+            modelOverview?.OnPowerBiAuthChanged(tabCodeEditors.SelectedTab == pgModelOverview);
         }
 
         private void SyncRefreshHistoryModel()
         {
-            var loadImmediately = tabCodeEditors.SelectedTab == pgRefreshHistory;
+            var loadRefreshNow = tabCodeEditors.SelectedTab == pgRefreshHistory;
+            var loadOverviewNow = tabCodeEditors.SelectedTab == pgModelOverview;
             if (pendingPowerBiModel.HasValue &&
                 UI.Handler?.IsConnected == true &&
                 string.Equals(UI.Handler.Database?.Name, pendingPowerBiModel.Value.Model.Name, StringComparison.OrdinalIgnoreCase))
@@ -437,15 +450,22 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                     pendingPowerBiModel.Value.Workspace,
                     pendingPowerBiModel.Value.Model,
                     UI.Handler,
-                    loadImmediately);
+                    loadRefreshNow);
+                modelOverview.SetModelContext(
+                    pendingPowerBiModel.Value.Workspace,
+                    pendingPowerBiModel.Value.Model,
+                    UI.Handler,
+                    loadOverviewNow);
             }
             else if (UI.Handler?.Model != null)
             {
-                refreshHistory.SetModelContextFromHandler(UI.Handler, loadImmediately);
+                refreshHistory.SetModelContextFromHandler(UI.Handler, loadRefreshNow);
+                modelOverview.SetModelContextFromHandler(UI.Handler, loadOverviewNow);
             }
             else
             {
                 refreshHistory.ClearModelContext();
+                modelOverview.ClearModelContext();
             }
         }
 

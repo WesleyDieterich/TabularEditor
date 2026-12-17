@@ -183,7 +183,7 @@ namespace TabularEditor.UI
                     ApplyNestedScrollBars(control);
                 else
                     foreach (Control child in control.Controls)
-                        if (!(child is DaxQueryEditor) && !(child is RefreshHistory) && !(child is Lineage.LineageView)) Apply(child);
+                        if (!(child is DaxQueryEditor) && !(child is RefreshHistory) && !(child is Lineage.LineageView) && !(child is ModelOverview.ModelOverviewView)) Apply(child);
                 if (control is ToolStrip hostedStrip)
                 {
                     foreach (var host in hostedStrip.Items.OfType<ToolStripControlHost>()) Apply(host.Control);
