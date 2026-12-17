@@ -115,5 +115,25 @@ namespace TabularEditor
                 new[] { "CSharpScript" },
                 loaded.HiddenWorkspaceTabs.ToArray());
         }
+
+        [TestMethod]
+        public void LoadInsertsNewlyAddedTabAtDefaultPosition()
+        {
+            var newDefaults = new[]
+            {
+                "ExpressionEditor", "CSharpScript", "DaxQuery", "ExploreData",
+                "ModelDiagram", "ModelOverview", "Lineage", "PivotTable", "RefreshHistory"
+            };
+            var olderSaved = new[]
+            {
+                "ExpressionEditor", "CSharpScript", "DaxQuery", "ExploreData",
+                "ModelDiagram", "Lineage", "PivotTable", "RefreshHistory"
+            };
+
+            var layout = new WorkspaceTabLayout(newDefaults);
+            layout.Load(olderSaved, savedHidden: null);
+
+            CollectionAssert.AreEqual(newDefaults, layout.Order.ToArray());
+        }
     }
 }

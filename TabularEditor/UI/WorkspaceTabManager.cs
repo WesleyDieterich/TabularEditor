@@ -38,9 +38,27 @@ namespace TabularEditor.UI
                         order.Add(id);
                 }
             }
-            foreach (var id in defaultOrder)
+            for (var i = 0; i < defaultOrder.Count; i++)
             {
-                if (seen.Add(id))
+                var id = defaultOrder[i];
+                if (!seen.Add(id)) continue;
+
+                // Insert newly introduced tabs right after their nearest existing predecessor in defaultOrder
+                // so new tabs land in their natural default position instead of always at the far right.
+                var insertAt = -1;
+                for (var prev = i - 1; prev >= 0; prev--)
+                {
+                    var prevIdx = order.IndexOf(defaultOrder[prev]);
+                    if (prevIdx >= 0)
+                    {
+                        insertAt = prevIdx + 1;
+                        break;
+                    }
+                }
+
+                if (insertAt >= 0 && insertAt <= order.Count)
+                    order.Insert(insertAt, id);
+                else
                     order.Add(id);
             }
 

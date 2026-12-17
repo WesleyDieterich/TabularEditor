@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Xml.Linq;
 using Newtonsoft.Json.Linq;
+using TabularEditor.UIServices;
 
 namespace TabularEditor.UI.ModelOverview
 {
@@ -114,6 +115,86 @@ namespace TabularEditor.UI.ModelOverview
             return Encoding.UTF8.GetString(raw);
         }
 
+        public static List<ReportObjectReference> ParseFabricDefinitionParts(
+            IEnumerable<PowerBiReportDefinitionPart> parts,
+            string reportName,
+            string workspaceName,
+            out string error)
+        {
+            error = null;
+            var refs = new List<ReportObjectReference>();
+            if (parts == null)
+            {
+                error = "Empty report definition.";
+                return refs;
+            }
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var parsedPartCount = 0;
+
+            try
+            {
+                foreach (var part in parts)
+                {
+                    if (part == null || string.IsNullOrWhiteSpace(part.Path) || string.IsNullOrWhiteSpace(part.PayloadBase64))
+                        continue;
+
+                    if (!IsSupportedDefinitionJsonPart(part.Path))
+                        continue;
+
+                    if (!string.IsNullOrWhiteSpace(part.PayloadType) &&
+                        !string.Equals(part.PayloadType, "InlineBase64", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var rawBytes = Convert.FromBase64String(part.PayloadBase64);
+                    var json = DecodeLayoutBytes(rawBytes);
+                    if (string.IsNullOrWhiteSpace(json))
+                        continue;
+
+                    var root = JToken.Parse(json);
+                    var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    WalkToken(root, aliases, reportName, workspaceName, refs, seen);
+                    parsedPartCount++;
+                }
+
+                if (parsedPartCount == 0)
+                    error = "Report definition contained no supported JSON parts.";
+            }
+            catch (Exception ex)
+            {
+                error = "Failed to parse report definition: " + ex.Message;
+                return new List<ReportObjectReference>();
+            }
+
+            return refs;
+        }
+
+        private static bool IsSupportedDefinitionJsonPart(string path)
+        {
+            var normalized = (path ?? string.Empty).Replace('\\', '/').TrimStart('/');
+            if (!normalized.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            // PBIR-Legacy single file
+            if (string.Equals(normalized, "report.json", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            // PBIR structured definition files
+            if (string.Equals(normalized, "definition/report.json", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(normalized, "definition/reportExtensions.json", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            if (normalized.StartsWith("definition/pages/", StringComparison.OrdinalIgnoreCase) &&
+                (normalized.EndsWith("/page.json", StringComparison.OrdinalIgnoreCase) ||
+                 normalized.EndsWith("/visual.json", StringComparison.OrdinalIgnoreCase)))
+                return true;
+
+            if (normalized.StartsWith("definition/bookmarks/", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            return false;
+        }
+
         public static List<ReportObjectReference> ParseLayoutJson(string layoutJson, string reportName, string workspaceName)
         {
             var refs = new List<ReportObjectReference>();
@@ -178,10 +259,24 @@ namespace TabularEditor.UI.ModelOverview
                     AddRef(refs, seen, reportName, workspaceName, false, entity, hierName, ReportReferenceKind.Hierarchy);
                 }
 
-                // 4. Report-level measures & calculated extensions in config.modelExtensions
+                // 4. Report-level measures & calculated extensions in config.modelExtensions (PBIR-Legacy)
                 if (obj["modelExtensions"] is JArray modelExtensions)
                 {
                     ExtractModelExtensionsDax(modelExtensions, reportName, workspaceName, refs, seen);
+                }
+
+                // 5. PBIR reportExtensions.json top-level entities -> measures -> expression
+                if (obj["entities"] is JArray entities)
+                {
+                    ExtractEntitiesMeasuresDax(entities, reportName, workspaceName, refs, seen);
+                }
+
+                // 6. Visual calculations (NativeVisualCalculation -> Expression)
+                if (obj["NativeVisualCalculation"] is JObject visCalcObj)
+                {
+                    var visCalcExpr = visCalcObj["Expression"]?.Value<string>();
+                    if (!string.IsNullOrWhiteSpace(visCalcExpr))
+                        DaxMdxReferenceExtractor.Extract(visCalcExpr, reportName, workspaceName, isPaginated: false, refs, seen);
                 }
 
                 foreach (var prop in obj.Properties())
@@ -227,17 +322,27 @@ namespace TabularEditor.UI.ModelOverview
         {
             foreach (var ext in modelExtensions.OfType<JObject>())
             {
-                if (!(ext["entities"] is JArray entities)) continue;
-                foreach (var entity in entities.OfType<JObject>())
+                if (ext["entities"] is JArray entities)
+                    ExtractEntitiesMeasuresDax(entities, reportName, workspaceName, refs, seen);
+            }
+        }
+
+        private static void ExtractEntitiesMeasuresDax(
+            JArray entities,
+            string reportName,
+            string workspaceName,
+            List<ReportObjectReference> refs,
+            HashSet<string> seen)
+        {
+            foreach (var entity in entities.OfType<JObject>())
+            {
+                if (entity["measures"] is JArray measures)
                 {
-                    if (entity["measures"] is JArray measures)
+                    foreach (var m in measures.OfType<JObject>())
                     {
-                        foreach (var m in measures.OfType<JObject>())
-                        {
-                            var expr = m["expression"]?.Value<string>();
-                            if (!string.IsNullOrWhiteSpace(expr))
-                                DaxMdxReferenceExtractor.Extract(expr, reportName, workspaceName, isPaginated: false, refs, seen);
-                        }
+                        var expr = m["expression"]?.Value<string>();
+                        if (!string.IsNullOrWhiteSpace(expr))
+                            DaxMdxReferenceExtractor.Extract(expr, reportName, workspaceName, isPaginated: false, refs, seen);
                     }
                 }
             }

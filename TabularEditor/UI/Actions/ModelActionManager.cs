@@ -308,6 +308,9 @@ namespace TabularEditor.UI.Actions
             // Delete Action
             Delete = new Action((s, m) => Governance.AllowDelete(s) && s.Count >= 1,
                 (s, m) => {
+                    var deletable = new List<ITabularNamedObject>();
+                    string blockedWarning = null;
+
                     if (s.Count == 1)
                     {
                         string message;
@@ -316,25 +319,58 @@ namespace TabularEditor.UI.Actions
                             AppMessageBox.Show(message, s.Summary() + " cannot be deleted.", MessageBoxButtons.OK, MessageBoxIcon.Stop);
                             return;
                         }
-                        else if (!string.IsNullOrEmpty(message))
-                        {
-                            var mr = MessageBox.Show(message, "Confirm deletion", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
-                            if (mr == DialogResult.Cancel) return;
-                        }
+                        deletable.Add(s.First());
+                        if (!string.IsNullOrEmpty(message))
+                            blockedWarning = message;
                     }
                     else
                     {
-                        string message;
-                        if (s.Any(o => !o.CanDelete(out message)))
+                        var anyBlocked = false;
+                        foreach (var o in s)
                         {
-                            var mr = MessageBox.Show("One or more of the selected objects cannot be deleted. Proceed?", "Unable to delete one or more objects.", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
-                            if (mr == DialogResult.Cancel) return;
+                            string message;
+                            if (o.CanDelete(out message))
+                                deletable.Add(o);
+                            else
+                                anyBlocked = true;
                         }
-                        else
+                        if (deletable.Count == 0)
                         {
-                            var mr = MessageBox.Show("Are you sure you want to delete the selected objects?", s.Summary(), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
-                            if (mr == DialogResult.Cancel) return;
+                            AppMessageBox.Show("None of the selected objects can be deleted.", s.Summary(), MessageBoxButtons.OK, MessageBoxIcon.Stop);
+                            return;
                         }
+                        if (anyBlocked)
+                            blockedWarning = "One or more of the selected objects cannot be deleted and will be skipped.";
+                    }
+
+                    var impacts = DeleteImpactAnalyzer.Analyze(m, deletable);
+                    if (impacts.Count > 0)
+                    {
+                        using (var dlg = new DeleteImpactDialog(s.Summary(), deletable.Count, impacts, blockedWarning))
+                        {
+                            if (dlg.ShowDialog(FormMain.Singleton) != DialogResult.OK)
+                                return;
+
+                            if (dlg.AdditionalObjectsToDelete.Count > 0)
+                            {
+                                DeleteImpactAnalyzer.ExecuteDeleteWithExtras(
+                                    m.Handler,
+                                    deletable,
+                                    dlg.AdditionalObjectsToDelete,
+                                    "delete " + s.Summary());
+                                return;
+                            }
+                        }
+                    }
+                    else if (!string.IsNullOrEmpty(blockedWarning))
+                    {
+                        var mr = MessageBox.Show(blockedWarning + "\n\nProceed with deletion?", "Confirm deletion", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+                        if (mr == DialogResult.Cancel) return;
+                    }
+                    else if (s.Count > 1)
+                    {
+                        var mr = MessageBox.Show("Are you sure you want to delete the selected objects?", s.Summary(), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+                        if (mr == DialogResult.Cancel) return;
                     }
 
                     s.Delete();

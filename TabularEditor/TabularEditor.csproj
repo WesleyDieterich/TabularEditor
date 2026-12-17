@@ -426,6 +426,9 @@
     <Compile Include="UI\Dialogs\DeployingForm.Designer.cs">
       <DependentUpon>DeployingForm.cs</DependentUpon>
     </Compile>
+    <Compile Include="UI\Dialogs\DeleteImpactDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="UI\Dialogs\DependencyForm.cs">
       <SubType>Form</SubType>
     </Compile>

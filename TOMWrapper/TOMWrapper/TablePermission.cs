@@ -45,16 +45,16 @@ namespace TabularEditor.TOMWrapper
         }
 
         [Browsable(true), Category("Metadata"),DisplayName("Table")]
-        public string TableName => Table.Name;
+        public string TableName => Table?.Name ?? MetadataObject?.Name ?? string.Empty;
         [Browsable(true), Category("Metadata"),DisplayName("Role")]
-        public string RoleName => Role.Name;
+        public string RoleName => Role?.Name ?? string.Empty;
 
         [Browsable(false)]
         public bool NeedsValidation => IsExpressionModified;
         string IExpressionObject.Expression { get => FilterExpression; set => FilterExpression = value; }
-        string ITabularNamedObject.Name { get => Table.Name; set { } }
+        string ITabularNamedObject.Name { get => Table?.Name ?? MetadataObject?.Name ?? string.Empty; set { } }
 
-        int ITabularNamedObject.MetadataIndex => Role.MetadataObject.TablePermissions.IndexOf(MetadataObject);
+        int ITabularNamedObject.MetadataIndex => Role?.MetadataObject?.TablePermissions.IndexOf(MetadataObject) ?? -1;
 
         internal static TablePermission CreateFromMetadata(TOM.TablePermission metadataObject)
         {

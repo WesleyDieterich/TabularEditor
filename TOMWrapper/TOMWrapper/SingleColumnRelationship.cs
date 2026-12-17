@@ -17,10 +17,17 @@ namespace TabularEditor.TOMWrapper
             base.ReapplyReferences();
 
             // Restore from/to columns, as the related object could have been recreated in the TOM in the meantime:
-            if(MetadataObject.FromColumn != null)
-                MetadataObject.FromColumn = Handler.Model.Tables[MetadataObject.FromTable.Name].Columns[MetadataObject.FromColumn.Name].MetadataObject;
-            if(MetadataObject.ToColumn != null)
-                MetadataObject.ToColumn = Handler.Model.Tables[MetadataObject.ToTable.Name].Columns[MetadataObject.ToColumn.Name].MetadataObject;
+            var fromTableName = MetadataObject.FromTable?.Name ?? MetadataObject.FromColumn?.Table?.Name;
+            if (MetadataObject.FromColumn != null && !string.IsNullOrEmpty(fromTableName) &&
+                Handler.Model.Tables.Contains(fromTableName) &&
+                Handler.Model.Tables[fromTableName].Columns.Contains(MetadataObject.FromColumn.Name))
+                MetadataObject.FromColumn = Handler.Model.Tables[fromTableName].Columns[MetadataObject.FromColumn.Name].MetadataObject;
+
+            var toTableName = MetadataObject.ToTable?.Name ?? MetadataObject.ToColumn?.Table?.Name;
+            if (MetadataObject.ToColumn != null && !string.IsNullOrEmpty(toTableName) &&
+                Handler.Model.Tables.Contains(toTableName) &&
+                Handler.Model.Tables[toTableName].Columns.Contains(MetadataObject.ToColumn.Name))
+                MetadataObject.ToColumn = Handler.Model.Tables[toTableName].Columns[MetadataObject.ToColumn.Name].MetadataObject;
         }
 
         internal void UpdateName()
@@ -39,7 +46,9 @@ namespace TabularEditor.TOMWrapper
         private string GetFullName(TOM.Column col)
         {
             if (col == null) return null;
-            return string.Format("'{0}'[{1}]", col.Table.Name, col.Name);
+            return col.Table != null
+                ? string.Format("'{0}'[{1}]", col.Table.Name, col.Name)
+                : string.Format("[{0}]", col.Name);
         }
 
         private protected override bool IsBrowsable(string propertyName)

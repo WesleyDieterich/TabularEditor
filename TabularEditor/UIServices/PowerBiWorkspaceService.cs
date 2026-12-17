@@ -208,6 +208,7 @@ namespace TabularEditor.UIServices
         public List<PowerBiReportItem> Reports { get; } = new List<PowerBiReportItem>();
         public List<string> Warnings { get; } = new List<string>();
         public int WorkspacesScanned { get; set; }
+        public int PaginatedReportsChecked { get; set; }
     }
 
     internal sealed class PowerBiReportExportResult
@@ -219,6 +220,33 @@ namespace TabularEditor.UIServices
         public PowerBiReportExportResult(byte[] bytes, string failureReason)
         {
             Bytes = bytes;
+            FailureReason = failureReason ?? string.Empty;
+        }
+    }
+
+    internal sealed class PowerBiReportDefinitionPart
+    {
+        public string Path { get; }
+        public string PayloadBase64 { get; }
+        public string PayloadType { get; }
+
+        public PowerBiReportDefinitionPart(string path, string payloadBase64, string payloadType)
+        {
+            Path = path ?? string.Empty;
+            PayloadBase64 = payloadBase64 ?? string.Empty;
+            PayloadType = payloadType ?? string.Empty;
+        }
+    }
+
+    internal sealed class PowerBiReportDefinitionResult
+    {
+        public List<PowerBiReportDefinitionPart> Parts { get; }
+        public string FailureReason { get; }
+        public bool Succeeded => Parts != null && Parts.Count > 0 && string.IsNullOrEmpty(FailureReason);
+
+        public PowerBiReportDefinitionResult(List<PowerBiReportDefinitionPart> parts, string failureReason)
+        {
+            Parts = parts;
             FailureReason = failureReason ?? string.Empty;
         }
     }
@@ -277,6 +305,7 @@ namespace TabularEditor.UIServices
         private const string Authority = "https://login.microsoftonline.com/organizations";
         private const string RedirectUri = "http://localhost";
         private static readonly string[] Scopes = { "https://analysis.windows.net/powerbi/api/.default" };
+        private static readonly string[] FabricScopes = { "https://api.fabric.microsoft.com/.default" };
         private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
         private static readonly HttpClient ExportHttp = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         internal static TimeSpan ExportHttpClientTimeout => ExportHttp.Timeout;
@@ -416,13 +445,12 @@ namespace TabularEditor.UIServices
             string workspaceName,
             CancellationToken cancellation = default)
         {
-            if (string.IsNullOrWhiteSpace(workspaceId))
-                return new List<PowerBiReportItem>();
-
             var token = await AcquireAccessTokenAsync().ConfigureAwait(false);
-            var url = $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(workspaceId)}/reports";
+            var url = string.IsNullOrWhiteSpace(workspaceId)
+                ? "https://api.powerbi.com/v1.0/myorg/reports"
+                : $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(workspaceId)}/reports";
             var json = await GetJsonAsync(url, token, cancellation).ConfigureAwait(false);
-            return ParseReportsJson(json, workspaceId, workspaceName);
+            return ParseReportsJson(json, workspaceId ?? string.Empty, string.IsNullOrWhiteSpace(workspaceName) ? "My Workspace" : workspaceName);
         }
 
         public async Task<List<PowerBiDatasetDatasource>> GetReportDatasourcesAsync(
@@ -430,11 +458,13 @@ namespace TabularEditor.UIServices
             string reportId,
             CancellationToken cancellation = default)
         {
-            if (string.IsNullOrWhiteSpace(workspaceId) || string.IsNullOrWhiteSpace(reportId))
+            if (string.IsNullOrWhiteSpace(reportId))
                 return new List<PowerBiDatasetDatasource>();
 
             var token = await AcquireAccessTokenAsync().ConfigureAwait(false);
-            var url = $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(workspaceId)}/reports/{Uri.EscapeDataString(reportId)}/datasources";
+            var url = string.IsNullOrWhiteSpace(workspaceId)
+                ? $"https://api.powerbi.com/v1.0/myorg/reports/{Uri.EscapeDataString(reportId)}/datasources"
+                : $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(workspaceId)}/reports/{Uri.EscapeDataString(reportId)}/datasources";
             var json = await GetJsonAsync(url, token, cancellation).ConfigureAwait(false);
             return ParseDatasourcesJson(json);
         }
@@ -444,15 +474,18 @@ namespace TabularEditor.UIServices
             string targetDatasetId,
             string targetDatasetName,
             Action<string> reportProgress = null,
-            CancellationToken cancellation = default)
+            CancellationToken cancellation = default,
+            bool includeMyWorkspace = false)
         {
             var result = new PowerBiReportDiscoveryResult();
             if (string.IsNullOrWhiteSpace(targetDatasetId))
                 return result;
 
             reportProgress?.Invoke("Loading accessible workspaces...");
-            // Only shared workspaces via /v1.0/myorg/groups (My Workspace is intentionally excluded).
+            // Shared workspaces via /v1.0/myorg/groups; My Workspace is included only when opted in.
             var workspaces = await GetWorkspacesAsync().ConfigureAwait(false);
+            if (includeMyWorkspace)
+                workspaces.Add(new PowerBiWorkspaceItem(string.Empty, "My Workspace"));
             cancellation.ThrowIfCancellationRequested();
 
             result.WorkspacesScanned = workspaces.Count;
@@ -495,6 +528,18 @@ namespace TabularEditor.UIServices
                         }
                         else
                         {
+                            lock (sync)
+                                result.PaginatedReportsChecked++;
+
+                            // Fast path: some Fabric/Power BI paginated reports expose datasetId directly.
+                            if (!string.IsNullOrWhiteSpace(report.DatasetId) &&
+                                string.Equals(report.DatasetId, targetDatasetId, StringComparison.OrdinalIgnoreCase))
+                            {
+                                lock (sync)
+                                    result.Reports.Add(report);
+                                continue;
+                            }
+
                             try
                             {
                                 var datasources = await GetReportDatasourcesAsync(ws.Id, report.Id, cancellation).ConfigureAwait(false);
@@ -540,11 +585,13 @@ namespace TabularEditor.UIServices
             TimeSpan? timeout = null,
             CancellationToken cancellation = default)
         {
-            if (report == null || string.IsNullOrWhiteSpace(report.WorkspaceId) || string.IsNullOrWhiteSpace(report.Id))
+            if (report == null || string.IsNullOrWhiteSpace(report.Id))
                 return new PowerBiReportExportResult(null, "Invalid report identifier.");
 
             var token = await AcquireAccessTokenAsync().ConfigureAwait(false);
-            var baseUrl = $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(report.WorkspaceId)}/reports/{Uri.EscapeDataString(report.Id)}/Export";
+            var baseUrl = string.IsNullOrWhiteSpace(report.WorkspaceId)
+                ? $"https://api.powerbi.com/v1.0/myorg/reports/{Uri.EscapeDataString(report.Id)}/Export"
+                : $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(report.WorkspaceId)}/reports/{Uri.EscapeDataString(report.Id)}/Export";
             var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(60);
 
             if (report.IsPaginated)
@@ -556,8 +603,8 @@ namespace TabularEditor.UIServices
             if (liveResult.Succeeded || cancellation.IsCancellationRequested)
                 return liveResult;
 
-            // Fall back to plain Export only when LiveConnect returned HTTP 400 (e.g. non-live report).
-            if (liveResult.FailureReason.Contains("400"))
+            // Fall back to plain Export when LiveConnect returns HTTP 400 or 404 (e.g. non-live or legacy report).
+            if (liveResult.FailureReason.Contains("400") || liveResult.FailureReason.Contains("404"))
             {
                 var fallback = await DownloadReportBytesAsync(baseUrl, token, maxBytes, effectiveTimeout, cancellation).ConfigureAwait(false);
                 if (fallback.Succeeded)
@@ -565,6 +612,268 @@ namespace TabularEditor.UIServices
             }
 
             return liveResult;
+        }
+
+        public async Task<PowerBiReportDefinitionResult> GetFabricReportDefinitionAsync(
+            PowerBiReportItem report,
+            TimeSpan? timeout = null,
+            CancellationToken cancellation = default)
+        {
+            if (report == null || string.IsNullOrWhiteSpace(report.Id))
+                return new PowerBiReportDefinitionResult(null, "Invalid report identifier.");
+            if (string.IsNullOrWhiteSpace(report.WorkspaceId))
+                return new PowerBiReportDefinitionResult(null, "My Workspace uses Power BI Export API.");
+
+            var token = await AcquireFabricAccessTokenAsync().ConfigureAwait(false);
+            var url = $"https://api.fabric.microsoft.com/v1/workspaces/{Uri.EscapeDataString(report.WorkspaceId)}/reports/{Uri.EscapeDataString(report.Id)}/getDefinition";
+            var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(60);
+
+            using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+            {
+                linked.CancelAfter(effectiveTimeout);
+                try
+                {
+                    // 1. Trigger getDefinition (returns 200 OK synchronously or 202 Accepted for LRO)
+                    const int maxRetries = 3;
+                    for (var attempt = 0; ; attempt++)
+                    {
+                        using (var request = new HttpRequestMessage(HttpMethod.Post, url))
+                        {
+                            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                            using (var response = await ExportHttp.SendAsync(request, linked.Token).ConfigureAwait(false))
+                            {
+                                if ((int)response.StatusCode == 429 && attempt < maxRetries)
+                                {
+                                    var delay = GetRetryAfterDelay(response, attempt);
+                                    await Task.Delay(delay, linked.Token).ConfigureAwait(false);
+                                    continue;
+                                }
+
+                                var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+                                if (response.StatusCode == HttpStatusCode.OK)
+                                {
+                                    var parts = ParseFabricReportDefinitionJson(body);
+                                    return parts.Count > 0
+                                        ? new PowerBiReportDefinitionResult(parts, null)
+                                        : new PowerBiReportDefinitionResult(null, "Fabric getDefinition returned no definition parts.");
+                                }
+
+                                if (response.StatusCode == HttpStatusCode.Accepted)
+                                {
+                                    var operationUrl = ResolveFabricOperationUrl(response);
+                                    if (string.IsNullOrWhiteSpace(operationUrl))
+                                        return new PowerBiReportDefinitionResult(null, "Fabric getDefinition returned 202 without operation Location header.");
+
+                                    var initialDelay = GetFabricPollDelay(response);
+                                    return await PollFabricReportDefinitionAsync(operationUrl, token, initialDelay, linked.Token).ConfigureAwait(false);
+                                }
+
+                                var detail = ExtractFabricErrorSummary(body);
+                                var suffix = string.IsNullOrWhiteSpace(detail) ? string.Empty : ": " + detail;
+                                return new PowerBiReportDefinitionResult(null, $"Fabric getDefinition failed (HTTP {(int)response.StatusCode} {response.ReasonPhrase}{suffix})");
+                            }
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+                {
+                    return new PowerBiReportDefinitionResult(null, $"Fabric getDefinition timed out after {(int)effectiveTimeout.TotalSeconds}s");
+                }
+            }
+        }
+
+        private async Task<PowerBiReportDefinitionResult> PollFabricReportDefinitionAsync(
+            string operationUrl,
+            string accessToken,
+            TimeSpan initialDelay,
+            CancellationToken cancellation)
+        {
+            var delay = initialDelay;
+            for (var poll = 0; poll < 40; poll++)
+            {
+                if (delay > TimeSpan.Zero)
+                    await Task.Delay(delay, cancellation).ConfigureAwait(false);
+
+                using (var request = new HttpRequestMessage(HttpMethod.Get, operationUrl))
+                {
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+                    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                    using (var response = await ExportHttp.SendAsync(request, cancellation).ConfigureAwait(false))
+                    {
+                        if ((int)response.StatusCode == 429)
+                        {
+                            delay = GetRetryAfterDelay(response, poll);
+                            continue;
+                        }
+
+                        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            var detail = ExtractFabricErrorSummary(body);
+                            var suffix = string.IsNullOrWhiteSpace(detail) ? string.Empty : ": " + detail;
+                            return new PowerBiReportDefinitionResult(null, $"Fabric operation poll failed (HTTP {(int)response.StatusCode} {response.ReasonPhrase}{suffix})");
+                        }
+
+                        // Some Fabric operations return definition directly on the Location URL once ready
+                        var directParts = ParseFabricReportDefinitionJson(body);
+                        if (directParts.Count > 0)
+                            return new PowerBiReportDefinitionResult(directParts, null);
+
+                        var status = TryReadFabricOperationStatus(body, out var errorMsg);
+                        if (string.Equals(status, "Succeeded", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var resultUrl = response.Headers.Location?.AbsoluteUri;
+                            if (string.IsNullOrWhiteSpace(resultUrl))
+                                resultUrl = operationUrl.TrimEnd('/') + "/result";
+
+                            return await FetchFabricDefinitionResultAsync(resultUrl, accessToken, cancellation).ConfigureAwait(false);
+                        }
+
+                        if (string.Equals(status, "Failed", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var reason = string.IsNullOrWhiteSpace(errorMsg)
+                                ? $"Fabric getDefinition {status.ToLowerInvariant()}"
+                                : $"Fabric getDefinition {status.ToLowerInvariant()}: {errorMsg}";
+                            return new PowerBiReportDefinitionResult(null, reason);
+                        }
+
+                        delay = GetFabricPollDelay(response);
+                    }
+                }
+            }
+
+            return new PowerBiReportDefinitionResult(null, "Fabric getDefinition did not complete in time.");
+        }
+
+        private async Task<PowerBiReportDefinitionResult> FetchFabricDefinitionResultAsync(
+            string resultUrl,
+            string accessToken,
+            CancellationToken cancellation)
+        {
+            const int maxRetries = 3;
+            for (var attempt = 0; ; attempt++)
+            {
+                using (var request = new HttpRequestMessage(HttpMethod.Get, resultUrl))
+                {
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+                    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                    using (var response = await ExportHttp.SendAsync(request, cancellation).ConfigureAwait(false))
+                    {
+                        if ((int)response.StatusCode == 429 && attempt < maxRetries)
+                        {
+                            var delay = GetRetryAfterDelay(response, attempt);
+                            await Task.Delay(delay, cancellation).ConfigureAwait(false);
+                            continue;
+                        }
+
+                        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            var detail = ExtractFabricErrorSummary(body);
+                            var suffix = string.IsNullOrWhiteSpace(detail) ? string.Empty : ": " + detail;
+                            return new PowerBiReportDefinitionResult(null, $"Fabric getDefinition result failed (HTTP {(int)response.StatusCode} {response.ReasonPhrase}{suffix})");
+                        }
+
+                        var parts = ParseFabricReportDefinitionJson(body);
+                        return parts.Count > 0
+                            ? new PowerBiReportDefinitionResult(parts, null)
+                            : new PowerBiReportDefinitionResult(null, "Fabric getDefinition result contained no definition parts.");
+                    }
+                }
+            }
+        }
+
+        private static string ResolveFabricOperationUrl(HttpResponseMessage response)
+        {
+            var location = response?.Headers?.Location?.ToString();
+            if (!string.IsNullOrWhiteSpace(location))
+                return location;
+
+            if (response?.Headers != null &&
+                response.Headers.TryGetValues("x-ms-operation-id", out var values))
+            {
+                var opId = values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+                if (!string.IsNullOrWhiteSpace(opId))
+                    return $"https://api.fabric.microsoft.com/v1/operations/{Uri.EscapeDataString(opId.Trim())}";
+            }
+
+            return null;
+        }
+
+        private static TimeSpan GetFabricPollDelay(HttpResponseMessage response)
+        {
+            var retryAfter = response?.Headers?.RetryAfter;
+            if (retryAfter?.Delta.HasValue == true)
+            {
+                var secs = Math.Max(1, Math.Min(10, retryAfter.Delta.Value.TotalSeconds));
+                return TimeSpan.FromSeconds(secs);
+            }
+            return TimeSpan.FromSeconds(2);
+        }
+
+        private static string TryReadFabricOperationStatus(string json, out string errorMessage)
+        {
+            errorMessage = null;
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            try
+            {
+                var root = JObject.Parse(json);
+                var status = root["status"]?.Value<string>();
+                var err = root["error"] as JObject;
+                if (err != null)
+                {
+                    var code = err["errorCode"]?.Value<string>();
+                    var msg = err["message"]?.Value<string>();
+                    errorMessage = string.IsNullOrWhiteSpace(code) ? msg : $"{code}: {msg}";
+                }
+                return status;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string ExtractFabricErrorSummary(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            try
+            {
+                var root = JObject.Parse(json);
+                var code = root["errorCode"]?.Value<string>() ?? root["error"]?["code"]?.Value<string>();
+                var msg = root["message"]?.Value<string>() ?? root["error"]?["message"]?.Value<string>();
+                if (!string.IsNullOrWhiteSpace(code) && !string.IsNullOrWhiteSpace(msg))
+                    return $"{code} - {msg}";
+                return !string.IsNullOrWhiteSpace(msg) ? msg : code;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        internal static List<PowerBiReportDefinitionPart> ParseFabricReportDefinitionJson(string json)
+        {
+            var items = new List<PowerBiReportDefinitionPart>();
+            if (string.IsNullOrWhiteSpace(json)) return items;
+
+            var root = JObject.Parse(json);
+            var parts = root["definition"]?["parts"] as JArray ?? root["parts"] as JArray;
+            if (parts == null) return items;
+
+            foreach (var part in parts.OfType<JObject>())
+            {
+                var path = part["path"]?.Value<string>();
+                var payload = part["payload"]?.Value<string>();
+                var payloadType = part["payloadType"]?.Value<string>();
+                if (!string.IsNullOrWhiteSpace(path) && !string.IsNullOrWhiteSpace(payload))
+                    items.Add(new PowerBiReportDefinitionPart(path, payload, payloadType));
+            }
+
+            return items;
         }
 
         private async Task<PowerBiReportExportResult> DownloadReportBytesAsync(
@@ -664,11 +973,15 @@ namespace TabularEditor.UIServices
         {
             if (datasources == null) return false;
 
+            var hasGuidDatasetId = !string.IsNullOrWhiteSpace(targetDatasetId) && Guid.TryParse(targetDatasetId.Trim(), out _);
+
             foreach (var ds in datasources)
             {
                 if (ds == null) continue;
                 var db = (ds.Database ?? string.Empty).Trim();
                 var server = (ds.Server ?? string.Empty).Trim();
+                var url = (ds.Url ?? string.Empty).Trim();
+                var path = (ds.Path ?? string.Empty).Trim();
 
                 // (a) Direct datasetId match
                 if (!string.IsNullOrWhiteSpace(targetDatasetId) &&
@@ -676,6 +989,7 @@ namespace TabularEditor.UIServices
                     return true;
 
                 // (b) Native Power BI Semantic Model binding: sobe_wowvirtualserver-<datasetId>
+                //     or any virtual server / connection field embedding the semantic model GUID.
                 if (!string.IsNullOrWhiteSpace(targetDatasetId) &&
                     db.StartsWith("sobe_wowvirtualserver-", StringComparison.OrdinalIgnoreCase))
                 {
@@ -683,6 +997,13 @@ namespace TabularEditor.UIServices
                     if (string.Equals(suffix, targetDatasetId, StringComparison.OrdinalIgnoreCase))
                         return true;
                 }
+
+                if (hasGuidDatasetId &&
+                    (db.IndexOf(targetDatasetId, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     server.IndexOf(targetDatasetId, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     url.IndexOf(targetDatasetId, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     path.IndexOf(targetDatasetId, StringComparison.OrdinalIgnoreCase) >= 0))
+                    return true;
 
                 // (c) XMLA endpoint binding: powerbi://api.powerbi.com/v1.0/myorg/<workspaceName> + <datasetName>
                 if (!string.IsNullOrWhiteSpace(targetWorkspaceName) && !string.IsNullOrWhiteSpace(targetDatasetName))
@@ -1054,6 +1375,30 @@ namespace TabularEditor.UIServices
         {
             var result = await AcquireAuthenticationResultAsync().ConfigureAwait(false);
             return result.AccessToken;
+        }
+
+        private async Task<string> AcquireFabricAccessTokenAsync()
+        {
+            if (currentAccount == null)
+            {
+                var accounts = (await pca.GetAccountsAsync().ConfigureAwait(false)).ToList();
+                currentAccount = accounts.FirstOrDefault();
+            }
+
+            if (currentAccount != null)
+            {
+                try
+                {
+                    var result = await pca.AcquireTokenSilent(FabricScopes, currentAccount).ExecuteAsync().ConfigureAwait(false);
+                    return result.AccessToken;
+                }
+                catch
+                {
+                    // Fall back to the Power BI API token silently — Fabric report endpoints also accept it.
+                }
+            }
+
+            return await AcquireAccessTokenAsync().ConfigureAwait(false);
         }
 
         private async Task<AuthenticationResult> AcquireAuthenticationResultAsync()

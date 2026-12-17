@@ -1,6 +1,9 @@
+using System;
 using System.Linq;
+using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TabularEditor.TOMWrapper;
+using TabularEditor.UI.Dialogs;
 using TabularEditor.UI.ModelOverview;
 using TabularEditor.UIServices;
 
@@ -373,6 +376,176 @@ namespace TabularEditor
         public void ExportHttpClientAllowsFull60SecondPerReportTimeout()
         {
             Assert.AreEqual(System.Threading.Timeout.InfiniteTimeSpan, PowerBiWorkspaceService.ExportHttpClientTimeout);
+        }
+
+        [TestMethod]
+        public void ParseFabricReportDefinitionJsonAndPbirPartsExtractsVisualAndExtensionReferences()
+        {
+            var visualJson = @"{
+              ""visual"": {
+                ""visualType"": ""clusteredColumnChart"",
+                ""query"": {
+                  ""queryState"": {
+                    ""Category"": {
+                      ""projections"": [
+                        { ""field"": { ""Column"": { ""Expression"": { ""SourceRef"": { ""Entity"": ""Customer"" } }, ""Property"": ""Region"" } } }
+                      ]
+                    },
+                    ""Y"": {
+                      ""projections"": [
+                        { ""field"": { ""Measure"": { ""Expression"": { ""SourceRef"": { ""Entity"": ""Sales"" } }, ""Property"": ""Total Sales"" } } }
+                      ]
+                    }
+                  }
+                }
+              }
+            }";
+
+            var extensionsJson = @"{
+              ""entities"": [
+                {
+                  ""name"": ""Sales"",
+                  ""measures"": [
+                    { ""name"": ""Report Margin"", ""expression"": ""DIVIDE([Total Profit], Sales[Amount])"" }
+                  ]
+                }
+              ]
+            }";
+
+            var visualB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(visualJson));
+            var extB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(extensionsJson));
+
+            var fabricJson = @"{
+              ""definition"": {
+                ""parts"": [
+                  { ""path"": ""definition/pages/page1/visuals/v1/visual.json"", ""payload"": """ + visualB64 + @""", ""payloadType"": ""InlineBase64"" },
+                  { ""path"": ""definition/reportExtensions.json"", ""payload"": """ + extB64 + @""", ""payloadType"": ""InlineBase64"" },
+                  { ""path"": ""definition.pbir"", ""payload"": ""e30="", ""payloadType"": ""InlineBase64"" }
+                ]
+              }
+            }";
+
+            var parts = PowerBiWorkspaceService.ParseFabricReportDefinitionJson(fabricJson);
+            Assert.AreEqual(3, parts.Count);
+
+            var refs = PbixLayoutParser.ParseFabricDefinitionParts(parts, "re_comercial_ia", "relatorios-dev", out var error);
+            Assert.IsNull(error);
+            Assert.IsTrue(refs.Any(r => r.TableName == "Customer" && r.ObjectName == "Region" && r.Kind == ReportReferenceKind.Column));
+            Assert.IsTrue(refs.Any(r => r.TableName == "Sales" && r.ObjectName == "Total Sales" && r.Kind == ReportReferenceKind.Measure));
+            Assert.IsTrue(refs.Any(r => r.ObjectName == "Total Profit"));
+            Assert.IsTrue(refs.Any(r => r.TableName == "Sales" && r.ObjectName == "Amount"));
+        }
+
+        [TestMethod]
+        public void ParseFabricDefinitionPartsSupportsPbirLegacyReportJsonAndRejectsEmptyParts()
+        {
+            var innerConfig = "{\"singleVisual\":{\"prototypeQuery\":{\"From\":[{\"Name\":\"s\",\"Entity\":\"Sales\"}],\"Select\":[{\"Column\":{\"Expression\":{\"SourceRef\":{\"Source\":\"s\"}},\"Property\":\"OrderDate\"}}]}}}";
+            var escapedConfig = innerConfig.Replace("\\", "\\\\").Replace("\"", "\\\"");
+            var legacyJson = "{\"sections\":[{\"visualContainers\":[{\"config\":\"" + escapedConfig + "\"}]}]}";
+
+            var legacyParts = new[]
+            {
+                new PowerBiReportDefinitionPart("report.json", Convert.ToBase64String(Encoding.UTF8.GetBytes(legacyJson)), "InlineBase64")
+            };
+
+            var refs = PbixLayoutParser.ParseFabricDefinitionParts(legacyParts, "LegacyRpt", "relatorios-dev", out var error);
+            Assert.IsNull(error);
+            Assert.IsTrue(refs.Any(r => r.TableName == "Sales" && r.ObjectName == "OrderDate" && r.Kind == ReportReferenceKind.Column));
+
+            var unsupportedOnly = new[]
+            {
+                new PowerBiReportDefinitionPart("definition.pbir", "e30=", "InlineBase64")
+            };
+            var emptyRefs = PbixLayoutParser.ParseFabricDefinitionParts(unsupportedOnly, "EmptyRpt", "relatorios-dev", out var emptyError);
+            Assert.AreEqual(0, emptyRefs.Count);
+            Assert.IsFalse(string.IsNullOrEmpty(emptyError));
+        }
+
+        [TestMethod]
+        public void DeleteImpactAnalyzerFindsRelationshipsDaxDependentsAndDeletesExtrasInSingleUndo()
+        {
+            var handler = new TabularModelHandler(1500);
+            var model = handler.Model;
+
+            var cal = model.AddTable("Calendário");
+            var calDate = cal.AddDataColumn("Date");
+            var calYear = cal.AddCalculatedColumn("Year", "YEAR('Calendário'[Date])");
+
+            var sales = model.AddTable("Sales");
+            var salesDate = sales.AddDataColumn("OrderDate");
+            var salesAmount = sales.AddDataColumn("Amount");
+            var ytdMeasure = sales.AddMeasure("Sales YTD", "TOTALYTD(SUM(Sales[Amount]), 'Calendário'[Date])");
+
+            var rel = model.AddRelationship();
+            rel.FromColumn = salesDate;
+            rel.ToColumn = calDate;
+
+            var role = model.AddRole("RecentOnly");
+            role.RowLevelSecurity[sales] = "RELATED('Calendário'[Date]) >= DATE(2025, 1, 1)";
+
+            var impacts = DeleteImpactAnalyzer.Analyze(model, new ITabularNamedObject[] { cal });
+
+            // External affected objects: relationship, Sales YTD measure, RecentOnly RLS filter
+            Assert.IsTrue(impacts.Any(i => i.ObjectKind == "Relationship" && ReferenceEquals(i.Target, rel)), "Relationship must be reported.");
+            Assert.IsTrue(impacts.Any(i => i.ObjectKind == "Measure" && ReferenceEquals(i.Target, ytdMeasure) && i.CanDelete), "Dependent measure must be reported and deletable.");
+            var rlsImpact = impacts.FirstOrDefault(i => i.ObjectKind == "RLS Filter");
+            Assert.IsNotNull(rlsImpact, "RLS filter must be reported.");
+            Assert.IsTrue(rlsImpact.CanDelete, "RLS TablePermission must be selectable for deletion (removes permission without deleting the role).");
+            // Child column of Calendário itself must NOT be reported as external impact
+            Assert.IsFalse(impacts.Any(i => ReferenceEquals(i.Target, calYear)), "Owned child column should not be reported as external affected object.");
+
+            // Delete Calendário + checked dependent measure + checked RLS TablePermission in a single undoable transaction
+            DeleteImpactAnalyzer.ExecuteDeleteWithExtras(handler, new ITabularNamedObject[] { cal }, new ITabularNamedObject[] { ytdMeasure, rlsImpact.Target }, "delete Calendário");
+            Assert.IsFalse(model.Tables.Contains("Calendário"));
+            Assert.IsFalse(sales.Measures.Contains("Sales YTD"));
+            Assert.IsTrue(model.Roles.Contains("RecentOnly"), "Role itself must remain intact when deleting its TablePermission.");
+            Assert.IsTrue(string.IsNullOrEmpty(role.RowLevelSecurity[sales]), "RLS filter on Sales must be cleared.");
+
+            // Single Undo restores table, measure, and RLS filter
+            handler.UndoManager.Undo();
+            Assert.IsTrue(model.Tables.Contains("Calendário"));
+            Assert.IsTrue(sales.Measures.Contains("Sales YTD"));
+            Assert.IsFalse(string.IsNullOrEmpty(role.RowLevelSecurity[sales]));
+        }
+
+        [TestMethod]
+        public void DeleteImpactDetectsUseRelationshipAndFolderHelperResolvesContainers()
+        {
+            var handler = new TabularModelHandler(1500);
+            var model = handler.Model;
+
+            var cal = model.AddTable("Date");
+            var calDate = cal.AddDataColumn("Date");
+            var hier = cal.AddHierarchy("Date Hierarchy");
+            var lvl = hier.AddLevel(calDate);
+
+            var sales = model.AddTable("Sales");
+            var shipDate = sales.AddDataColumn("ShipDate");
+            var amount = sales.AddDataColumn("Amount");
+
+            var inactiveRel = model.AddRelationship();
+            inactiveRel.FromColumn = shipDate;
+            inactiveRel.ToColumn = calDate;
+            inactiveRel.IsActive = false;
+
+            var shipMeasure = sales.AddMeasure("Shipped Sales", "CALCULATE(SUM(Sales[Amount]), USERELATIONSHIP(Sales[ShipDate], 'Date'[Date]))");
+            var role = model.AddRole("RegionRole");
+            role.RowLevelSecurity[sales] = "Sales[Amount] > 0";
+            var tp = role.TablePermissions[sales];
+
+            Assert.AreSame(role, tp.GetContainer(false), "TablePermission container must be its ModelRole.");
+            Assert.AreSame(hier, lvl.GetContainer(false), "Level container must be its Hierarchy.");
+
+            var relImpacts = DeleteImpactAnalyzer.Analyze(model, new ITabularNamedObject[] { inactiveRel });
+            Assert.IsTrue(relImpacts.Any(i => ReferenceEquals(i.Target, shipMeasure)), "USERELATIONSHIP measure must be detected when deleting its relationship.");
+
+            DeleteImpactAnalyzer.ExecuteDeleteWithExtras(handler, new ITabularNamedObject[] { inactiveRel }, new ITabularNamedObject[] { shipMeasure }, "delete relationship");
+            Assert.AreEqual(0, model.Relationships.Count);
+            Assert.IsFalse(sales.Measures.Contains("Shipped Sales"));
+
+            handler.UndoManager.Undo();
+            Assert.AreEqual(1, model.Relationships.Count);
+            Assert.IsTrue(sales.Measures.Contains("Shipped Sales"));
         }
     }
 }

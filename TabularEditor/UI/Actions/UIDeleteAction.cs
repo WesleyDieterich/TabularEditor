@@ -4,6 +4,7 @@ using System;
 using System.Linq;
 using TabularEditor.TOMWrapper;
 using TabularEditor.TreeViewAdvExtension;
+using TabularEditor.UI.Dialogs;
 using System.Windows.Forms;
 
 namespace TabularEditor.UI
@@ -20,28 +21,11 @@ namespace TabularEditor.UI
 
             if (ctr is TreeViewAdv)
             {
-
-
                 if (Selected.Count == 0) return;
 
-                string refs = "";
-                if (Selected.Count == 1 && Selected.Context.HasX(Context.DataObjects))
+                if (Selected.Context.HasX(Context.DataSource))
                 {
-                    var d = (Selected.FirstOrDefault() as IDaxObject);
-                    if (d != null && d.ReferencedBy.Count > 0)
-                    {
-                        var dependent = d.ReferencedBy.First();
-                        refs = "\n\nThis object is directly referenced in the DAX expression on " + (dependent as IDaxObject)?.DaxObjectFullName ?? dependent.GetName();
-                        if (d.ReferencedBy.Count > 1) refs += string.Format(" and {0} other object{1}.", d.ReferencedBy.Count - 1, d.ReferencedBy.Count == 2 ? "" : "s");
-                    } else
-                    {
-                        refs = "\n\nThis object does not appear to be referenced in DAX expressions of other objects.";
-                    }
-                }
-
-                if(Selected.Context.HasX(Context.DataSource))
-                {
-                    if(Selected.DataSources.Any(ds => ds.UsedByPartitions.Any()))
+                    if (Selected.DataSources.Any(ds => ds.UsedByPartitions.Any()))
                     {
                         AppMessageBox.Show(string.Format("The selected data source{0} are used by one or more tables. Delete the tables before deleting the data source.", Selected.Count > 1 ? "s" : ""),
                             "Object in use", MessageBoxButtons.OK, MessageBoxIcon.Stop);
@@ -49,12 +33,31 @@ namespace TabularEditor.UI
                     }
                 }
 
-                if (MessageBox.Show(string.Format("Are you sure you want to delete {0}?{1}", Selected.Name, refs),
-                    "Confirm deletion", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.Cancel) return;
+                var deletable = Selected.Where(o => o.CanDelete()).ToList();
+                var impacts = DeleteImpactAnalyzer.Analyze(Handler?.Model, deletable);
+                if (impacts.Count > 0)
+                {
+                    using (var dlg = new DeleteImpactDialog(Selected.Name, deletable.Count, impacts))
+                    {
+                        if (dlg.ShowDialog(FormMain.Singleton) != DialogResult.OK)
+                            return;
 
-                Handler.BeginUpdate("delete " + Selected.Name);
-                Selected.Delete();
-                Handler.EndUpdate();
+                        DeleteImpactAnalyzer.ExecuteDeleteWithExtras(
+                            Handler,
+                            deletable,
+                            dlg.AdditionalObjectsToDelete,
+                            "delete " + Selected.Name);
+                    }
+                }
+                else
+                {
+                    if (MessageBox.Show(string.Format("Are you sure you want to delete {0}?", Selected.Name),
+                        "Confirm deletion", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.Cancel) return;
+
+                    Handler.BeginUpdate("delete " + Selected.Name);
+                    Selected.Delete();
+                    Handler.EndUpdate();
+                }
             }
             base.OnExecute(e);
         }

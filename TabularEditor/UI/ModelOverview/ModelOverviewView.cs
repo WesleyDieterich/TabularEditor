@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using TabularEditor.TOMWrapper;
+using TabularEditor.UI.Dialogs;
 using TabularEditor.UI.Extensions;
 using TabularEditor.UIServices;
 
@@ -19,6 +21,7 @@ namespace TabularEditor.UI.ModelOverview
         private readonly ModernCommandBar headerBar = new ModernCommandBar();
         private readonly ModernButton refreshButton = new ModernButton("Refresh", primary: false) { Enabled = false };
         private readonly ModernButton scanButton = new ModernButton("Scan Reports & Usage", primary: true) { Enabled = false };
+        private readonly CheckBox chkScanMyWorkspace = new CheckBox { Text = "Scan My Workspace", AutoSize = true, Checked = false, Enabled = false };
         private readonly ModernButton cancelButton = new ModernButton("Cancel", primary: false) { Visible = false };
         private readonly Label summaryLabel = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
         private readonly Label statusBanner = new Label { Dock = DockStyle.Bottom, AutoSize = true, Visible = false, Padding = new Padding(12, 5, 12, 5) };
@@ -33,9 +36,9 @@ namespace TabularEditor.UI.ModelOverview
 
         private readonly Panel contentHost = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new Padding(10, 6, 10, 6) };
         private readonly ThemedTabControl sectionTabs = new ThemedTabControl { Dock = DockStyle.Fill };
-        private readonly TabPage pgSummary = new TabPage("Overview & Data Sources") { Padding = new Padding(10) };
-        private readonly TabPage pgReports = new TabPage("Connected Reports") { Padding = new Padding(10) };
-        private readonly TabPage pgUsage = new TabPage("Usage Analysis") { Padding = new Padding(10) };
+        private readonly TabPage pgSummary = new TabPage("Overview & Data Sources") { Padding = new Padding(10), UseVisualStyleBackColor = false };
+        private readonly TabPage pgReports = new TabPage("Connected Reports") { Padding = new Padding(10), UseVisualStyleBackColor = false };
+        private readonly TabPage pgUsage = new TabPage("Usage Analysis") { Padding = new Padding(10), UseVisualStyleBackColor = false };
 
         private readonly FlowLayoutPanel metricsPanel = new FlowLayoutPanel
         {
@@ -43,7 +46,13 @@ namespace TabularEditor.UI.ModelOverview
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = true,
-            Padding = new Padding(0, 0, 0, 10),
+            Padding = new Padding(0, 0, 0, 6),
+            Margin = Padding.Empty
+        };
+
+        private readonly UsageOverviewVisualPanel usageVisualPanel = new UsageOverviewVisualPanel
+        {
+            Dock = DockStyle.Top,
             Margin = Padding.Empty
         };
 
@@ -80,7 +89,7 @@ namespace TabularEditor.UI.ModelOverview
         private readonly ModernDropdown cmbStatusFilter = new ModernDropdown();
         private readonly Label lblTypeFilter = new Label { Text = "Type:", AutoSize = true };
         private readonly ModernDropdown cmbTypeFilter = new ModernDropdown();
-        private readonly TextBox txtUsageSearch = new TextBox { BorderStyle = BorderStyle.FixedSingle };
+        private readonly ModernSearchBox txtUsageSearch = new ModernSearchBox("Filter by name or table...");
         private readonly Label lblUsageCounts = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
 
         private readonly Panel usageActionBar = new Panel { Dock = DockStyle.Bottom, Height = 38, Padding = new Padding(0, 5, 0, 4) };
@@ -125,7 +134,7 @@ namespace TabularEditor.UI.ModelOverview
             refreshButton.Click += async (s, e) => await ReloadOverviewAsync();
             scanButton.Click += async (s, e) => await ScanReportsAndUsageAsync();
             cancelButton.Click += (s, e) => CancelActiveWork();
-            headerBar.Controls.AddRange(new Control[] { refreshButton, scanButton, cancelButton, summaryLabel });
+            headerBar.Controls.AddRange(new Control[] { refreshButton, scanButton, chkScanMyWorkspace, cancelButton, summaryLabel });
             headerBar.Resize += (s, e) => LayoutHeaderBar();
 
             foreach (var caption in new[] { "Tables", "Columns", "Measures", "Relationships", "Calc. Groups", "Shared Expr.", "Roles", "Partitions" })
@@ -140,14 +149,22 @@ namespace TabularEditor.UI.ModelOverview
 
             pgSummary.Controls.Add(dataSourcesGrid);
             pgSummary.Controls.Add(lblDataSources);
+            pgSummary.Controls.Add(usageVisualPanel);
             pgSummary.Controls.Add(metricsPanel);
 
+            usageVisualPanel.FilterRequested += (statusFilter, typeFilter) =>
+            {
+                SelectUsageFiltersAndOpen(statusFilter, typeFilter);
+            };
+
+            reportsGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
             reportsGrid.Columns.Add("Report", "Report");
             reportsGrid.Columns.Add("Type", "Type");
             reportsGrid.Columns.Add("Workspace", "Workspace");
             reportsGrid.Columns.Add("Status", "Status");
             foreach (DataGridViewColumn col in reportsGrid.Columns)
                 col.SortMode = DataGridViewColumnSortMode.NotSortable;
+            reportsGrid.SizeChanged += (s, e) => AutoSizeGridColumns(reportsGrid, hasCheckboxColumn: false);
 
             pgReports.Controls.Add(reportsGrid);
             pgReports.Controls.Add(lblReportsInfo);
@@ -158,6 +175,15 @@ namespace TabularEditor.UI.ModelOverview
             cmbTypeFilter.SetItems(new[] { "All", "Table", "Column", "Measure" }, 0);
             cmbTypeFilter.SelectedIndexChanged += (s, e) => PopulateUsageGrid();
             txtUsageSearch.TextChanged += (s, e) => PopulateUsageGrid();
+            txtUsageSearch.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Escape && !string.IsNullOrEmpty(txtUsageSearch.Text))
+                {
+                    txtUsageSearch.Text = string.Empty;
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                }
+            };
 
             usageFilterBar.Controls.AddRange(new Control[]
             {
@@ -220,6 +246,7 @@ namespace TabularEditor.UI.ModelOverview
             {
                 if (e.RowIndex >= 0 && e.ColumnIndex > 0) NavigateToSelectedUsageObject();
             };
+            usageGrid.SizeChanged += (s, e) => AutoSizeGridColumns(usageGrid, hasCheckboxColumn: true);
 
             pgUsage.Controls.Add(usageGrid);
             pgUsage.Controls.Add(usageFilterBar);
@@ -229,6 +256,7 @@ namespace TabularEditor.UI.ModelOverview
             sectionTabs.TabPages.Add(pgSummary);
             sectionTabs.TabPages.Add(pgReports);
             sectionTabs.TabPages.Add(pgUsage);
+            sectionTabs.UseEditorTabStyle();
             contentHost.Controls.Add(sectionTabs);
 
             Controls.Add(contentHost);
@@ -266,7 +294,7 @@ namespace TabularEditor.UI.ModelOverview
             AllowUserToResizeRows = false,
             CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
             ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
-            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None,
             BorderStyle = BorderStyle.None
         };
 
@@ -349,9 +377,8 @@ namespace TabularEditor.UI.ModelOverview
             lblUsageWarning.BackColor = dark ? Color.FromArgb(62, 48, 22) : Color.FromArgb(255, 244, 206);
             lblUsageWarning.ForeColor = dark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(128, 72, 0);
 
-            txtUsageSearch.BackColor = dark ? AppTheme.Surface : SystemColors.Window;
-            txtUsageSearch.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
-            txtUsageSearch.SetCueBanner("Filter by name or table...");
+            txtUsageSearch.ApplyTheme();
+            usageVisualPanel.ApplyTheme();
 
             headerBar.ApplyTheme();
             refreshButton.ApplyTheme();
@@ -365,10 +392,13 @@ namespace TabularEditor.UI.ModelOverview
             btnDeleteSelected.ApplyTheme();
             btnGoToObject.ApplyTheme();
             btnObjectLineage.ApplyTheme();
+            sectionTabs.DrawDarkBackground = dark;
             sectionTabs.Invalidate();
 
             summaryLabel.BackColor = headerBar.BackColor;
             summaryLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            chkScanMyWorkspace.BackColor = headerBar.BackColor;
+            chkScanMyWorkspace.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
             statusBanner.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
             statusBanner.ForeColor = dark ? Color.FromArgb(240, 190, 90) : Color.FromArgb(157, 93, 0);
 
@@ -388,6 +418,8 @@ namespace TabularEditor.UI.ModelOverview
             ModernUi.StyleGrid(dataSourcesGrid, ref dataSourcesHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
             ModernUi.StyleGrid(reportsGrid, ref reportsHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
             ModernUi.StyleGrid(usageGrid, ref usageHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
+            AutoSizeGridColumns(reportsGrid, hasCheckboxColumn: false);
+            AutoSizeGridColumns(usageGrid, hasCheckboxColumn: true);
             LayoutHeaderBar();
             LayoutUsageFilterBar();
             LayoutUsageActionBar();
@@ -404,7 +436,11 @@ namespace TabularEditor.UI.ModelOverview
             refreshButton.SetBounds(x, y, refreshButton.PreferredWidth(), h);
             x = refreshButton.Right + gap;
             scanButton.SetBounds(x, y, scanButton.PreferredWidth(), h);
-            x = scanButton.Right + gap;
+            x = scanButton.Right + gap + 4;
+
+            var chkSize = chkScanMyWorkspace.PreferredSize;
+            chkScanMyWorkspace.Location = new Point(x, (headerBar.Height - chkSize.Height) / 2);
+            x = chkScanMyWorkspace.Right + gap;
 
             if (cancelButton.Visible)
             {
@@ -436,7 +472,7 @@ namespace TabularEditor.UI.ModelOverview
             cmbTypeFilter.SetBounds(x, y, (int)Math.Round(94 * scale), h);
             x = cmbTypeFilter.Right + gap;
 
-            txtUsageSearch.SetBounds(x, y + 1, (int)Math.Round(210 * scale), Math.Max(22, h - 2));
+            txtUsageSearch.SetBounds(x, y, (int)Math.Round(240 * scale), h);
             x = txtUsageSearch.Right + gap;
 
             var countSize = lblUsageCounts.PreferredSize;
@@ -591,6 +627,7 @@ namespace TabularEditor.UI.ModelOverview
             lblUsageWarning.Visible = false;
             lblUsageWarning.Text = string.Empty;
             lblUsageCounts.Text = string.Empty;
+            usageVisualPanel.SetData(null, null);
             UpdateUsageActionButtons();
         }
 
@@ -726,13 +763,15 @@ namespace TabularEditor.UI.ModelOverview
                 catch (OperationCanceledException) { throw; }
                 catch { }
 
-                // 1. Discover connected normal & paginated reports across accessible shared workspaces
+                // 1. Discover connected normal & paginated reports across accessible workspaces
+                var includeMyWorkspace = chkScanMyWorkspace.Checked;
                 var discovery = await powerBiService.DiscoverConnectedReportsAsync(
                     context.WorkspaceName,
                     context.DatasetId,
                     context.ModelName,
                     msg => ReportProgressOnUi(gen, msg),
-                    cts.Token);
+                    cts.Token,
+                    includeMyWorkspace: includeMyWorkspace);
 
                 if (IsDisposed || gen != loadGeneration || cts.IsCancellationRequested) return;
 
@@ -752,21 +791,47 @@ namespace TabularEditor.UI.ModelOverview
                     try
                     {
                         cts.Token.ThrowIfCancellationRequested();
-                        var exported = await powerBiService.ExportReportAsync(report, cancellation: cts.Token).ConfigureAwait(false);
-                        if (!exported.Succeeded)
+                        List<ReportObjectReference> refs = null;
+                        string parseError = null;
+                        string failureReason = null;
+
+                        if (report.IsPaginated)
+                        {
+                            var exported = await powerBiService.ExportReportAsync(report, cancellation: cts.Token).ConfigureAwait(false);
+                            if (exported.Succeeded)
+                                refs = RdlReportParser.ParseRdlBytes(exported.Bytes, report.Name, report.WorkspaceName, out parseError);
+                            else
+                                failureReason = exported.FailureReason;
+                        }
+                        else
+                        {
+                            // Prefer Fabric Get Report Definition (supports PBIR, PBIR-Legacy, Direct Lake,
+                            // Git-integrated, browser-created, and rebound live-connected reports without downloading DataModel).
+                            var fabricDef = await powerBiService.GetFabricReportDefinitionAsync(report, cancellation: cts.Token).ConfigureAwait(false);
+                            if (fabricDef.Succeeded)
+                            {
+                                refs = PbixLayoutParser.ParseFabricDefinitionParts(fabricDef.Parts, report.Name, report.WorkspaceName, out parseError);
+                            }
+                            else if (!cts.Token.IsCancellationRequested)
+                            {
+                                // Fall back to legacy Power BI Export API (e.g. non-Fabric Pro workspaces).
+                                var exported = await powerBiService.ExportReportAsync(report, cancellation: cts.Token).ConfigureAwait(false);
+                                if (exported.Succeeded)
+                                    refs = PbixLayoutParser.ParsePbixBytes(exported.Bytes, report.Name, report.WorkspaceName, out parseError);
+                                else
+                                    failureReason = $"{fabricDef.FailureReason}; PBIX export fallback: {exported.FailureReason}";
+                            }
+                        }
+
+                        if (!string.IsNullOrEmpty(failureReason))
                         {
                             lock (sync)
                             {
-                                reportStatuses[report] = "Failed: " + exported.FailureReason;
-                                allWarnings.Add($"Report \"{report.Name}\" ({report.WorkspaceName}): {exported.FailureReason}");
+                                reportStatuses[report] = "Failed: " + failureReason;
+                                allWarnings.Add($"Report \"{report.Name}\" ({report.WorkspaceName}): {failureReason}");
                             }
                             return;
                         }
-
-                        string parseError;
-                        var refs = report.IsPaginated
-                            ? RdlReportParser.ParseRdlBytes(exported.Bytes, report.Name, report.WorkspaceName, out parseError)
-                            : PbixLayoutParser.ParsePbixBytes(exported.Bytes, report.Name, report.WorkspaceName, out parseError);
 
                         lock (sync)
                         {
@@ -775,7 +840,7 @@ namespace TabularEditor.UI.ModelOverview
                                 reportStatuses[report] = "Failed: " + parseError;
                                 allWarnings.Add($"Report \"{report.Name}\" ({report.WorkspaceName}): {parseError}");
                             }
-                            else
+                            else if (refs != null)
                             {
                                 allDirectRefs.AddRange(refs);
                                 reportStatuses[report] = $"Analyzed ({refs.Count:N0} ref{(refs.Count == 1 ? "" : "s")})";
@@ -809,18 +874,20 @@ namespace TabularEditor.UI.ModelOverview
                     reportsGrid.Rows.Add("(Discovery warning)", "Workspace / Report", "—", dw);
                 }
 
+                var myWsNote = includeMyWorkspace ? "My Workspace included" : "My Workspace excluded";
                 if (discoveredReports.Count == 0)
                 {
-                    lblReportsInfo.Text = $"No connected reports found in accessible workspaces ({discovery.WorkspacesScanned:N0} shared workspace(s) scanned; My Workspace excluded).";
+                    lblReportsInfo.Text = $"No connected reports found ({discovery.WorkspacesScanned:N0} workspace(s) and {discovery.PaginatedReportsChecked:N0} paginated report(s) inspected; {myWsNote}).";
                     allWarnings.Add("No connected reports were found in accessible workspaces — Unused counts reflect only scanned workspaces.");
                 }
                 else
                 {
                     var normalCount = discoveredReports.Count(r => !r.IsPaginated);
                     var paginatedCount = discoveredReports.Count(r => r.IsPaginated);
-                    var wsCount = discoveredReports.Select(r => r.WorkspaceId).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-                    lblReportsInfo.Text = $"Found {discoveredReports.Count:N0} connected report(s) ({normalCount:N0} Power BI, {paginatedCount:N0} Paginated) across {wsCount:N0} workspace(s).";
+                    var wsCount = discoveredReports.Select(r => r.WorkspaceId ?? string.Empty).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+                    lblReportsInfo.Text = $"Found {discoveredReports.Count:N0} connected report(s) ({normalCount:N0} Power BI, {paginatedCount:N0} Paginated) across {wsCount:N0} workspace(s) · {discovery.WorkspacesScanned:N0} workspace(s) & {discovery.PaginatedReportsChecked:N0} paginated report(s) inspected ({myWsNote}).";
                 }
+                AutoSizeGridColumns(reportsGrid, hasCheckboxColumn: false);
 
                 // 4. Run Direct / Indirect / Unused analysis on the active model
                 ReportProgressOnUi(gen, "Computing indirect dependencies…");
@@ -844,8 +911,8 @@ namespace TabularEditor.UI.ModelOverview
                     ClearBanner();
                 }
 
+                usageVisualPanel.SetData(currentUsage, discoveredReports);
                 PopulateUsageGrid();
-                sectionTabs.SelectedTab = pgUsage;
             }
             catch (OperationCanceledException)
             {
@@ -925,8 +992,70 @@ namespace TabularEditor.UI.ModelOverview
             }
 
             lblUsageCounts.Text = $"{filtered.Count:N0} shown · Direct: {currentUsage.DirectCount:N0} · Indirect: {currentUsage.IndirectCount:N0} · Unused: {currentUsage.UnusedCount:N0}";
+            AutoSizeGridColumns(usageGrid, hasCheckboxColumn: true);
             LayoutUsageFilterBar();
             UpdateUsageActionButtons();
+        }
+
+        private void AutoSizeGridColumns(DataGridView grid, bool hasCheckboxColumn)
+        {
+            if (grid == null || grid.IsDisposed || grid.Columns.Count == 0) return;
+
+            var scale = DeviceDpi / 96.0;
+            var padding = Math.Max(18, (int)Math.Round(22 * scale));
+            var minColWidth = Math.Max(54, (int)Math.Round(60 * scale));
+            var maxMidColWidth = Math.Max(320, (int)Math.Round(420 * scale));
+            var maxLastColWidth = Math.Max(420, (int)Math.Round(680 * scale));
+            var checkColWidth = Math.Max(32, (int)Math.Round(34 * scale));
+
+            var cellFont = grid.DefaultCellStyle.Font ?? grid.Font;
+            var headerFont = grid.ColumnHeadersDefaultCellStyle.Font ?? grid.Font;
+            var widths = new int[grid.Columns.Count];
+
+            // Cap measurement sample to keep large grids instantaneous while still covering visible + representative rows.
+            var rowCount = grid.Rows.Count;
+            var maxRowsToMeasure = Math.Min(rowCount, 600);
+
+            for (var c = 0; c < grid.Columns.Count; c++)
+            {
+                if (hasCheckboxColumn && c == 0)
+                {
+                    widths[c] = checkColWidth;
+                    continue;
+                }
+
+                var headerText = grid.Columns[c].HeaderText ?? string.Empty;
+                var best = TextRenderer.MeasureText(headerText, headerFont, Size.Empty, TextFormatFlags.NoPrefix).Width + padding;
+
+                for (var r = 0; r < maxRowsToMeasure; r++)
+                {
+                    var val = grid.Rows[r].Cells[c].Value?.ToString();
+                    if (string.IsNullOrEmpty(val)) continue;
+                    var w = TextRenderer.MeasureText(val, cellFont, Size.Empty, TextFormatFlags.NoPrefix).Width + padding;
+                    if (w > best) best = w;
+                }
+
+                var isLast = c == grid.Columns.Count - 1;
+                var cap = isLast ? maxLastColWidth : maxMidColWidth;
+                widths[c] = Math.Max(minColWidth, Math.Min(cap, best));
+            }
+
+            // If total width is narrower than the grid's visible client area, let the last column absorb the remaining space cleanly.
+            var scrollbarReserve = SystemInformation.VerticalScrollBarWidth + 4;
+            var available = grid.ClientSize.Width - scrollbarReserve;
+            var total = widths.Sum();
+            if (available > total && widths.Length > 0)
+            {
+                var lastIdx = widths.Length - 1;
+                if (!hasCheckboxColumn || lastIdx > 0)
+                    widths[lastIdx] += available - total;
+            }
+
+            for (var c = 0; c < grid.Columns.Count; c++)
+            {
+                if (grid.Columns[c].Width != widths[c])
+                    grid.Columns[c].Width = widths[c];
+            }
         }
 
         private List<ModelObjectUsage> GetSelectedUsageItems()
@@ -997,20 +1126,93 @@ namespace TabularEditor.UI.ModelOverview
             if (!preview.Any(p => p.CanApply)) return;
 
             var hasUsedSelection = selected.Any(s => s.Status == UsageStatus.Direct || s.Status == UsageStatus.Indirect);
-            using (var dlg = new UsageActionConfirmDialog(isDelete, preview, currentUsage.IsComplete, hasUsedSelection))
+            List<ITabularNamedObject> extraDeletes = null;
+
+            if (isDelete)
             {
-                if (dlg.ShowDialog(FindForm()) != DialogResult.OK)
-                    return;
+                var applicableTargets = preview
+                    .Where(p => p.CanApply && p.Usage?.Target != null && !p.Usage.Target.IsRemoved)
+                    .Select(p => p.Usage.Target)
+                    .ToList();
+
+                var impacts = DeleteImpactAnalyzer.Analyze(handler.Model, applicableTargets);
+                if (impacts.Count > 0)
+                {
+                    var warnLines = new List<string>();
+                    if (!currentUsage.IsComplete)
+                        warnLines.Add("Warning: Report analysis was incomplete — some objects marked Unused may still be used in skipped reports.");
+                    if (hasUsedSelection)
+                        warnLines.Add("Warning: One or more selected objects are currently classified as Direct or Indirect.");
+                    var skippedCount = preview.Count - applicableTargets.Count;
+                    if (skippedCount > 0)
+                        warnLines.Add($"{skippedCount} selected object(s) cannot be deleted and will be skipped.");
+
+                    var summary = applicableTargets.Count == 1
+                        ? $"\"{applicableTargets[0].Name}\""
+                        : $"{applicableTargets.Count} selected objects";
+
+                    using (var impactDlg = new DeleteImpactDialog(summary, applicableTargets.Count, impacts, string.Join(Environment.NewLine, warnLines)))
+                    {
+                        if (impactDlg.ShowDialog(FindForm()) != DialogResult.OK)
+                            return;
+                        extraDeletes = impactDlg.AdditionalObjectsToDelete;
+                    }
+                }
+                else
+                {
+                    using (var dlg = new UsageActionConfirmDialog(isDelete: true, preview, currentUsage.IsComplete, hasUsedSelection))
+                    {
+                        if (dlg.ShowDialog(FindForm()) != DialogResult.OK)
+                            return;
+                    }
+                }
+            }
+            else
+            {
+                using (var dlg = new UsageActionConfirmDialog(isDelete: false, preview, currentUsage.IsComplete, hasUsedSelection))
+                {
+                    if (dlg.ShowDialog(FindForm()) != DialogResult.OK)
+                        return;
+                }
             }
 
             if (isDelete)
-                ModelUsageActions.ApplyDelete(handler, preview);
+            {
+                if (extraDeletes != null && extraDeletes.Count > 0)
+                {
+                    var primaryTargets = preview
+                        .Where(p => p.CanApply && p.Usage?.Target != null && !p.Usage.Target.IsRemoved)
+                        .Select(p => p.Usage.Target);
+                    DeleteImpactAnalyzer.ExecuteDeleteWithExtras(handler, primaryTargets, extraDeletes, "Delete unused objects");
+                }
+                else
+                {
+                    ModelUsageActions.ApplyDelete(handler, preview);
+                }
+            }
             else
+            {
                 ModelUsageActions.ApplyHide(handler, preview);
+            }
 
             checkedUsageObjects.RemoveWhere(o => o.IsRemoved);
             RenderLocalSummary();
+            usageVisualPanel.SetData(currentUsage, discoveredReports);
             PopulateUsageGrid();
+        }
+
+        private void SelectUsageFiltersAndOpen(string statusFilter, string typeFilter)
+        {
+            var statusItems = new[] { "All", "Unused", "Direct", "Indirect" };
+            var statusIdx = Array.FindIndex(statusItems, s => string.Equals(s, statusFilter, StringComparison.OrdinalIgnoreCase));
+            cmbStatusFilter.SelectedIndex = statusIdx >= 0 ? statusIdx : 0;
+
+            var typeItems = new[] { "All", "Table", "Column", "Measure" };
+            var typeIdx = Array.FindIndex(typeItems, s => string.Equals(s, typeFilter, StringComparison.OrdinalIgnoreCase));
+            cmbTypeFilter.SelectedIndex = typeIdx >= 0 ? typeIdx : 0;
+
+            PopulateUsageGrid();
+            sectionTabs.SelectedTab = pgUsage;
         }
 
         private void NavigateToSelectedUsageObject()
@@ -1082,6 +1284,7 @@ namespace TabularEditor.UI.ModelOverview
             var canScan = !isLoading && currentContext != null && currentContext.IsPowerBiService && powerBiService?.IsSignedIn == true;
             refreshButton.Enabled = !isLoading && currentContext != null;
             scanButton.Enabled = canScan;
+            chkScanMyWorkspace.Enabled = canScan;
             cancelButton.Visible = isLoading;
             cancelButton.Enabled = isLoading;
             LayoutHeaderBar();
@@ -1099,6 +1302,370 @@ namespace TabularEditor.UI.ModelOverview
             if (IsDisposed || Disposing) return;
             statusBanner.Text = string.Empty;
             statusBanner.Visible = false;
+        }
+
+        private sealed class UsageOverviewVisualPanel : Panel
+        {
+            private sealed class HitRegion
+            {
+                public Rectangle Bounds;
+                public string StatusFilter;
+                public string TypeFilter;
+            }
+
+            private UsageAnalysisResult usage;
+            private List<PowerBiReportItem> reports = new List<PowerBiReportItem>();
+            private readonly List<HitRegion> hitRegions = new List<HitRegion>();
+            private HitRegion hoveredRegion;
+
+            private Font titleFont;
+            private Font bigPctFont;
+            private Font labelFont;
+            private Font mutedFont;
+
+            public event Action<string, string> FilterRequested;
+
+            public UsageOverviewVisualPanel()
+            {
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                         ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+
+                titleFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.5f);
+                bigPctFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 16f);
+                labelFont = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 8.75f);
+                mutedFont = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 8.25f);
+
+                UpdateHeight();
+                MouseMove += OnPanelMouseMove;
+                MouseLeave += (s, e) =>
+                {
+                    if (hoveredRegion != null)
+                    {
+                        hoveredRegion = null;
+                        Cursor = Cursors.Default;
+                        Invalidate();
+                    }
+                };
+                MouseClick += OnPanelMouseClick;
+                Disposed += (s, e) =>
+                {
+                    titleFont?.Dispose();
+                    bigPctFont?.Dispose();
+                    labelFont?.Dispose();
+                    mutedFont?.Dispose();
+                };
+            }
+
+            public void SetData(UsageAnalysisResult usageResult, List<PowerBiReportItem> connectedReports)
+            {
+                usage = usageResult;
+                reports = connectedReports != null ? new List<PowerBiReportItem>(connectedReports) : new List<PowerBiReportItem>();
+                hoveredRegion = null;
+                UpdateHeight();
+                Invalidate();
+            }
+
+            public void ApplyTheme()
+            {
+                BackColor = AppTheme.IsDark ? AppTheme.Window : SystemColors.Window;
+                Invalidate();
+            }
+
+            private void UpdateHeight()
+            {
+                var scale = DeviceDpi / 96.0;
+                Height = usage == null
+                    ? Math.Max(46, (int)Math.Round(52 * scale))
+                    : Math.Max(148, (int)Math.Round(160 * scale));
+            }
+
+            private void OnPanelMouseMove(object sender, MouseEventArgs e)
+            {
+                HitRegion found = null;
+                foreach (var r in hitRegions)
+                {
+                    if (r.Bounds.Contains(e.Location))
+                    {
+                        found = r;
+                        break;
+                    }
+                }
+                if (found != hoveredRegion)
+                {
+                    hoveredRegion = found;
+                    Cursor = found != null ? Cursors.Hand : Cursors.Default;
+                    Invalidate();
+                }
+            }
+
+            private void OnPanelMouseClick(object sender, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) return;
+                foreach (var r in hitRegions)
+                {
+                    if (r.Bounds.Contains(e.Location))
+                    {
+                        FilterRequested?.Invoke(r.StatusFilter, r.TypeFilter);
+                        return;
+                    }
+                }
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                var dark = AppTheme.IsDark;
+                var bg = dark ? AppTheme.Window : SystemColors.Window;
+                var cardBg = dark ? AppTheme.Surface : AppTheme.LightSurface;
+                var hoverBg = dark ? AppTheme.Raised : Color.FromArgb(236, 240, 246);
+                var borderCol = AppTheme.DividerColor;
+                var textCol = dark ? AppTheme.Text : SystemColors.ControlText;
+                var mutedCol = dark ? AppTheme.Muted : AppTheme.LightMuted;
+                var directCol = dark ? Color.FromArgb(106, 209, 134) : Color.FromArgb(16, 124, 65);
+                var indirectCol = AppTheme.AccentColor;
+                var unusedCol = dark ? Color.FromArgb(240, 190, 90) : Color.FromArgb(157, 93, 0);
+                var trackCol = dark ? Color.FromArgb(46, 52, 62) : Color.FromArgb(228, 232, 238);
+
+                g.Clear(bg);
+                hitRegions.Clear();
+
+                var scale = (float)(DeviceDpi / 96.0);
+                var padBottom = (int)Math.Round(10 * scale);
+                var fullRect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - padBottom - 1));
+
+                if (usage == null)
+                {
+                    DrawRoundedCard(g, fullRect, cardBg, borderCol);
+                    var textRect = new Rectangle(fullRect.X + 12, fullRect.Y, Math.Max(1, fullRect.Width - 24), fullRect.Height);
+                    TextRenderer.DrawText(
+                        g,
+                        "Report Usage & Cleanup Summary — Click \"Scan Reports & Usage\" to analyze connected reports and identify unused tables, columns, and measures.",
+                        labelFont,
+                        textRect,
+                        mutedCol,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    return;
+                }
+
+                var activeItems = usage.Items.Where(i => i.Target == null || !i.Target.IsRemoved).ToList();
+                var total = activeItems.Count;
+                var direct = activeItems.Count(i => i.Status == UsageStatus.Direct);
+                var indirect = activeItems.Count(i => i.Status == UsageStatus.Indirect);
+                var unused = activeItems.Count(i => i.Status == UsageStatus.Unused);
+                var used = direct + indirect;
+                var usedPct = total > 0 ? (used * 100.0 / total) : 0.0;
+
+                var gap = (int)Math.Round(10 * scale);
+                var leftW = Math.Max(220, (fullRect.Width - gap) * 46 / 100);
+                var leftCard = new Rectangle(fullRect.X, fullRect.Y, leftW, fullRect.Height);
+                var rightCard = new Rectangle(leftCard.Right + gap, fullRect.Y, Math.Max(200, fullRect.Right - leftCard.Right - gap), fullRect.Height);
+
+                // --- Left Card: Overall Usage Coverage ---
+                DrawRoundedCard(g, leftCard, cardBg, borderCol);
+                var pad = (int)Math.Round(12 * scale);
+                var innerLeft = leftCard.X + pad;
+                var innerWidth = Math.Max(40, leftCard.Width - pad * 2);
+
+                var normalCount = reports.Count(r => !r.IsPaginated);
+                var paginatedCount = reports.Count(r => r.IsPaginated);
+                var reportBadge = $"{reports.Count:N0} report{(reports.Count == 1 ? "" : "s")} ({normalCount:N0} PBI, {paginatedCount:N0} Paginated)";
+
+                TextRenderer.DrawText(g, "Model Usage Coverage", titleFont, new Rectangle(innerLeft, leftCard.Y + 8, innerWidth, 20), textCol, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, reportBadge, mutedFont, new Rectangle(innerLeft, leftCard.Y + 9, innerWidth, 20), mutedCol, TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+                var pctText = $"{usedPct:0.#}% Used";
+                var pctSize = TextRenderer.MeasureText(g, pctText, bigPctFont, new Size(innerWidth, 32), TextFormatFlags.NoPadding);
+                var pctY = leftCard.Y + (int)Math.Round(32 * scale);
+                TextRenderer.DrawText(g, pctText, bigPctFont, new Point(innerLeft, pctY), textCol, TextFormatFlags.NoPadding);
+
+                var subStat = $"{used:N0} used · {unused:N0} unused of {total:N0} objects";
+                if (!usage.IsComplete) subStat += " (incomplete)";
+                TextRenderer.DrawText(
+                    g,
+                    subStat,
+                    mutedFont,
+                    new Rectangle(innerLeft + pctSize.Width + 8, pctY + 7, Math.Max(20, innerWidth - pctSize.Width - 8), 20),
+                    usage.IsComplete ? mutedCol : unusedCol,
+                    TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+                var barY = leftCard.Y + (int)Math.Round(68 * scale);
+                var barH = Math.Max(10, (int)Math.Round(12 * scale));
+                var mainBarRect = new Rectangle(innerLeft, barY, innerWidth, barH);
+                DrawStackedBar(g, mainBarRect, direct, indirect, unused, directCol, indirectCol, unusedCol, trackCol);
+
+                // Interactive legend chips underneath
+                var legendY = barY + barH + (int)Math.Round(14 * scale);
+                var legendH = (int)Math.Round(24 * scale);
+                var chipW = Math.Max(60, (innerWidth - 12) / 3);
+                var legends = new[]
+                {
+                    (Label: "Direct", Count: direct, Color: directCol, Status: "Direct"),
+                    (Label: "Indirect", Count: indirect, Color: indirectCol, Status: "Indirect"),
+                    (Label: "Unused", Count: unused, Color: unusedCol, Status: "Unused")
+                };
+
+                for (var i = 0; i < legends.Length; i++)
+                {
+                    var chipRect = new Rectangle(innerLeft + i * (chipW + 6), legendY, chipW, legendH);
+                    var region = new HitRegion { Bounds = chipRect, StatusFilter = legends[i].Status, TypeFilter = "All" };
+                    hitRegions.Add(region);
+
+                    if (hoveredRegion != null && hoveredRegion.Bounds == chipRect)
+                    {
+                        using (var path = AppTheme.CreateRoundedRect(chipRect, 4))
+                        using (var b = new SolidBrush(hoverBg))
+                            g.FillPath(b, path);
+                    }
+
+                    var dotSize = (int)Math.Round(8 * scale);
+                    var dotRect = new Rectangle(chipRect.X + 4, chipRect.Y + (chipRect.Height - dotSize) / 2, dotSize, dotSize);
+                    using (var b = new SolidBrush(legends[i].Color))
+                        g.FillEllipse(b, dotRect);
+
+                    var pct = total > 0 ? (int)Math.Round(legends[i].Count * 100.0 / total) : 0;
+                    var legText = $"{legends[i].Label}: {legends[i].Count:N0} ({pct}%)";
+                    TextRenderer.DrawText(
+                        g,
+                        legText,
+                        mutedFont,
+                        new Rectangle(dotRect.Right + 5, chipRect.Y, Math.Max(10, chipRect.Width - dotSize - 10), chipRect.Height),
+                        textCol,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                }
+
+                // --- Right Card: Unused Breakdown by Object Type ---
+                DrawRoundedCard(g, rightCard, cardBg, borderCol);
+                var rLeft = rightCard.X + pad;
+                var rWidth = Math.Max(40, rightCard.Width - pad * 2);
+
+                TextRenderer.DrawText(g, "Unused by Object Type", titleFont, new Rectangle(rLeft, rightCard.Y + 8, rWidth, 20), textCol, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, "Click a row to inspect unused objects", mutedFont, new Rectangle(rLeft, rightCard.Y + 9, rWidth, 20), mutedCol, TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+                var kinds = new[]
+                {
+                    (Title: "Tables", Kind: "Table"),
+                    (Title: "Measures", Kind: "Measure"),
+                    (Title: "Columns", Kind: "Column")
+                };
+
+                var rowStartY = rightCard.Y + (int)Math.Round(36 * scale);
+                var rowH = Math.Max(28, (int)Math.Round(34 * scale));
+                var labelW = (int)Math.Round(70 * scale);
+                var statW = (int)Math.Round(124 * scale);
+
+                for (var i = 0; i < kinds.Length; i++)
+                {
+                    var rowRect = new Rectangle(rLeft - 4, rowStartY + i * rowH, rWidth + 8, rowH - 4);
+                    var region = new HitRegion { Bounds = rowRect, StatusFilter = "Unused", TypeFilter = kinds[i].Kind };
+                    hitRegions.Add(region);
+
+                    if (hoveredRegion != null && hoveredRegion.Bounds == rowRect)
+                    {
+                        using (var path = AppTheme.CreateRoundedRect(rowRect, 4))
+                        using (var b = new SolidBrush(hoverBg))
+                            g.FillPath(b, path);
+                    }
+
+                    var kindItems = activeItems.Where(x => string.Equals(x.ObjectKind, kinds[i].Kind, StringComparison.OrdinalIgnoreCase)).ToList();
+                    var kDirect = kindItems.Count(x => x.Status == UsageStatus.Direct);
+                    var kIndirect = kindItems.Count(x => x.Status == UsageStatus.Indirect);
+                    var kUnused = kindItems.Count(x => x.Status == UsageStatus.Unused);
+                    var kTotal = kindItems.Count;
+
+                    TextRenderer.DrawText(
+                        g,
+                        kinds[i].Title,
+                        labelFont,
+                        new Rectangle(rLeft, rowRect.Y, labelW, rowRect.Height),
+                        textCol,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+
+                    var kBarX = rLeft + labelW + 4;
+                    var kBarW = Math.Max(30, rWidth - labelW - statW - 12);
+                    var kBarH = Math.Max(8, (int)Math.Round(10 * scale));
+                    var kBarRect = new Rectangle(kBarX, rowRect.Y + (rowRect.Height - kBarH) / 2, kBarW, kBarH);
+                    DrawStackedBar(g, kBarRect, kDirect, kIndirect, kUnused, directCol, indirectCol, unusedCol, trackCol);
+
+                    var statText = kTotal == 0
+                        ? "0 / 0"
+                        : $"{kUnused:N0} unused / {kTotal:N0}";
+                    var statColor = kUnused > 0 ? unusedCol : directCol;
+                    TextRenderer.DrawText(
+                        g,
+                        statText,
+                        mutedFont,
+                        new Rectangle(kBarRect.Right + 8, rowRect.Y, statW, rowRect.Height),
+                        statColor,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                }
+            }
+
+            private static void DrawRoundedCard(Graphics g, Rectangle rect, Color fill, Color border)
+            {
+                using (var path = AppTheme.CreateRoundedRect(rect, 4))
+                {
+                    using (var b = new SolidBrush(fill))
+                        g.FillPath(b, path);
+                    using (var p = new Pen(border))
+                        g.DrawPath(p, path);
+                }
+            }
+
+            private static void DrawStackedBar(
+                Graphics g,
+                Rectangle rect,
+                int direct,
+                int indirect,
+                int unused,
+                Color directCol,
+                Color indirectCol,
+                Color unusedCol,
+                Color trackCol)
+            {
+                var radius = Math.Max(2, rect.Height / 2);
+                using (var clipPath = AppTheme.CreateRoundedRect(rect, radius))
+                {
+                    using (var trackBrush = new SolidBrush(trackCol))
+                        g.FillPath(trackBrush, clipPath);
+
+                    var total = direct + indirect + unused;
+                    if (total <= 0) return;
+
+                    var prevClip = g.Clip;
+                    g.SetClip(clipPath, CombineMode.Intersect);
+                    try
+                    {
+                        var x = rect.X;
+                        var wDirect = (int)Math.Round(rect.Width * (direct / (double)total));
+                        var wIndirect = (int)Math.Round(rect.Width * (indirect / (double)total));
+                        if (direct > 0 && wDirect == 0) wDirect = 2;
+                        if (indirect > 0 && wIndirect == 0) wIndirect = 2;
+
+                        if (wDirect > 0)
+                        {
+                            using (var b = new SolidBrush(directCol))
+                                g.FillRectangle(b, x, rect.Y, wDirect, rect.Height);
+                            x += wDirect;
+                        }
+                        if (wIndirect > 0)
+                        {
+                            using (var b = new SolidBrush(indirectCol))
+                                g.FillRectangle(b, x, rect.Y, Math.Min(wIndirect, rect.Right - x), rect.Height);
+                            x += wIndirect;
+                        }
+                        if (unused > 0 && x < rect.Right)
+                        {
+                            using (var b = new SolidBrush(unusedCol))
+                                g.FillRectangle(b, x, rect.Y, rect.Right - x, rect.Height);
+                        }
+                    }
+                    finally
+                    {
+                        g.Clip = prevClip;
+                    }
+                }
+            }
         }
 
         private sealed class UsageActionConfirmDialog : Form

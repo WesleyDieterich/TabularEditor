@@ -95,7 +95,7 @@ namespace TabularEditor
             pgRefreshHistory.Controls.Add(refreshHistory);
             tabCodeEditors.TabPages.Add(pgRefreshHistory);
             modelOverview = new ModelOverviewView(powerBiService, () => UI.Handler);
-            pgModelOverview = new TabPage("Model Overview");
+            pgModelOverview = new TabPage("Report Usage");
             pgModelOverview.Controls.Add(modelOverview);
             tabCodeEditors.TabPages.Add(pgModelOverview);
             tabCodeEditors.SelectedIndexChanged += (sender, args) =>
@@ -111,21 +111,28 @@ namespace TabularEditor
             UI.ModelLoaded += (sender, args) => SyncRefreshHistoryModel();
             var workspaceTabControl = (ThemedTabControl)tabCodeEditors;
             workspaceTabControl.UseEditorTabStyle();
+            var otherTabs = new List<(string Id, TabPage Page)>
+            {
+                ("DaxQuery", pgDaxScript),
+                ("ExploreData", pgExploreData),
+                ("ModelDiagram", pgModelDiagram),
+                ("ModelOverview", pgModelOverview),
+                ("Lineage", pgLineage),
+                ("PivotTable", pgPivot),
+                ("RefreshHistory", pgRefreshHistory)
+            };
+            if (!Policies.Instance.DisableCSharpScripts)
+                otherTabs.Add(("CSharpScript", pgCSharpScript));
+            else
+                tabCodeEditors.TabPages.Remove(pgCSharpScript);
+
+            otherTabs.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Page.Text, b.Page.Text));
+
             var tabDefinitions = new List<(string Id, TabPage Page)>
             {
                 ("ExpressionEditor", pgExpressionEditor)
             };
-            if (!Policies.Instance.DisableCSharpScripts)
-                tabDefinitions.Add(("CSharpScript", pgCSharpScript));
-            else
-                tabCodeEditors.TabPages.Remove(pgCSharpScript);
-            tabDefinitions.Add(("DaxQuery", pgDaxScript));
-            tabDefinitions.Add(("ExploreData", pgExploreData));
-            tabDefinitions.Add(("ModelDiagram", pgModelDiagram));
-            tabDefinitions.Add(("ModelOverview", pgModelOverview));
-            tabDefinitions.Add(("Lineage", pgLineage));
-            tabDefinitions.Add(("PivotTable", pgPivot));
-            tabDefinitions.Add(("RefreshHistory", pgRefreshHistory));
+            tabDefinitions.AddRange(otherTabs);
             workspaceTabs = new WorkspaceTabManager(
                 workspaceTabControl,
                 tabDefinitions,

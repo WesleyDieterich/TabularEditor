@@ -20,9 +20,13 @@ namespace TabularEditor.TOMWrapper
             var tree = TabularModelHandler.Singleton.Tree;
 
             if (obj is Model) return null;
-            if (obj is Partition p) return p.Table.Partitions;
+            if (obj is Partition p) return p.Table?.Partitions;
             if (obj is KPI kpi) return kpi.Measure;
-            if (obj is CalculationItem ci) return ci.CalculationGroupTable.CalculationItems;
+            if (obj is CalculationItem ci) return ci.CalculationGroupTable?.CalculationItems;
+            if (obj is TablePermission tp) return tp.Role;
+            if (obj is Level lvl) return lvl.Hierarchy;
+            if (obj is Variation v) return v.Column;
+            if (obj is Calendar cal) return cal.Table?.Calendars;
 
             if(tree.Options.HasFlag(LogicalTreeOptions.AllObjectTypes))
             {
@@ -33,6 +37,7 @@ namespace TabularEditor.TOMWrapper
                 if (obj is Culture) return LogicalGroups.Singleton.Translations;
                 if (obj is Table) return LogicalGroups.Singleton.Tables;
                 if (obj is NamedExpression) return LogicalGroups.Singleton.Expressions;
+                if (obj is Function) return LogicalGroups.Singleton.Functions;
             }
 
             if (obj is IFolderObject)

@@ -410,6 +410,25 @@ namespace TabularEditor.UI.ModelDiagram
                 AppMessageBox.Show(FindForm(), "Relationships cannot be deleted in this model.", "Delete relationship", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+            var impacts = TabularEditor.UI.Dialogs.DeleteImpactAnalyzer.Analyze(handler.Model, relationships);
+            if (impacts.Count > 0)
+            {
+                var summary = relationships.Count == 1
+                    ? $"relationship \"{relationships[0].Name}\""
+                    : $"{relationships.Count} relationships";
+                using (var dlg = new TabularEditor.UI.Dialogs.DeleteImpactDialog(summary, relationships.Count, impacts))
+                {
+                    if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+                    TabularEditor.UI.Dialogs.DeleteImpactAnalyzer.ExecuteDeleteWithExtras(
+                        handler,
+                        relationships,
+                        dlg.AdditionalObjectsToDelete,
+                        relationships.Count == 1 ? "delete relationship" : "delete relationships");
+                }
+                Rebuild();
+                return;
+            }
+
             var text = relationships.Count == 1
                 ? $"Delete the relationship {relationships[0].Name}?"
                 : $"Delete {relationships.Count} relationships?";
