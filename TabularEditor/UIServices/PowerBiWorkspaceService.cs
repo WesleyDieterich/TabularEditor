@@ -172,6 +172,57 @@ namespace TabularEditor.UIServices
         }
     }
 
+    internal sealed class PowerBiReportItem
+    {
+        public string Id { get; }
+        public string Name { get; }
+        public string ReportType { get; }
+        public string DatasetId { get; }
+        public string WorkspaceId { get; }
+        public string WorkspaceName { get; }
+        public string WebUrl { get; }
+
+        public bool IsPaginated => string.Equals(ReportType, "PaginatedReport", StringComparison.OrdinalIgnoreCase);
+
+        public PowerBiReportItem(
+            string id,
+            string name,
+            string reportType,
+            string datasetId,
+            string workspaceId,
+            string workspaceName,
+            string webUrl)
+        {
+            Id = id ?? string.Empty;
+            Name = name ?? string.Empty;
+            ReportType = string.IsNullOrWhiteSpace(reportType) ? "PowerBIReport" : reportType;
+            DatasetId = datasetId ?? string.Empty;
+            WorkspaceId = workspaceId ?? string.Empty;
+            WorkspaceName = workspaceName ?? string.Empty;
+            WebUrl = webUrl ?? string.Empty;
+        }
+    }
+
+    internal sealed class PowerBiReportDiscoveryResult
+    {
+        public List<PowerBiReportItem> Reports { get; } = new List<PowerBiReportItem>();
+        public List<string> Warnings { get; } = new List<string>();
+        public int WorkspacesScanned { get; set; }
+    }
+
+    internal sealed class PowerBiReportExportResult
+    {
+        public byte[] Bytes { get; }
+        public string FailureReason { get; }
+        public bool Succeeded => Bytes != null && string.IsNullOrEmpty(FailureReason);
+
+        public PowerBiReportExportResult(byte[] bytes, string failureReason)
+        {
+            Bytes = bytes;
+            FailureReason = failureReason ?? string.Empty;
+        }
+    }
+
     internal sealed class PowerBiDatasetDatasource
     {
         public string Name { get; }
@@ -356,6 +407,293 @@ namespace TabularEditor.UIServices
                 : $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(workspaceId)}/datasets/{Uri.EscapeDataString(datasetId)}/datasources";
             var json = await GetJsonAsync(url, token, cancellation).ConfigureAwait(false);
             return ParseDatasourcesJson(json);
+        }
+
+        public async Task<List<PowerBiReportItem>> GetReportsInWorkspaceAsync(
+            string workspaceId,
+            string workspaceName,
+            CancellationToken cancellation = default)
+        {
+            if (string.IsNullOrWhiteSpace(workspaceId))
+                return new List<PowerBiReportItem>();
+
+            var token = await AcquireAccessTokenAsync().ConfigureAwait(false);
+            var url = $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(workspaceId)}/reports";
+            var json = await GetJsonAsync(url, token, cancellation).ConfigureAwait(false);
+            return ParseReportsJson(json, workspaceId, workspaceName);
+        }
+
+        public async Task<List<PowerBiDatasetDatasource>> GetReportDatasourcesAsync(
+            string workspaceId,
+            string reportId,
+            CancellationToken cancellation = default)
+        {
+            if (string.IsNullOrWhiteSpace(workspaceId) || string.IsNullOrWhiteSpace(reportId))
+                return new List<PowerBiDatasetDatasource>();
+
+            var token = await AcquireAccessTokenAsync().ConfigureAwait(false);
+            var url = $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(workspaceId)}/reports/{Uri.EscapeDataString(reportId)}/datasources";
+            var json = await GetJsonAsync(url, token, cancellation).ConfigureAwait(false);
+            return ParseDatasourcesJson(json);
+        }
+
+        public async Task<PowerBiReportDiscoveryResult> DiscoverConnectedReportsAsync(
+            string targetWorkspaceName,
+            string targetDatasetId,
+            string targetDatasetName,
+            Action<string> reportProgress = null,
+            CancellationToken cancellation = default)
+        {
+            var result = new PowerBiReportDiscoveryResult();
+            if (string.IsNullOrWhiteSpace(targetDatasetId))
+                return result;
+
+            reportProgress?.Invoke("Loading accessible workspaces...");
+            // Only shared workspaces via /v1.0/myorg/groups (My Workspace is intentionally excluded).
+            var workspaces = await GetWorkspacesAsync().ConfigureAwait(false);
+            cancellation.ThrowIfCancellationRequested();
+
+            result.WorkspacesScanned = workspaces.Count;
+            var concurrency = new SemaphoreSlim(3);
+            var sync = new object();
+            var completed = 0;
+
+            var tasks = workspaces.Select(async ws =>
+            {
+                await concurrency.WaitAsync(cancellation).ConfigureAwait(false);
+                try
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    List<PowerBiReportItem> reports;
+                    try
+                    {
+                        reports = await GetReportsInWorkspaceAsync(ws.Id, ws.Name, cancellation).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        lock (sync)
+                            result.Warnings.Add($"Workspace \"{ws.Name}\": could not list reports ({ex.Message})");
+                        return;
+                    }
+
+                    foreach (var report in reports)
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        if (!report.IsPaginated)
+                        {
+                            if (string.Equals(report.DatasetId, targetDatasetId, StringComparison.OrdinalIgnoreCase))
+                            {
+                                lock (sync)
+                                    result.Reports.Add(report);
+                            }
+                        }
+                        else
+                        {
+                            try
+                            {
+                                var datasources = await GetReportDatasourcesAsync(ws.Id, report.Id, cancellation).ConfigureAwait(false);
+                                if (PaginatedReportMatchesSemanticModel(datasources, targetWorkspaceName, targetDatasetId, targetDatasetName))
+                                {
+                                    lock (sync)
+                                        result.Reports.Add(report);
+                                }
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                throw;
+                            }
+                            catch (Exception ex)
+                            {
+                                lock (sync)
+                                    result.Warnings.Add($"Paginated report \"{report.Name}\" ({ws.Name}): could not read datasources ({ex.Message})");
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    var done = Interlocked.Increment(ref completed);
+                    reportProgress?.Invoke($"Scanning workspaces ({done}/{workspaces.Count})...");
+                    concurrency.Release();
+                }
+            }).ToList();
+
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+
+            result.Reports.Sort((a, b) =>
+            {
+                var wsCmp = StringComparer.CurrentCultureIgnoreCase.Compare(a.WorkspaceName, b.WorkspaceName);
+                return wsCmp != 0 ? wsCmp : StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name);
+            });
+            return result;
+        }
+
+        public async Task<PowerBiReportExportResult> ExportReportAsync(
+            PowerBiReportItem report,
+            long maxBytes = 100L * 1024 * 1024,
+            TimeSpan? timeout = null,
+            CancellationToken cancellation = default)
+        {
+            if (report == null || string.IsNullOrWhiteSpace(report.WorkspaceId) || string.IsNullOrWhiteSpace(report.Id))
+                return new PowerBiReportExportResult(null, "Invalid report identifier.");
+
+            var token = await AcquireAccessTokenAsync().ConfigureAwait(false);
+            var baseUrl = $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(report.WorkspaceId)}/reports/{Uri.EscapeDataString(report.Id)}/Export";
+            var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(60);
+
+            if (report.IsPaginated)
+                return await DownloadReportBytesAsync(baseUrl, token, maxBytes, effectiveTimeout, cancellation).ConfigureAwait(false);
+
+            // PowerBIReport: request thin LiveConnect layout first so XMLA-modified, Direct Lake,
+            // Incremental Refresh, and large models export cleanly without bundling DataModel.
+            var liveResult = await DownloadReportBytesAsync(baseUrl + "?downloadType=LiveConnect", token, maxBytes, effectiveTimeout, cancellation).ConfigureAwait(false);
+            if (liveResult.Succeeded || cancellation.IsCancellationRequested)
+                return liveResult;
+
+            // Fall back to plain Export only when LiveConnect returned HTTP 400 (e.g. non-live report).
+            if (liveResult.FailureReason.Contains("400"))
+            {
+                var fallback = await DownloadReportBytesAsync(baseUrl, token, maxBytes, effectiveTimeout, cancellation).ConfigureAwait(false);
+                if (fallback.Succeeded)
+                    return fallback;
+            }
+
+            return liveResult;
+        }
+
+        private async Task<PowerBiReportExportResult> DownloadReportBytesAsync(
+            string url,
+            string accessToken,
+            long maxBytes,
+            TimeSpan timeout,
+            CancellationToken cancellation)
+        {
+            const int maxRetries = 3;
+            for (var attempt = 0; ; attempt++)
+            {
+                using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+                {
+                    linked.CancelAfter(timeout);
+                    try
+                    {
+                        using (var request = new HttpRequestMessage(HttpMethod.Get, url))
+                        {
+                            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+                            using (var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false))
+                            {
+                                if ((int)response.StatusCode == 429 && attempt < maxRetries)
+                                {
+                                    var delay = GetRetryAfterDelay(response, attempt);
+                                    await Task.Delay(delay, cancellation).ConfigureAwait(false);
+                                    continue;
+                                }
+
+                                if (!response.IsSuccessStatusCode)
+                                    return new PowerBiReportExportResult(null, $"Export blocked or unsupported (HTTP {(int)response.StatusCode} {response.ReasonPhrase})");
+
+                                var contentLength = response.Content.Headers.ContentLength;
+                                if (contentLength.HasValue && contentLength.Value > maxBytes)
+                                    return new PowerBiReportExportResult(null, $"Skipped (exceeds {maxBytes / (1024 * 1024)} MB limit)");
+
+                                using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                                using (var ms = new MemoryStream())
+                                {
+                                    var buffer = new byte[81920];
+                                    long total = 0;
+                                    int read;
+                                    while ((read = await stream.ReadAsync(buffer, 0, buffer.Length, linked.Token).ConfigureAwait(false)) > 0)
+                                    {
+                                        total += read;
+                                        if (total > maxBytes)
+                                            return new PowerBiReportExportResult(null, $"Skipped (exceeds {maxBytes / (1024 * 1024)} MB limit)");
+                                        ms.Write(buffer, 0, read);
+                                    }
+                                    return new PowerBiReportExportResult(ms.ToArray(), null);
+                                }
+                            }
+                        }
+                    }
+                    catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+                    {
+                        return new PowerBiReportExportResult(null, $"Skipped (timed out after {(int)timeout.TotalSeconds}s)");
+                    }
+                }
+            }
+        }
+
+        internal static List<PowerBiReportItem> ParseReportsJson(string json, string workspaceId, string workspaceName)
+        {
+            var items = new List<PowerBiReportItem>();
+            if (string.IsNullOrWhiteSpace(json)) return items;
+
+            var root = JObject.Parse(json);
+            var values = root["value"] as JArray;
+            if (values == null) return items;
+
+            foreach (var token in values.OfType<JObject>())
+            {
+                var id = token["id"]?.Value<string>();
+                var name = token["name"]?.Value<string>();
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name))
+                    continue;
+
+                items.Add(new PowerBiReportItem(
+                    id: id,
+                    name: name,
+                    reportType: token["reportType"]?.Value<string>(),
+                    datasetId: token["datasetId"]?.Value<string>(),
+                    workspaceId: workspaceId,
+                    workspaceName: workspaceName,
+                    webUrl: token["webUrl"]?.Value<string>()));
+            }
+
+            return items;
+        }
+
+        internal static bool PaginatedReportMatchesSemanticModel(
+            IEnumerable<PowerBiDatasetDatasource> datasources,
+            string targetWorkspaceName,
+            string targetDatasetId,
+            string targetDatasetName)
+        {
+            if (datasources == null) return false;
+
+            foreach (var ds in datasources)
+            {
+                if (ds == null) continue;
+                var db = (ds.Database ?? string.Empty).Trim();
+                var server = (ds.Server ?? string.Empty).Trim();
+
+                // (a) Direct datasetId match
+                if (!string.IsNullOrWhiteSpace(targetDatasetId) &&
+                    string.Equals(db, targetDatasetId, StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                // (b) Native Power BI Semantic Model binding: sobe_wowvirtualserver-<datasetId>
+                if (!string.IsNullOrWhiteSpace(targetDatasetId) &&
+                    db.StartsWith("sobe_wowvirtualserver-", StringComparison.OrdinalIgnoreCase))
+                {
+                    var suffix = db.Substring("sobe_wowvirtualserver-".Length).Trim();
+                    if (string.Equals(suffix, targetDatasetId, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+
+                // (c) XMLA endpoint binding: powerbi://api.powerbi.com/v1.0/myorg/<workspaceName> + <datasetName>
+                if (!string.IsNullOrWhiteSpace(targetWorkspaceName) && !string.IsNullOrWhiteSpace(targetDatasetName))
+                {
+                    var wsFromServer = TryExtractWorkspaceNameFromXmla(server);
+                    if (!string.IsNullOrWhiteSpace(wsFromServer) &&
+                        string.Equals(wsFromServer, targetWorkspaceName, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(db, targetDatasetName, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+
+            return false;
         }
 
         internal static List<PowerBiDatasetDatasource> ParseDatasourcesJson(string json)

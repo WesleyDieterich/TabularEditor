@@ -74,5 +74,51 @@ namespace TabularEditor
             Assert.IsTrue(summary.DataSources.Any(d => d.Kind == "Sql" && d.Details == "sql01.corp.local / DW_Sales"));
             Assert.IsTrue(summary.DataSources.Any(d => d.Kind == "Web" && d.Details == "https://api.example.com/rates"));
         }
+
+        [TestMethod]
+        public void ParseReportsJsonDistinguishesNormalAndPaginatedReports()
+        {
+            const string json = @"{
+                ""value"": [
+                    { ""id"": ""r1"", ""name"": ""Sales Dashboard"", ""reportType"": ""PowerBIReport"", ""datasetId"": ""ds-123"" },
+                    { ""id"": ""r2"", ""name"": ""Invoice Print"", ""reportType"": ""PaginatedReport"" }
+                ]
+            }";
+
+            var reports = PowerBiWorkspaceService.ParseReportsJson(json, "ws-1", "Commercial");
+
+            Assert.AreEqual(2, reports.Count);
+            Assert.IsFalse(reports[0].IsPaginated);
+            Assert.AreEqual("ds-123", reports[0].DatasetId);
+            Assert.IsTrue(reports[1].IsPaginated);
+            Assert.AreEqual("", reports[1].DatasetId);
+        }
+
+        [TestMethod]
+        public void PaginatedReportMatchesNativeSobePrefixDirectIdAndXmlaEndpoint()
+        {
+            const string dsId = "a1b2c3d4-0000-1111-2222-333344445555";
+
+            // Native Power BI Semantic Model binding (pbiazure:// + sobe_wowvirtualserver-<datasetId>)
+            var nativeSources = new[]
+            {
+                new PowerBiDatasetDatasource("PBI", "AnalysisServices", "pbiazure://api.powerbi.com/", "sobe_wowvirtualserver-" + dsId, null, null, null)
+            };
+            Assert.IsTrue(PowerBiWorkspaceService.PaginatedReportMatchesSemanticModel(nativeSources, "BI Core", dsId, "Sales"));
+
+            // XMLA endpoint binding
+            var xmlaSources = new[]
+            {
+                new PowerBiDatasetDatasource("XMLA", "AnalysisServices", "powerbi://api.powerbi.com/v1.0/myorg/BI%20Core", "Sales", null, null, null)
+            };
+            Assert.IsTrue(PowerBiWorkspaceService.PaginatedReportMatchesSemanticModel(xmlaSources, "BI Core", dsId, "Sales"));
+
+            // Unrelated semantic model
+            var otherSources = new[]
+            {
+                new PowerBiDatasetDatasource("Other", "AnalysisServices", "pbiazure://api.powerbi.com/", "sobe_wowvirtualserver-99999999-9999-9999-9999-999999999999", null, null, null)
+            };
+            Assert.IsFalse(PowerBiWorkspaceService.PaginatedReportMatchesSemanticModel(otherSources, "BI Core", dsId, "Sales"));
+        }
     }
 }
