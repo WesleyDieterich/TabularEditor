@@ -1,12 +1,12 @@
-# Tabular Editor 1.2.1
+# Tabular Editor 1.3.0
 
-An independent fork of [Tabular Editor 2](https://github.com/TabularEditor/TabularEditor) for editing Power BI and Analysis Services tabular models. This fork adds a modern tabbed workspace for writing DAX, browsing Power BI workspaces, inspecting item lineage, exploring data, building pivot tables, editing relationships in a model diagram, and refreshing connected models.
+An independent fork of [Tabular Editor 2](https://github.com/TabularEditor/TabularEditor) for editing Power BI and Analysis Services tabular models. This fork adds a modern tabbed workspace for writing DAX, browsing Power BI workspaces, inspecting object lineage, analyzing report usage, tracking local version history, exploring data, building pivot tables, editing relationships in a model diagram, and refreshing connected models.
 
 ## Download
 
-- [Portable ZIP](https://github.com/WesleyDieterich/TabularEditor/releases/download/v1.2.1/TabularEditor.1.2.1.Portable.zip) — extract the archive and run `TabularEditor.exe`.
-- [Windows installer (MSI)](https://github.com/WesleyDieterich/TabularEditor/releases/download/v1.2.1/TabularEditor.1.2.1.Installer.msi)
-- [Release notes and SHA-256 checksums](https://github.com/WesleyDieterich/TabularEditor/releases/tag/v1.2.1)
+- [Portable ZIP](https://github.com/WesleyDieterich/TabularEditor/releases/download/v1.3.0/TabularEditor.1.3.0.Portable.zip) — extract the archive and run `TabularEditor.exe`.
+- [Windows installer (MSI)](https://github.com/WesleyDieterich/TabularEditor/releases/download/v1.3.0/TabularEditor.1.3.0.Installer.msi)
+- [Release notes and SHA-256 checksums](https://github.com/WesleyDieterich/TabularEditor/releases/tag/v1.3.0)
 
 The fork's downloads are unsigned. If a 2.x MSI installation is already present, uninstall it before installing this version with the MSI.
 
@@ -35,9 +35,17 @@ Sign in with your Microsoft account directly from the main toolbar (persisted ac
 - **Smart tree expansion**: Clearing the search box automatically restores the tree's pre-search expansion state. Right-click expandable nodes for **Expand**, **Collapse**, **Expand All**, and **Collapse All**.
 - **Streamlined editing**: Double-click to open an object in the Expression Editor (single-click updates Properties), `F2` or right-click **Rename** / **Edit** in the context menu.
 
-### Item Lineage
+### Object Lineage
 
-Drag measures, columns, tables, or **Shared Expressions** from the Model Explorer onto the **Item Lineage** canvas (or right-click and choose **Show Item Lineage**) to inspect upstream and downstream dependencies left-to-right across multiple tabs. Click any node to open a floating read-only DAX/M preview card with **Copy**, **Focus Lineage**, and **Edit in Expression Editor**. Supports Direct Lake / M partitions when tracing Shared Expressions.
+Drag measures, columns, tables, or **Shared Expressions** from the Model Explorer onto the **Object Lineage** canvas (or right-click and choose **Show Object Lineage**) to inspect upstream and downstream dependencies left-to-right across multiple tabs with unified lineage rules and overlap-free edge routing. Click any node to open a floating read-only DAX/M preview card with **Copy**, **Focus Lineage**, and **Edit in Expression Editor**. Supports Direct Lake / M partitions when tracing Shared Expressions.
+
+### Report Usage (preview)
+
+Analyze connected Power BI and Paginated (`.rdl`) reports across selected workspaces in parallel to identify **Direct**, **Indirect**, and **Unused** measures, columns, and tables — including Fabric PBIR / PBIR-Legacy definitions — with summary visuals and multi-select **Hide** / **Delete** actions in memory.
+
+### Local Version Control (preview)
+
+Automatically records local per-model version snapshots on every successful **Save** (`Ctrl+S`), with period filtering, accent-insensitive search, side-by-side color-coded **Before / After** diffs, and **surgical revert** of selected versions directly in memory (with conflict detection, Power BI governance checks, single `Ctrl+Z` undo, and pending-save review).
 
 ### DAX Query workspace
 
