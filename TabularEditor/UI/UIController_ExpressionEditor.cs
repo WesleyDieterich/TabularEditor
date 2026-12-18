@@ -482,5 +482,6 @@ namespace TabularEditor.UI
             activeExpressionTab == null || SaveExpressionTabs(new[] { activeExpressionTab });
 
         public bool ExpressionEditor_IsDirty => activeExpressionTab?.IsDirty == true;
+        public bool HasUnsavedExpressionDrafts => expressionTabs.Any(t => t.IsDirty);
     }
 }

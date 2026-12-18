@@ -48,6 +48,7 @@ namespace TabularEditor
         private ToolStripButton btnSignIn;
         private ToolStripLabel lblSignedInUser;
         private ToolStripButton btnSignOut;
+        private ToolStripButton btnPendingChanges;
         private bool showPropertiesPane;
         private FormWindowState lastVisibleWindowState = FormWindowState.Maximized;
 
@@ -146,6 +147,8 @@ namespace TabularEditor
                 });
             UI.ModelLoaded += (sender, args) => daxQueryTabs.ClearResults();
             UI.ModelLoaded += (sender, args) => exploreDataTabs.ClearResults();
+            InitPendingChangesButton();
+            actSave.Update += (sender, args) => UpdateSaveActionVisual();
             txtFilter.PlaceholderText = "Search...";
             txtFilter.ToolTipText = "Filter objects by name. Prefixes: ~ ranked closest match, * / ? wildcards, : Dynamic LINQ (press Enter).";
 
@@ -264,6 +267,100 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         internal int ToolbarIconSize => Math.Max(18, (int)Math.Round(18 * DeviceDpi / 96.0));
 
+        private IconKind? lastSaveIconKind;
+        private int lastSaveIconSize;
+        private bool lastSaveIconDark;
+
+        internal void UpdateSaveActionVisual(bool force = false)
+        {
+            if (IsDisposed || Disposing || actSave == null) return;
+
+            var hasPending = UI?.Handler?.HasUnsavedChanges == true;
+            var mode = UI?.File_SaveMode ?? default(ModelSourceType);
+            IconKind kind;
+            string baseTip;
+            switch (mode)
+            {
+                case ModelSourceType.Database:
+                    kind = hasPending ? IconKind.SaveToDBPending : IconKind.SaveToDB;
+                    baseTip = "Saves the changes to the connected database (Ctrl+S)";
+                    break;
+                case ModelSourceType.Folder:
+                    kind = hasPending ? IconKind.SaveFolderPending : IconKind.SaveFolder;
+                    baseTip = "Saves the changes back to the currently loaded model folder structure (Ctrl+S)";
+                    break;
+                case ModelSourceType.TMDL:
+                    kind = hasPending ? IconKind.SaveFolderPending : IconKind.SaveFolder;
+                    baseTip = "Saves the changes back to the currently loaded TMDL folder structure (Ctrl+S)";
+                    break;
+                case ModelSourceType.Pbit:
+                    kind = hasPending ? IconKind.SavePending : IconKind.Save;
+                    baseTip = "Saves the changes back to the currently loaded Power BI Template (Ctrl+S)";
+                    break;
+                default:
+                    kind = hasPending ? IconKind.SavePending : IconKind.Save;
+                    baseTip = "Saves the changes back to the currently loaded .bim file (Ctrl+S)";
+                    break;
+            }
+
+            var iconSize = ToolbarIconSize;
+            var dark = AppTheme.IsDark;
+            if (!force && lastSaveIconKind == kind && lastSaveIconSize == iconSize && lastSaveIconDark == dark)
+                return;
+
+            lastSaveIconKind = kind;
+            lastSaveIconSize = iconSize;
+            lastSaveIconDark = dark;
+            actSave.Image = ModernIcons.Get(kind, iconSize);
+            actSave.ToolTipText = hasPending ? baseTip + " • Unsaved changes pending" : baseTip;
+
+            if (btnPendingChanges != null)
+            {
+                btnPendingChanges.Enabled = UI?.Handler != null;
+                btnPendingChanges.Image = ModernIcons.Get(hasPending ? IconKind.PendingChangesActive : IconKind.PendingChanges, iconSize);
+                if (!hasPending)
+                {
+                    btnPendingChanges.ToolTipText = "Pending changes (none)";
+                }
+                else
+                {
+                    var count = UI.Handler.UndoManager.GetPendingChanges().Count;
+                    btnPendingChanges.ToolTipText = $"View pending changes ({count:N0} change{(count == 1 ? "" : "s")} not yet saved)";
+                }
+            }
+        }
+
+        private void InitPendingChangesButton()
+        {
+            btnPendingChanges = new ToolStripButton
+            {
+                Name = "btnPendingChanges",
+                AutoToolTip = false,
+                DisplayStyle = ToolStripItemDisplayStyle.Image,
+                ToolTipText = "Pending changes (none)",
+                Enabled = false,
+                Margin = btnSave.Margin,
+                Padding = btnSave.Padding,
+                ImageScaling = btnSave.ImageScaling,
+                Size = btnSave.Size
+            };
+            btnPendingChanges.Click += (sender, args) =>
+            {
+                if (UI?.Handler == null) return;
+                using (var dlg = new PendingChangesDialog(UI.Handler))
+                {
+                    dlg.ShowDialog(this);
+                }
+                UpdateSaveActionVisual(force: true);
+            };
+
+            var saveIdx = toolStrip2.Items.IndexOf(btnSave);
+            if (saveIdx >= 0)
+                toolStrip2.Items.Insert(saveIdx + 1, btnPendingChanges);
+            else
+                toolStrip2.Items.Add(btnPendingChanges);
+        }
+
         private void ApplyModernIcons()
         {
             var iconSize = ToolbarIconSize;
@@ -272,10 +369,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
             actOpenFile.Image = ModernIcons.Get(IconKind.OpenFile, iconSize);
             actOpenDB.Image = ModernIcons.Get(IconKind.OpenDatabase, iconSize);
-            var saveKind = UI?.File_SaveMode == ModelSourceType.Database ? IconKind.SaveToDB
-                : (UI?.File_SaveMode == ModelSourceType.Folder || UI?.File_SaveMode == ModelSourceType.TMDL) ? IconKind.SaveFolder
-                : IconKind.Save;
-            actSave.Image = ModernIcons.Get(saveKind, iconSize);
+            UpdateSaveActionVisual(force: true);
             actDeploy.Image = ModernIcons.Get(IconKind.Deploy, iconSize);
             actDelete.Image = ModernIcons.Get(IconKind.Delete, iconSize);
             actUndo.Image = ModernIcons.Get(IconKind.Undo, iconSize);

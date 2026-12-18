@@ -16,6 +16,22 @@ namespace TabularEditor.TOMWrapper.Undo
     /// stack of operations. Use "BeginBatch()" and "EndBatch()" to register batch of undoable operations that will be undone/redone together
     /// in a single batch.
     /// </summary>
+    public sealed class PendingChangeEntry
+    {
+        public int Index { get; }
+        public string Operation { get; }
+        public string Summary { get; }
+        public bool IsUndone { get; }
+
+        public PendingChangeEntry(int index, string operation, string summary, bool isUndone)
+        {
+            Index = index;
+            Operation = operation ?? string.Empty;
+            Summary = summary ?? string.Empty;
+            IsUndone = isUndone;
+        }
+    }
+
     public sealed class UndoManager
     {
         TabularModelHandler _handler;
@@ -75,6 +91,57 @@ namespace TabularEditor.TOMWrapper.Undo
                 if (_UndoStack.Count > checkPointCount && _UndoStack.Take(_UndoStack.Count - checkPointCount).All(u => u is UndoBatchAction uba && uba.Begin)) return true;
                 else return false;
             }
+        }
+
+        /// <summary>
+        /// Returns a structured list of changes accepted in the model since the last checkpoint (Save / Load).
+        /// </summary>
+        public List<PendingChangeEntry> GetPendingChanges()
+        {
+            var entries = new List<PendingChangeEntry>();
+            if (AtCheckpoint) return entries;
+
+            var seq = 1;
+            if (_UndoStack.Count > checkPointCount)
+            {
+                var safeCount = Math.Max(0, checkPointCount);
+                var pendingCount = _UndoStack.Count - safeCount;
+                var pendingActions = _UndoStack.Take(pendingCount).Reverse().ToList();
+                var batchNames = new Stack<string>();
+
+                foreach (var act in pendingActions)
+                {
+                    if (act is UndoBatchAction batchAct)
+                    {
+                        if (batchAct.Begin)
+                            batchNames.Push(batchAct.ActionName);
+                        else if (batchNames.Count > 0)
+                            batchNames.Pop();
+                        continue;
+                    }
+
+                    var op = batchNames.Count > 0 && !string.IsNullOrWhiteSpace(batchNames.Peek())
+                        ? batchNames.Peek()
+                        : act.ActionName;
+                    entries.Add(new PendingChangeEntry(seq++, op, act.GetSummary(), isUndone: false));
+                }
+            }
+            else if (_UndoStack.Count < checkPointCount)
+            {
+                var undoneCount = Math.Min(_RedoStack.Count, checkPointCount - _UndoStack.Count);
+                foreach (var act in _RedoStack.Take(undoneCount))
+                {
+                    if (act is UndoBatchAction) continue;
+                    entries.Add(new PendingChangeEntry(seq++, "Undone: " + act.ActionName, act.GetSummary(), isUndone: true));
+                }
+            }
+
+            if (entries.Count == 0 && !AtCheckpoint)
+            {
+                entries.Add(new PendingChangeEntry(seq++, "Metadata change", "Model has unsaved metadata or annotation changes.", isUndone: false));
+            }
+
+            return entries;
         }
 
         /// <summary>

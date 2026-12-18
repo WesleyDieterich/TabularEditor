@@ -14,8 +14,13 @@ namespace TabularEditor.UI
         OpenFile,
         OpenDatabase,
         Save,
+        SavePending,
         SaveToDB,
+        SaveToDBPending,
         SaveFolder,
+        SaveFolderPending,
+        PendingChanges,
+        PendingChangesActive,
         Deploy,
         Delete,
         Accept,
@@ -238,6 +243,8 @@ namespace TabularEditor.UI
             switch (kind)
             {
                 case IconKind.OpenFile:
+                    DrawOpenFolder(g, p.Amber);
+                    break;
                 case IconKind.FolderOpen:
                     DrawFolder(g, p.Amber, open: true);
                     break;
@@ -263,13 +270,28 @@ namespace TabularEditor.UI
                     DrawCube(g, p.Blue, p.Teal);
                     break;
                 case IconKind.Save:
-                    DrawSave(g, p.Blue, p.Neutral, badge: null);
+                    DrawSave(g, p.Neutral, p.Muted, p.Surface, pending: false, pendingDot: p.Amber);
+                    break;
+                case IconKind.SavePending:
+                    DrawSave(g, p.Blue, p.Neutral, p.Surface, pending: true, pendingDot: p.Amber);
                     break;
                 case IconKind.SaveToDB:
-                    DrawSave(g, p.Blue, p.Neutral, badge: p.Teal);
+                    DrawSave(g, p.Neutral, p.Muted, p.Surface, pending: false, pendingDot: p.Amber, subAccent: p.Teal);
+                    break;
+                case IconKind.SaveToDBPending:
+                    DrawSave(g, p.Blue, p.Neutral, p.Surface, pending: true, pendingDot: p.Amber, subAccent: p.Teal);
                     break;
                 case IconKind.SaveFolder:
-                    DrawSave(g, p.Blue, p.Neutral, badge: p.Amber);
+                    DrawSave(g, p.Neutral, p.Muted, p.Surface, pending: false, pendingDot: p.Amber, subAccent: p.Amber);
+                    break;
+                case IconKind.SaveFolderPending:
+                    DrawSave(g, p.Blue, p.Neutral, p.Surface, pending: true, pendingDot: p.Amber, subAccent: p.Amber);
+                    break;
+                case IconKind.PendingChanges:
+                    DrawPendingChanges(g, p.Neutral, p.Muted, p.Surface, active: false, dotColor: p.Amber);
+                    break;
+                case IconKind.PendingChangesActive:
+                    DrawPendingChanges(g, p.Blue, p.Neutral, p.Surface, active: true, dotColor: p.Amber);
                     break;
                 case IconKind.Deploy:
                     DrawDeploy(g, p.Blue, p.Teal);
@@ -591,10 +613,37 @@ namespace TabularEditor.UI
             }
         }
 
+        private static void DrawOpenFolder(Graphics g, Color color)
+        {
+            var back = new[]
+            {
+                new PointF(2.0f, 3.6f), new PointF(5.9f, 3.6f), new PointF(7.2f, 5.1f),
+                new PointF(12.6f, 5.1f), new PointF(12.6f, 7.2f), new PointF(2.0f, 7.2f)
+            };
+            var front = new[]
+            {
+                new PointF(3.2f, 7.1f), new PointF(14.0f, 7.1f), new PointF(12.7f, 12.6f), new PointF(2.0f, 12.6f)
+            };
+
+            using (var backFill = new SolidBrush(Color.FromArgb(30, color)))
+            using (var frontFill = new SolidBrush(Color.FromArgb(62, color)))
+            using (var pen = Stroke(color, 1.15f))
+            {
+                g.FillPolygon(backFill, back);
+                g.DrawLines(pen, new[]
+                {
+                    new PointF(2.0f, 12.4f), new PointF(2.0f, 3.6f), new PointF(5.9f, 3.6f),
+                    new PointF(7.2f, 5.1f), new PointF(12.6f, 5.1f), new PointF(12.6f, 7.1f)
+                });
+                g.FillPolygon(frontFill, front);
+                g.DrawPolygon(pen, front);
+            }
+        }
+
         private static void DrawFolder(Graphics g, Color color, bool open)
         {
             using (var fill = new SolidBrush(Color.FromArgb(46, color)))
-            using (var pen = Stroke(color, 1.3f))
+            using (var pen = Stroke(color, 1.2f))
             {
                 var body = new[]
                 {
@@ -610,19 +659,21 @@ namespace TabularEditor.UI
 
         private static void DrawCube(Graphics g, Color primary, Color accent)
         {
-            var top = new PointF(8f, 2.2f);
-            var right = new PointF(13.2f, 5.1f);
-            var bottomRight = new PointF(13.2f, 10.9f);
-            var bottom = new PointF(8f, 13.8f);
-            var bottomLeft = new PointF(2.8f, 10.9f);
-            var left = new PointF(2.8f, 5.1f);
-            var center = new PointF(8f, 8f);
+            var top = new PointF(8f, 2.3f);
+            var right = new PointF(13.1f, 5.1f);
+            var bottomRight = new PointF(13.1f, 10.9f);
+            var bottom = new PointF(8f, 13.7f);
+            var bottomLeft = new PointF(2.9f, 10.9f);
+            var left = new PointF(2.9f, 5.1f);
+            var center = new PointF(8f, 7.9f);
 
-            using (var topBrush = new SolidBrush(Color.FromArgb(65, accent)))
+            using (var topBrush = new SolidBrush(Color.FromArgb(72, primary)))
                 g.FillPolygon(topBrush, new[] { top, right, center, left });
-            using (var sideBrush = new SolidBrush(Color.FromArgb(35, primary)))
-                g.FillPolygon(sideBrush, new[] { left, center, bottom, bottomLeft });
-            using (var pen = Stroke(primary, 1.3f))
+            using (var leftBrush = new SolidBrush(Color.FromArgb(26, primary)))
+                g.FillPolygon(leftBrush, new[] { left, center, bottom, bottomLeft });
+            using (var rightBrush = new SolidBrush(Color.FromArgb(46, accent)))
+                g.FillPolygon(rightBrush, new[] { right, bottomRight, bottom, center });
+            using (var pen = Stroke(primary, 1.15f))
             {
                 g.DrawPolygon(pen, new[] { top, right, bottomRight, bottom, bottomLeft, left });
                 g.DrawLine(pen, left, center);
@@ -631,28 +682,68 @@ namespace TabularEditor.UI
             }
         }
 
-        private static void DrawSave(Graphics g, Color accent, Color neutral, Color? badge)
+        private static void DrawSave(Graphics g, Color outline, Color detail, Color surface, bool pending, Color pendingDot, Color? subAccent = null)
         {
-            using (var fill = new SolidBrush(Color.FromArgb(40, accent)))
-            using (var pen = Stroke(accent, 1.3f))
+            var body = new[]
             {
-                var body = new[]
-                {
-                    new PointF(2.6f, 2.6f), new PointF(11.2f, 2.6f), new PointF(13.4f, 4.8f),
-                    new PointF(13.4f, 13.4f), new PointF(2.6f, 13.4f)
-                };
+                new PointF(2.6f, 2.6f), new PointF(10.8f, 2.6f), new PointF(13.4f, 5.2f),
+                new PointF(13.4f, 13.4f), new PointF(2.6f, 13.4f)
+            };
+
+            using (var fill = new SolidBrush(Color.FromArgb(pending ? 64 : 24, outline)))
+            using (var pen = Stroke(outline, 1.15f))
+            {
                 g.FillPolygon(fill, body);
                 g.DrawPolygon(pen, body);
             }
-            using (var pen = Stroke(neutral, 1.2f))
+
+            // Top shutter & bottom label
+            using (var detailPen = Stroke(pending ? outline : detail, 1.05f))
             {
-                g.DrawRectangle(pen, 5.2f, 2.6f, 4.8f, 3.4f);
-                g.DrawRectangle(pen, 4.8f, 8.8f, 6.4f, 4.6f);
+                g.DrawRectangle(detailPen, 5.0f, 2.6f, 4.4f, 3.2f);
+                g.DrawRectangle(detailPen, 4.6f, 8.6f, 6.8f, 4.8f);
             }
-            if (badge.HasValue)
+
+            // Subtle target accent line inside bottom label when saving to DB / Folder
+            if (subAccent.HasValue)
             {
-                using (var brush = new SolidBrush(badge.Value))
-                    g.FillEllipse(brush, 10.0f, 9.6f, 4.4f, 4.4f);
+                using (var accentPen = Stroke(subAccent.Value, 1.25f))
+                    g.DrawLine(accentPen, 5.9f, 10.9f, 10.1f, 10.9f);
+            }
+
+            // Pending unsaved-changes notification dot in top-right with crisp halo cutout
+            if (pending)
+            {
+                using (var halo = new SolidBrush(surface))
+                    g.FillEllipse(halo, 9.6f, 0.8f, 5.8f, 5.8f);
+                using (var dot = new SolidBrush(pendingDot))
+                    g.FillEllipse(dot, 10.6f, 1.8f, 3.8f, 3.8f);
+            }
+        }
+
+        private static void DrawPendingChanges(Graphics g, Color primary, Color detail, Color surface, bool active, Color dotColor)
+        {
+            // Clean document / change-list frame matching Save icon dimensions (2.6..13.4)
+            using (var fill = new SolidBrush(Color.FromArgb(active ? 50 : 20, primary)))
+            using (var pen = Stroke(primary, 1.15f))
+            {
+                g.FillRectangle(fill, 2.6f, 2.6f, 10.8f, 10.8f);
+                g.DrawRectangle(pen, 2.6f, 2.6f, 10.8f, 10.8f);
+            }
+
+            using (var linePen = Stroke(active ? primary : detail, 1.15f))
+            {
+                g.DrawLine(linePen, 4.8f, 5.6f, 11.2f, 5.6f);
+                g.DrawLine(linePen, 4.8f, 8.2f, 11.2f, 8.2f);
+                g.DrawLine(linePen, 4.8f, 10.8f, 9.2f, 10.8f);
+            }
+
+            if (active)
+            {
+                using (var halo = new SolidBrush(surface))
+                    g.FillEllipse(halo, 9.6f, 0.8f, 5.8f, 5.8f);
+                using (var dot = new SolidBrush(dotColor))
+                    g.FillEllipse(dot, 10.6f, 1.8f, 3.8f, 3.8f);
             }
         }
 

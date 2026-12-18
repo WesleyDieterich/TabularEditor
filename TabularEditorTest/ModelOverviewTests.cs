@@ -547,5 +547,28 @@ namespace TabularEditor
             Assert.AreEqual(1, model.Relationships.Count);
             Assert.IsTrue(sales.Measures.Contains("Shipped Sales"));
         }
+
+        [TestMethod]
+        public void UndoManagerGetPendingChangesListsAcceptedChangesSinceCheckpointAndClearsOnRollback()
+        {
+            var handler = new TabularModelHandler(1500);
+            var model = handler.Model;
+            var sales = model.AddTable("Sales");
+            sales.AddDataColumn("Amount");
+            handler.UndoManager.SetCheckpoint();
+
+            Assert.AreEqual(0, handler.UndoManager.GetPendingChanges().Count);
+
+            var m = sales.AddMeasure("Total", "SUM(Sales[Amount])");
+            m.FormatString = "#,0.00";
+
+            var pending = handler.UndoManager.GetPendingChanges();
+            Assert.IsTrue(pending.Count >= 2, "Expected at least 2 pending changes after adding measure and changing FormatString.");
+            Assert.IsTrue(pending.Any(p => p.Summary.IndexOf("Total", StringComparison.OrdinalIgnoreCase) >= 0));
+
+            handler.UndoManager.Rollback(toCheckPoint: true);
+            Assert.AreEqual(0, handler.UndoManager.GetPendingChanges().Count);
+            Assert.IsFalse(sales.Measures.Contains("Total"));
+        }
     }
 }
