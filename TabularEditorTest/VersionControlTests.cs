@@ -149,5 +149,67 @@ namespace TabularEditor
             brokenService.RecordSave(handler, null, filePath, "File");
             Assert.IsFalse(string.IsNullOrWhiteSpace(brokenService.LastWarning));
         }
+
+        [TestMethod]
+        public void FilterByPeriodAndAccentInsensitiveSearchReturnsNewestFirst()
+        {
+            var nowLocal = new DateTime(2026, 12, 18, 15, 0, 0, DateTimeKind.Local);
+            var e1 = new VersionEntry
+            {
+                Id = "today",
+                TimestampUtc = new DateTime(2026, 12, 18, 14, 0, 0, DateTimeKind.Local).ToUniversalTime(),
+                Summary = "Updated Calendário"
+            };
+            var e2 = new VersionEntry
+            {
+                Id = "yesterday",
+                TimestampUtc = new DateTime(2026, 12, 17, 14, 30, 0, DateTimeKind.Local).ToUniversalTime(),
+                Summary = "Sales measure",
+                Changes = { new VersionObjectChange { ObjectName = "Receita Líquida", TableName = "Vendas", ObjectKind = "Measure" } }
+            };
+            var e3 = new VersionEntry
+            {
+                Id = "old",
+                TimestampUtc = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Local).ToUniversalTime(),
+                Summary = "Old change"
+            };
+            var all = new[] { e3, e1, e2 };
+
+            var todayOnly = VersionHistoryFilter.Filter(all, VersionPeriodPreset.Today, null, null, null, nowLocal);
+            Assert.AreEqual(1, todayOnly.Count);
+            Assert.AreEqual("today", todayOnly[0].Id);
+
+            var custom = VersionHistoryFilter.Filter(all, VersionPeriodPreset.Custom, new DateTime(2026, 12, 17), new DateTime(2026, 12, 17), null, nowLocal);
+            Assert.AreEqual(1, custom.Count);
+            Assert.AreEqual("yesterday", custom[0].Id);
+
+            var searchAccent = VersionHistoryFilter.Filter(all, VersionPeriodPreset.All, null, null, "calendario", nowLocal);
+            Assert.AreEqual(1, searchAccent.Count);
+            Assert.AreEqual("today", searchAccent[0].Id);
+
+            var searchObj = VersionHistoryFilter.Filter(all, VersionPeriodPreset.All, null, null, "liquida", nowLocal);
+            Assert.AreEqual(1, searchObj.Count);
+            Assert.AreEqual("yesterday", searchObj[0].Id);
+        }
+
+        [TestMethod]
+        public void ClearCurrentModelHistoryDeletesOnlyActiveModelFile()
+        {
+            var store = new VersionHistoryStore(tempDir);
+            var keyA = "file:c:\\models\\a.bim";
+            var keyB = "file:c:\\models\\b.bim";
+            store.Append(keyA, "A", new VersionEntry { Id = "a1", TimestampUtc = DateTime.UtcNow, Summary = "A" });
+            store.Append(keyB, "B", new VersionEntry { Id = "b1", TimestampUtc = DateTime.UtcNow, Summary = "B" });
+
+            var handler = new TabularModelHandler(1500);
+            var svc = new VersionHistoryService(store);
+            svc.OnModelLoaded(handler, null, @"c:\models\a.bim");
+            Assert.AreEqual(1, svc.Entries.Count);
+
+            svc.ClearCurrentModelHistory();
+            Assert.AreEqual(0, svc.Entries.Count);
+            Assert.AreEqual(0, store.Load(keyA).Entries.Count);
+            Assert.AreEqual(1, store.Load(keyB).Entries.Count, "Other model's history must remain untouched.");
+        }
     }
 }

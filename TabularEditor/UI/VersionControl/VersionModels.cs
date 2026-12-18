@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Text;
 using TabularEditor.TOMWrapper;
 
 namespace TabularEditor.UI.VersionControl
@@ -542,6 +544,122 @@ namespace TabularEditor.UI.VersionControl
             var sampleNames = changes.Take(3).Select(c => c.ObjectName).ToList();
             var preview = string.Join(", ", sampleNames) + (changes.Count > 3 ? $" (+{changes.Count - 3})" : "");
             return $"{string.Join(", ", parts)} · {preview}";
+        }
+    }
+
+    internal enum VersionPeriodPreset
+    {
+        All,
+        Today,
+        Last7Days,
+        Last30Days,
+        Custom
+    }
+
+    internal static class VersionHistoryFilter
+    {
+        public static List<VersionEntry> Filter(
+            IEnumerable<VersionEntry> entries,
+            VersionPeriodPreset period,
+            DateTime? customFromLocalDate,
+            DateTime? customToLocalDate,
+            string searchText,
+            DateTime? nowLocal = null)
+        {
+            if (entries == null) return new List<VersionEntry>();
+
+            var today = (nowLocal ?? DateTime.Now).Date;
+            DateTime? minDate = null;
+            DateTime? maxDate = null;
+
+            switch (period)
+            {
+                case VersionPeriodPreset.Today:
+                    minDate = today;
+                    maxDate = today;
+                    break;
+                case VersionPeriodPreset.Last7Days:
+                    minDate = today.AddDays(-6);
+                    maxDate = today;
+                    break;
+                case VersionPeriodPreset.Last30Days:
+                    minDate = today.AddDays(-29);
+                    maxDate = today;
+                    break;
+                case VersionPeriodPreset.Custom:
+                    minDate = customFromLocalDate?.Date;
+                    maxDate = customToLocalDate?.Date;
+                    if (minDate.HasValue && maxDate.HasValue && minDate.Value > maxDate.Value)
+                    {
+                        var tmp = minDate;
+                        minDate = maxDate;
+                        maxDate = tmp;
+                    }
+                    break;
+            }
+
+            var normSearch = Normalize(searchText);
+            var results = new List<VersionEntry>();
+
+            foreach (var entry in entries)
+            {
+                if (entry == null) continue;
+
+                var localDate = entry.TimestampUtc.Kind == DateTimeKind.Utc
+                    ? entry.TimestampUtc.ToLocalTime().Date
+                    : entry.TimestampUtc.Date;
+
+                if (minDate.HasValue && localDate < minDate.Value) continue;
+                if (maxDate.HasValue && localDate > maxDate.Value) continue;
+
+                if (!string.IsNullOrEmpty(normSearch) && !MatchesSearch(entry, normSearch))
+                    continue;
+
+                results.Add(entry);
+            }
+
+            results.Sort((a, b) => b.TimestampUtc.CompareTo(a.TimestampUtc));
+            return results;
+        }
+
+        private static bool MatchesSearch(VersionEntry entry, string normSearch)
+        {
+            if (ContainsNormalized(entry.Summary, normSearch) ||
+                ContainsNormalized(entry.SaveTarget, normSearch))
+                return true;
+
+            if (entry.Changes != null)
+            {
+                foreach (var c in entry.Changes)
+                {
+                    if (ContainsNormalized(c.ObjectName, normSearch) ||
+                        ContainsNormalized(c.OldObjectName, normSearch) ||
+                        ContainsNormalized(c.TableName, normSearch) ||
+                        ContainsNormalized(c.ObjectKind, normSearch))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool ContainsNormalized(string value, string normSearch)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            return Normalize(value).IndexOf(normSearch, StringComparison.Ordinal) >= 0;
+        }
+
+        internal static string Normalize(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+            var decomposed = text.Trim().Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder(decomposed.Length);
+            for (var i = 0; i < decomposed.Length; i++)
+            {
+                if (CharUnicodeInfo.GetUnicodeCategory(decomposed[i]) != UnicodeCategory.NonSpacingMark)
+                    sb.Append(char.ToLowerInvariant(decomposed[i]));
+            }
+            return sb.ToString();
         }
     }
 }
