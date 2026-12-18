@@ -456,6 +456,17 @@ namespace TabularEditor
             Assert.AreEqual("SUM(Sales[Amt])", handler.Model.Tables["Sales"].Measures["Total"].Expression, "Child measure edit must also be reverted after parent table rename.");
         }
 
+        [TestMethod]
+        public void VersionControlViewConstructsCleanlyWithoutSplitterException()
+        {
+            using (var view = new VersionControlView(new VersionHistoryService(new VersionHistoryStore(tempDir)), () => null))
+            {
+                Assert.IsNotNull(view);
+                view.RefreshView();
+                view.ApplyTheme();
+            }
+        }
+
         private static void SetGovernanceMode(TabularModelHandler handler, TOMWrapper.PowerBI.PowerBIGovernanceMode mode, bool updateFromAnnotations)
         {
             var govProp = typeof(TabularModelHandler).GetProperty("PowerBIGovernance",

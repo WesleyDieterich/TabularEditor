@@ -40,17 +40,13 @@ namespace TabularEditor.UI.VersionControl
         {
             Dock = DockStyle.Fill,
             Orientation = Orientation.Horizontal,
-            SplitterWidth = 5,
-            Panel1MinSize = 110,
-            Panel2MinSize = 130
+            SplitterWidth = 5
         };
         private readonly SplitContainer detailSplit = new SplitContainer
         {
             Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
-            SplitterWidth = 5,
-            Panel1MinSize = 200,
-            Panel2MinSize = 220
+            SplitterWidth = 5
         };
 
         private readonly DataGridView versionsGrid = CreateReadOnlyGrid();
@@ -219,7 +215,11 @@ namespace TabularEditor.UI.VersionControl
             splitInitialized = true;
             try
             {
+                mainSplit.Panel1MinSize = 110;
+                mainSplit.Panel2MinSize = 130;
                 mainSplit.SplitterDistance = Math.Max(mainSplit.Panel1MinSize, mainSplit.Height * 45 / 100);
+                detailSplit.Panel1MinSize = 200;
+                detailSplit.Panel2MinSize = 220;
                 detailSplit.SplitterDistance = Math.Max(detailSplit.Panel1MinSize, detailSplit.Width * 52 / 100);
             }
             catch { }
