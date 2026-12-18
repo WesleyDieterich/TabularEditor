@@ -210,6 +210,7 @@ namespace TabularEditor.UI
                     if (result != DialogResult.Yes) return;
                 }
                 Handler.RefreshTom();
+                VersionHistory.OnExternalRefresh(Handler);
                 UpdateUIText();
             }));
         }
@@ -261,6 +262,7 @@ namespace TabularEditor.UI
                     CL1571TranslationsCheck();
                     Handler.Model.UpdateDeploymentMetadata(DeploymentModeMetadata.SaveUI);
                     Handler.SaveDB();
+                    VersionHistory.RecordSave(Handler, LocalInstance, File_Current, "Database");
                 }
                 catch (Exception e)
                 {

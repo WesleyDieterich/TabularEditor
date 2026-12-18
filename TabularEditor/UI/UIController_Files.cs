@@ -255,6 +255,7 @@ namespace TabularEditor.UI
                                 File_Directory = FileSystemHelper.DirectoryFromPath(File_Current);
                                 File_LastWrite = File.GetLastWriteTime(File_Current);
                                 File_SaveMode = dialog.FileType == "pbit" ? ModelSourceType.Pbit : ModelSourceType.File;
+                                VersionHistory.RecordSave(Handler, LocalInstance, File_Current, dialog.FileType == "pbit" ? "Pbit" : "File");
                             }
                         }
                         catch (Exception e)
@@ -332,6 +333,7 @@ namespace TabularEditor.UI
                                 File_Current = dialog.FileName;
                                 File_Directory = FileSystemHelper.DirectoryFromPath(File_Current);
                                 File_LastWrite = GetLastDirChange(File_Current);
+                                VersionHistory.RecordSave(Handler, LocalInstance, File_Current, File_SaveMode == ModelSourceType.TMDL ? "TMDL" : "Folder");
                             }
                         }
                         catch  (Exception e)
@@ -382,6 +384,7 @@ namespace TabularEditor.UI
                         {
                             Handler.Save(File_Current, File_SaveMode == ModelSourceType.TMDL ? SaveFormat.TMDL : SaveFormat.TabularEditorFolder, null, true, true);
                             File_LastWrite = GetLastDirChange(File_Current);
+                            VersionHistory.RecordSave(Handler, LocalInstance, File_Current, File_SaveMode == ModelSourceType.TMDL ? "TMDL" : "Folder");
                             if (Handler.SerializeOptions.AlsoSaveAsBim)
                             {
                                 try
@@ -415,6 +418,7 @@ namespace TabularEditor.UI
                             else
                                 Handler.Save(File_Current, SaveFormat.ModelSchemaOnly, null, true, true);
                                 File_LastWrite = File.GetLastWriteTime(File_Current);
+                            VersionHistory.RecordSave(Handler, LocalInstance, File_Current, File_SaveMode == ModelSourceType.Pbit ? "Pbit" : "File");
                         }
                         catch (Exception e)
                         {

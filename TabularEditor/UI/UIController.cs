@@ -13,6 +13,7 @@ using TabularEditor.TOMWrapper.Serialization;
 using TabularEditor.TOMWrapper.Utils;
 using TabularEditor.UI.Actions;
 using TabularEditor.UI.Dialogs;
+using TabularEditor.UI.VersionControl;
 using TabularEditor.UIServices;
 
 namespace TabularEditor.UI
@@ -29,6 +30,7 @@ namespace TabularEditor.UI
         public readonly MarkAsDateTableForm MarkAsDateTableDialog = new MarkAsDateTableForm();
 
         public event EventHandler ModelLoaded;
+        internal VersionHistoryService VersionHistory { get; } = new VersionHistoryService();
 
         public TabularModelHandler Handler { get; private set; }
         public TabularUITree TreeModel { get; private set; }
@@ -351,6 +353,7 @@ namespace TabularEditor.UI
 
         protected void OnModelLoaded()
         {
+            VersionHistory.OnModelLoaded(Handler, LocalInstance, File_Current);
             ModelLoaded?.Invoke(this, new EventArgs());
         }
 
@@ -365,6 +368,7 @@ namespace TabularEditor.UI
             UI.TreeView.SelectedNode = null;
             UI.TreeView.Model = null;
             RefreshInfoColumnsVisibility();
+            VersionHistory.OnModelClosed();
             UI.TreeView.Refresh();
             TreeView_SelectionChanged(null, new EventArgs());
             UI.PropertyGrid.Refresh();

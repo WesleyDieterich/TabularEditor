@@ -9,6 +9,7 @@ using TabularEditor.UI.Actions;
 using TabularEditor.UI.Lineage;
 using TabularEditor.UI.ModelDiagram;
 using TabularEditor.UI.ModelOverview;
+using TabularEditor.UI.VersionControl;
 using TabularEditor.UI.Dialogs;
 using TabularEditor.UIServices;
 using System.Collections.Generic;
@@ -39,6 +40,8 @@ namespace TabularEditor
         private readonly TabPage pgRefreshHistory;
         private readonly ModelOverviewView modelOverview;
         private readonly TabPage pgModelOverview;
+        private readonly VersionControlView versionControlView;
+        private readonly TabPage pgVersionControl;
         private readonly WorkspaceTabManager workspaceTabs;
         private readonly PowerBiWorkspaceService powerBiService;
         private readonly PowerBiBrowserPanel powerBiBrowser;
@@ -99,6 +102,10 @@ namespace TabularEditor
             pgModelOverview = new TabPage("Report Usage (preview)");
             pgModelOverview.Controls.Add(modelOverview);
             tabCodeEditors.TabPages.Add(pgModelOverview);
+            versionControlView = new VersionControlView(UI.VersionHistory, () => UI.Handler);
+            pgVersionControl = new TabPage("Version Control");
+            pgVersionControl.Controls.Add(versionControlView);
+            tabCodeEditors.TabPages.Add(pgVersionControl);
             tabCodeEditors.SelectedIndexChanged += (sender, args) =>
             {
                 if (tabCodeEditors.SelectedTab == pgRefreshHistory)
@@ -118,6 +125,7 @@ namespace TabularEditor
                 ("ExploreData", pgExploreData),
                 ("ModelDiagram", pgModelDiagram),
                 ("ModelOverview", pgModelOverview),
+                ("VersionControl", pgVersionControl),
                 ("Lineage", pgLineage),
                 ("PivotTable", pgPivot),
                 ("RefreshHistory", pgRefreshHistory)
@@ -255,6 +263,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             exploreDataTabs.ApplyTheme();
             refreshHistory.ApplyTheme();
             modelOverview.ApplyTheme();
+            versionControlView.ApplyTheme();
             workspaceTabs.ApplyTheme();
             powerBiBrowser?.ApplyTheme();
             txtFilter.ApplyTheme();
