@@ -103,7 +103,7 @@ namespace TabularEditor
             pgModelOverview.Controls.Add(modelOverview);
             tabCodeEditors.TabPages.Add(pgModelOverview);
             versionControlView = new VersionControlView(UI.VersionHistory, () => UI.Handler);
-            pgVersionControl = new TabPage("Version Control");
+            pgVersionControl = new TabPage("Version Control (preview)");
             pgVersionControl.Controls.Add(versionControlView);
             tabCodeEditors.TabPages.Add(pgVersionControl);
             tabCodeEditors.SelectedIndexChanged += (sender, args) =>

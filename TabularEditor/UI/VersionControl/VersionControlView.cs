@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 using TabularEditor.TOMWrapper;
@@ -22,9 +24,18 @@ namespace TabularEditor.UI.VersionControl
         private readonly Label lblTo = new Label { Text = "To:", AutoSize = true, Visible = false };
         private readonly DateTimePicker dtpTo = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 104, Visible = false };
         private readonly ModernSearchBox txtSearch = new ModernSearchBox("Filter by object, table, or summary...");
-        private readonly ModernButton btnRevert = new ModernButton("Revert Period…", primary: true) { Enabled = false };
+        private readonly ModernButton btnRevert = new ModernButton("Revert Selected…", primary: true) { Enabled = false };
         private readonly ModernButton btnClearHistory = new ModernButton("Clear History…", primary: false) { Enabled = false };
         private readonly Label summaryLabel = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
+        private readonly Label localNoticeBanner = new Label
+        {
+            Dock = DockStyle.Top,
+            AutoSize = false,
+            Height = 26,
+            Text = "ℹ  Local history only — changes are saved locally on this machine when you Save in Tabular Editor. Changes made outside Tabular Editor are not tracked.",
+            TextAlign = ContentAlignment.MiddleLeft,
+            Padding = new Padding(12, 0, 12, 0)
+        };
         private readonly Label statusBanner = new Label { Dock = DockStyle.Bottom, AutoSize = true, Visible = false, Padding = new Padding(12, 5, 12, 5) };
 
         private readonly Label emptyStateLabel = new Label
@@ -53,18 +64,31 @@ namespace TabularEditor.UI.VersionControl
         private readonly Label lblChangesTitle = new Label { Text = "Changed Objects", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 4, 0, 5) };
         private readonly DataGridView changesGrid = CreateReadOnlyGrid();
         private readonly Label lblDiffTitle = new Label { Text = "Before / After Diff", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 4, 0, 5) };
-        private readonly TextBox diffViewer = new TextBox
+        private readonly TableLayoutPanel diffColumns = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Multiline = true,
-            ReadOnly = true,
-            ScrollBars = ScrollBars.Both,
-            WordWrap = false,
-            BorderStyle = BorderStyle.None
+            ColumnCount = 2,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
         };
+        private readonly Label lblBeforeHeader = new Label { Text = "Before", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 6, 0) };
+        private readonly Label lblAfterHeader = new Label { Text = "After", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 6, 0) };
+        private readonly Panel beforeHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1), Margin = new Padding(0, 0, 4, 0) };
+        private readonly Panel afterHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1), Margin = new Padding(4, 0, 0, 0) };
+        private readonly RichTextBox beforeDiffBox = CreateDiffBox();
+        private readonly RichTextBox afterDiffBox = CreateDiffBox();
+        private bool syncingDiffScroll;
+
+        private const int EM_GETFIRSTVISIBLELINE = 0x00CE;
+        private const int EM_LINESCROLL = 0x00B6;
+
+        [DllImport("user32.dll")]
+        private static extern int SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
         private Font sectionFont;
         private Font diffFont;
+        private Font diffBoldFont;
         private Font versionsHeaderFont;
         private Font changesHeaderFont;
         private List<VersionEntry> filteredEntries = new List<VersionEntry>();
@@ -80,10 +104,30 @@ namespace TabularEditor.UI.VersionControl
 
             sectionFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.25f);
             diffFont = FormMain.CreateWorkspaceFont("Cascadia Mono", "Consolas", 9.25f);
+            diffBoldFont = new Font(diffFont, FontStyle.Bold);
             lblChangesTitle.Font = sectionFont;
             lblDiffTitle.Font = sectionFont;
-            diffViewer.Font = diffFont;
-            diffViewer.HandleCreated += (s, e) => AppTheme.ApplyScrollBarTheme(diffViewer);
+            lblBeforeHeader.Font = sectionFont;
+            lblAfterHeader.Font = sectionFont;
+            beforeDiffBox.Font = diffFont;
+            afterDiffBox.Font = diffFont;
+            beforeDiffBox.HandleCreated += (s, e) => AppTheme.ApplyScrollBarTheme(beforeDiffBox);
+            afterDiffBox.HandleCreated += (s, e) => AppTheme.ApplyScrollBarTheme(afterDiffBox);
+            beforeDiffBox.VScroll += (s, e) => SyncDiffScroll(beforeDiffBox, afterDiffBox);
+            afterDiffBox.VScroll += (s, e) => SyncDiffScroll(afterDiffBox, beforeDiffBox);
+
+            diffColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            diffColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            diffColumns.RowStyles.Add(new RowStyle(SizeType.Absolute, 24f));
+            diffColumns.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            lblBeforeHeader.Margin = new Padding(0, 0, 4, 2);
+            lblAfterHeader.Margin = new Padding(4, 0, 0, 2);
+            beforeHost.Controls.Add(beforeDiffBox);
+            afterHost.Controls.Add(afterDiffBox);
+            diffColumns.Controls.Add(lblBeforeHeader, 0, 0);
+            diffColumns.Controls.Add(lblAfterHeader, 1, 0);
+            diffColumns.Controls.Add(beforeHost, 0, 1);
+            diffColumns.Controls.Add(afterHost, 1, 1);
 
             cmbPeriod.SetItems(new[] { "All", "Today", "Last 7 days", "Last 30 days", "Custom range" }, 0);
             cmbPeriod.SelectedIndexChanged += (s, e) =>
@@ -162,7 +206,7 @@ namespace TabularEditor.UI.VersionControl
 
             detailSplit.Panel1.Controls.Add(changesGrid);
             detailSplit.Panel1.Controls.Add(lblChangesTitle);
-            detailSplit.Panel2.Controls.Add(diffViewer);
+            detailSplit.Panel2.Controls.Add(diffColumns);
             detailSplit.Panel2.Controls.Add(lblDiffTitle);
 
             mainSplit.Panel1.Controls.Add(versionsGrid);
@@ -172,6 +216,7 @@ namespace TabularEditor.UI.VersionControl
 
             Controls.Add(contentHost);
             Controls.Add(emptyStateLabel);
+            Controls.Add(localNoticeBanner);
             Controls.Add(headerBar);
             Controls.Add(statusBanner);
 
@@ -184,12 +229,41 @@ namespace TabularEditor.UI.VersionControl
                     this.historyService.HistoryChanged -= OnHistoryChanged;
                 sectionFont?.Dispose();
                 diffFont?.Dispose();
+                diffBoldFont?.Dispose();
                 versionsHeaderFont?.Dispose();
                 changesHeaderFont?.Dispose();
             };
 
             ApplyTheme();
             RefreshView();
+        }
+
+        private static RichTextBox CreateDiffBox() => new RichTextBox
+        {
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            WordWrap = false,
+            DetectUrls = false,
+            ScrollBars = RichTextBoxScrollBars.Both,
+            BorderStyle = BorderStyle.None
+        };
+
+        private void SyncDiffScroll(RichTextBox source, RichTextBox target)
+        {
+            if (syncingDiffScroll || !source.IsHandleCreated || !target.IsHandleCreated) return;
+            syncingDiffScroll = true;
+            try
+            {
+                var srcLine = SendMessage(source.Handle, EM_GETFIRSTVISIBLELINE, IntPtr.Zero, IntPtr.Zero);
+                var dstLine = SendMessage(target.Handle, EM_GETFIRSTVISIBLELINE, IntPtr.Zero, IntPtr.Zero);
+                var delta = srcLine - dstLine;
+                if (delta != 0)
+                    SendMessage(target.Handle, EM_LINESCROLL, IntPtr.Zero, (IntPtr)delta);
+            }
+            finally
+            {
+                syncingDiffScroll = false;
+            }
         }
 
         private static DataGridView CreateReadOnlyGrid() => new QueryResultGrid
@@ -278,7 +352,7 @@ namespace TabularEditor.UI.VersionControl
                 checkedVersionIds.Clear();
                 versionsGrid.Rows.Clear();
                 changesGrid.Rows.Clear();
-                diffViewer.Text = string.Empty;
+                ClearDiffPanels();
                 contentHost.Visible = false;
                 emptyStateLabel.Text = "No version history recorded yet for this model.\r\nChanges are captured automatically each time you Save (Ctrl+S).";
                 emptyStateLabel.Visible = true;
@@ -324,7 +398,7 @@ namespace TabularEditor.UI.VersionControl
                 versionsGrid.Rows.Clear();
                 foreach (var entry in filteredEntries)
                 {
-                    var localTime = entry.TimestampUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+                    var localTime = entry.TimestampUtc.ToLocalTime().ToString("G", CultureInfo.CurrentCulture);
                     var count = entry.Changes?.Count ?? 0;
                     var isChecked = !string.IsNullOrEmpty(entry.Id) && checkedVersionIds.Contains(entry.Id);
                     var idx = versionsGrid.Rows.Add(
@@ -354,7 +428,7 @@ namespace TabularEditor.UI.VersionControl
         private void PopulateSelectedVersionDetails()
         {
             changesGrid.Rows.Clear();
-            diffViewer.Text = string.Empty;
+            ClearDiffPanels();
 
             var entry = versionsGrid.CurrentRow?.Tag as VersionEntry
                 ?? (versionsGrid.SelectedRows.Count > 0 ? versionsGrid.SelectedRows[0].Tag as VersionEntry : null);
@@ -393,60 +467,244 @@ namespace TabularEditor.UI.VersionControl
             ShowSelectedObjectDiff();
         }
 
+        private void ClearDiffPanels()
+        {
+            lblDiffTitle.Text = "Before / After Diff";
+            beforeDiffBox.Clear();
+            afterDiffBox.Clear();
+        }
+
         private void ShowSelectedObjectDiff()
         {
             var change = changesGrid.CurrentRow?.Tag as VersionObjectChange
                 ?? (changesGrid.SelectedRows.Count > 0 ? changesGrid.SelectedRows[0].Tag as VersionObjectChange : null);
             if (change == null)
             {
-                diffViewer.Text = string.Empty;
+                ClearDiffPanels();
                 return;
             }
 
-            var sb = new StringBuilder();
-            sb.Append($"[{change.ChangeKind}] {change.ObjectKind}: ");
-            if (change.ChangeKind == VersionChangeKind.Renamed && !string.IsNullOrWhiteSpace(change.OldObjectName))
-                sb.Append($"{change.OldObjectName} → {change.ObjectName}");
-            else
-                sb.Append(change.ObjectName);
-            if (!string.IsNullOrWhiteSpace(change.TableName) && !string.Equals(change.TableName, change.ObjectName, StringComparison.OrdinalIgnoreCase))
-                sb.Append($" (Table: {change.TableName})");
-            sb.AppendLine();
-            sb.AppendLine(new string('─', 56));
+            var objTitle = change.ChangeKind == VersionChangeKind.Renamed && !string.IsNullOrWhiteSpace(change.OldObjectName)
+                ? $"{change.OldObjectName} → {change.ObjectName}"
+                : change.ObjectName;
+            var tableSuffix = !string.IsNullOrWhiteSpace(change.TableName) && !string.Equals(change.TableName, change.ObjectName, StringComparison.OrdinalIgnoreCase)
+                ? $" ({change.TableName})"
+                : string.Empty;
+            lblDiffTitle.Text = $"Before / After Diff — [{change.ChangeKind}] {change.ObjectKind}: {objTitle}{tableSuffix}";
 
-            if (change.PropertyDiffs == null || change.PropertyDiffs.Count == 0)
+            var dark = AppTheme.IsDark;
+            var defaultBg = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            var defaultFg = dark ? AppTheme.Text : SystemColors.WindowText;
+            var mutedFg = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            var headerBg = dark ? Color.FromArgb(44, 50, 62) : Color.FromArgb(234, 240, 248);
+            var headerFg = AppTheme.AccentColor;
+            var removedBg = dark ? Color.FromArgb(74, 30, 34) : Color.FromArgb(255, 226, 226);
+            var removedFg = dark ? Color.FromArgb(255, 174, 174) : Color.FromArgb(148, 22, 22);
+            var addedBg = dark ? Color.FromArgb(26, 66, 40) : Color.FromArgb(220, 248, 226);
+            var addedFg = dark ? Color.FromArgb(142, 235, 168) : Color.FromArgb(14, 112, 46);
+            var padBg = dark ? Color.FromArgb(34, 37, 43) : Color.FromArgb(245, 246, 248);
+
+            beforeDiffBox.SuspendLayout();
+            afterDiffBox.SuspendLayout();
+            try
             {
-                sb.AppendLine("(No property differences recorded)");
-            }
-            else
-            {
-                foreach (var pd in change.PropertyDiffs)
+                beforeDiffBox.Clear();
+                afterDiffBox.Clear();
+
+                if (change.PropertyDiffs == null || change.PropertyDiffs.Count == 0)
                 {
-                    sb.AppendLine($"Property: {pd.Property}");
-                    if (change.ChangeKind != VersionChangeKind.Added)
+                    AppendDiffLine(beforeDiffBox, "(No property differences recorded)", mutedFg, defaultBg, bold: false);
+                    AppendDiffLine(afterDiffBox, "(No property differences recorded)", mutedFg, defaultBg, bold: false);
+                }
+                else
+                {
+                    for (var i = 0; i < change.PropertyDiffs.Count; i++)
                     {
-                        sb.AppendLine("  BEFORE:");
-                        AppendIndented(sb, string.IsNullOrEmpty(pd.OldValue) ? "(empty)" : pd.OldValue);
+                        var pd = change.PropertyDiffs[i];
+                        if (i > 0)
+                        {
+                            AppendDiffLine(beforeDiffBox, string.Empty, defaultFg, defaultBg, bold: false);
+                            AppendDiffLine(afterDiffBox, string.Empty, defaultFg, defaultBg, bold: false);
+                        }
+
+                        var propHeader = $"Property: {pd.Property}";
+                        AppendDiffLine(beforeDiffBox, propHeader, headerFg, headerBg, bold: true);
+                        AppendDiffLine(afterDiffBox, propHeader, headerFg, headerBg, bold: true);
+
+                        if (change.ChangeKind == VersionChangeKind.Added)
+                        {
+                            var afterLines = SplitLines(string.IsNullOrEmpty(pd.NewValue) ? "(empty)" : pd.NewValue);
+                            for (var ln = 0; ln < afterLines.Length; ln++)
+                            {
+                                AppendDiffLine(beforeDiffBox, ln == 0 ? "  (not present)" : string.Empty, mutedFg, padBg, bold: false);
+                                AppendDiffLine(afterDiffBox, "+ " + afterLines[ln], addedFg, addedBg, bold: false);
+                            }
+                        }
+                        else if (change.ChangeKind == VersionChangeKind.Deleted)
+                        {
+                            var beforeLines = SplitLines(string.IsNullOrEmpty(pd.OldValue) ? "(empty)" : pd.OldValue);
+                            for (var ln = 0; ln < beforeLines.Length; ln++)
+                            {
+                                AppendDiffLine(beforeDiffBox, "- " + beforeLines[ln], removedFg, removedBg, bold: false);
+                                AppendDiffLine(afterDiffBox, ln == 0 ? "  (deleted)" : string.Empty, mutedFg, padBg, bold: false);
+                            }
+                        }
+                        else
+                        {
+                            var leftLines = SplitLines(string.IsNullOrEmpty(pd.OldValue) ? "(empty)" : pd.OldValue);
+                            var rightLines = SplitLines(string.IsNullOrEmpty(pd.NewValue) ? "(empty)" : pd.NewValue);
+                            var rows = BuildSideBySideDiff(leftLines, rightLines);
+                            foreach (var row in rows)
+                            {
+                                switch (row.Kind)
+                                {
+                                    case DiffRowKind.Equal:
+                                        AppendDiffLine(beforeDiffBox, "  " + row.Left, defaultFg, defaultBg, bold: false);
+                                        AppendDiffLine(afterDiffBox, "  " + row.Right, defaultFg, defaultBg, bold: false);
+                                        break;
+                                    case DiffRowKind.Modified:
+                                        AppendDiffLine(beforeDiffBox, "- " + row.Left, removedFg, removedBg, bold: false);
+                                        AppendDiffLine(afterDiffBox, "+ " + row.Right, addedFg, addedBg, bold: false);
+                                        break;
+                                    case DiffRowKind.Removed:
+                                        AppendDiffLine(beforeDiffBox, "- " + row.Left, removedFg, removedBg, bold: false);
+                                        AppendDiffLine(afterDiffBox, string.Empty, mutedFg, padBg, bold: false);
+                                        break;
+                                    case DiffRowKind.Added:
+                                        AppendDiffLine(beforeDiffBox, string.Empty, mutedFg, padBg, bold: false);
+                                        AppendDiffLine(afterDiffBox, "+ " + row.Right, addedFg, addedBg, bold: false);
+                                        break;
+                                }
+                            }
+                        }
                     }
-                    if (change.ChangeKind != VersionChangeKind.Deleted)
+                }
+
+                beforeDiffBox.SelectionStart = 0;
+                beforeDiffBox.SelectionLength = 0;
+                afterDiffBox.SelectionStart = 0;
+                afterDiffBox.SelectionLength = 0;
+            }
+            finally
+            {
+                beforeDiffBox.ResumeLayout();
+                afterDiffBox.ResumeLayout();
+            }
+        }
+
+        private enum DiffRowKind { Equal, Modified, Removed, Added }
+
+        private struct SideBySideDiffRow
+        {
+            public DiffRowKind Kind;
+            public string Left;
+            public string Right;
+        }
+
+        private static string[] SplitLines(string text)
+        {
+            return (text ?? string.Empty).Replace("\r\n", "\n").Split('\n');
+        }
+
+        private void AppendDiffLine(RichTextBox box, string text, Color fg, Color bg, bool bold)
+        {
+            if (box.TextLength > 0)
+            {
+                box.SelectionStart = box.TextLength;
+                box.SelectionLength = 0;
+                box.SelectionBackColor = box.BackColor;
+                box.AppendText("\n");
+            }
+
+            var start = box.TextLength;
+            box.SelectionStart = start;
+            box.SelectionLength = 0;
+            box.SelectionFont = bold ? diffBoldFont : diffFont;
+            box.SelectionColor = fg;
+            box.SelectionBackColor = bg;
+            box.AppendText(string.IsNullOrEmpty(text) ? " " : text);
+        }
+
+        private static List<SideBySideDiffRow> BuildSideBySideDiff(string[] left, string[] right)
+        {
+            var result = new List<SideBySideDiffRow>();
+            var n = left.Length;
+            var m = right.Length;
+
+            // Fast fallback for very large scripts to keep UI instant
+            if (n * m > 120000)
+            {
+                var max = Math.Max(n, m);
+                for (var i = 0; i < max; i++)
+                {
+                    var hasL = i < n;
+                    var hasR = i < m;
+                    if (hasL && hasR)
                     {
-                        sb.AppendLine("  AFTER:");
-                        AppendIndented(sb, string.IsNullOrEmpty(pd.NewValue) ? "(empty)" : pd.NewValue);
+                        var eq = string.Equals(left[i], right[i], StringComparison.Ordinal);
+                        result.Add(new SideBySideDiffRow { Kind = eq ? DiffRowKind.Equal : DiffRowKind.Modified, Left = left[i], Right = right[i] });
                     }
-                    sb.AppendLine();
+                    else if (hasL)
+                        result.Add(new SideBySideDiffRow { Kind = DiffRowKind.Removed, Left = left[i], Right = string.Empty });
+                    else
+                        result.Add(new SideBySideDiffRow { Kind = DiffRowKind.Added, Left = string.Empty, Right = right[i] });
+                }
+                return result;
+            }
+
+            var lcs = new int[n + 1, m + 1];
+            for (var i = n - 1; i >= 0; i--)
+            {
+                for (var j = m - 1; j >= 0; j--)
+                {
+                    if (string.Equals(left[i], right[j], StringComparison.Ordinal))
+                        lcs[i, j] = lcs[i + 1, j + 1] + 1;
+                    else
+                        lcs[i, j] = Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
                 }
             }
 
-            diffViewer.Text = sb.ToString().TrimEnd();
-            diffViewer.SelectionStart = 0;
-            diffViewer.SelectionLength = 0;
-        }
+            var li = 0;
+            var ri = 0;
+            var pendingRemoved = new List<string>();
+            var pendingAdded = new List<string>();
 
-        private static void AppendIndented(StringBuilder sb, string text)
-        {
-            var lines = (text ?? string.Empty).Replace("\r\n", "\n").Split('\n');
-            foreach (var line in lines)
-                sb.Append("    ").AppendLine(line);
+            void FlushPending()
+            {
+                var paired = Math.Min(pendingRemoved.Count, pendingAdded.Count);
+                for (var k = 0; k < paired; k++)
+                    result.Add(new SideBySideDiffRow { Kind = DiffRowKind.Modified, Left = pendingRemoved[k], Right = pendingAdded[k] });
+                for (var k = paired; k < pendingRemoved.Count; k++)
+                    result.Add(new SideBySideDiffRow { Kind = DiffRowKind.Removed, Left = pendingRemoved[k], Right = string.Empty });
+                for (var k = paired; k < pendingAdded.Count; k++)
+                    result.Add(new SideBySideDiffRow { Kind = DiffRowKind.Added, Left = string.Empty, Right = pendingAdded[k] });
+                pendingRemoved.Clear();
+                pendingAdded.Clear();
+            }
+
+            while (li < n && ri < m)
+            {
+                if (string.Equals(left[li], right[ri], StringComparison.Ordinal))
+                {
+                    FlushPending();
+                    result.Add(new SideBySideDiffRow { Kind = DiffRowKind.Equal, Left = left[li], Right = right[ri] });
+                    li++;
+                    ri++;
+                }
+                else if (lcs[li + 1, ri] >= lcs[li, ri + 1])
+                {
+                    pendingRemoved.Add(left[li++]);
+                }
+                else
+                {
+                    pendingAdded.Add(right[ri++]);
+                }
+            }
+            while (li < n) pendingRemoved.Add(left[li++]);
+            while (ri < m) pendingAdded.Add(right[ri++]);
+            FlushPending();
+
+            return result;
         }
 
         private void FormatChangeKindCell(object sender, DataGridViewCellFormattingEventArgs e)
@@ -486,10 +744,9 @@ namespace TabularEditor.UI.VersionControl
 
         private List<VersionEntry> GetTargetVersionsForRevert()
         {
-            var checkedInFiltered = filteredEntries
+            return filteredEntries
                 .Where(e => !string.IsNullOrEmpty(e?.Id) && checkedVersionIds.Contains(e.Id))
                 .ToList();
-            return checkedInFiltered.Count > 0 ? checkedInFiltered : filteredEntries.ToList();
         }
 
         private void UpdateRevertButtonState()
@@ -500,14 +757,9 @@ namespace TabularEditor.UI.VersionControl
                 btnRevert.Text = $"Revert Selected ({checkedCount})…";
                 btnRevert.Enabled = true;
             }
-            else if (filteredEntries.Count > 0)
-            {
-                btnRevert.Text = $"Revert Period ({filteredEntries.Count})…";
-                btnRevert.Enabled = true;
-            }
             else
             {
-                btnRevert.Text = "Revert Period…";
+                btnRevert.Text = "Revert Selected…";
                 btnRevert.Enabled = false;
             }
             LayoutHeaderBar();
@@ -598,10 +850,23 @@ namespace TabularEditor.UI.VersionControl
             lblDiffTitle.BackColor = BackColor;
             lblDiffTitle.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
 
-            diffViewer.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            diffViewer.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
-            if (diffViewer.IsHandleCreated)
-                AppTheme.ApplyScrollBarTheme(diffViewer);
+            diffColumns.BackColor = BackColor;
+            lblBeforeHeader.BackColor = dark ? Color.FromArgb(52, 32, 36) : Color.FromArgb(252, 236, 236);
+            lblBeforeHeader.ForeColor = dark ? Color.FromArgb(244, 152, 152) : Color.FromArgb(164, 34, 34);
+            lblAfterHeader.BackColor = dark ? Color.FromArgb(28, 52, 36) : Color.FromArgb(232, 248, 236);
+            lblAfterHeader.ForeColor = dark ? Color.FromArgb(132, 224, 156) : Color.FromArgb(16, 120, 52);
+            beforeHost.BackColor = AppTheme.DividerColor;
+            afterHost.BackColor = AppTheme.DividerColor;
+
+            beforeDiffBox.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            beforeDiffBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+            afterDiffBox.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            afterDiffBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+            if (beforeDiffBox.IsHandleCreated)
+                AppTheme.ApplyScrollBarTheme(beforeDiffBox);
+            if (afterDiffBox.IsHandleCreated)
+                AppTheme.ApplyScrollBarTheme(afterDiffBox);
+            ShowSelectedObjectDiff();
 
             headerBar.ApplyTheme();
             cmbPeriod.ApplyTheme();
@@ -619,6 +884,9 @@ namespace TabularEditor.UI.VersionControl
             lblTo.ForeColor = mutedFg;
             summaryLabel.BackColor = barBg;
             summaryLabel.ForeColor = mutedFg;
+
+            localNoticeBanner.BackColor = dark ? Color.FromArgb(30, 39, 52) : Color.FromArgb(238, 244, 252);
+            localNoticeBanner.ForeColor = dark ? Color.FromArgb(156, 196, 240) : Color.FromArgb(32, 86, 148);
 
             statusBanner.BackColor = dark ? Color.FromArgb(62, 48, 22) : Color.FromArgb(255, 244, 206);
             statusBanner.ForeColor = dark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(128, 72, 0);
