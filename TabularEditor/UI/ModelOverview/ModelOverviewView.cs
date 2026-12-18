@@ -777,11 +777,44 @@ namespace TabularEditor.UI.ModelOverview
 
                 discoveredReports = discovery.Reports;
                 var allWarnings = new List<string>(discovery.Warnings);
+
+                // Let the user choose which discovered workspaces to analyze before downloading report definitions.
+                if (discoveredReports.Count > 0)
+                {
+                    var groups = discoveredReports
+                        .GroupBy(r => (Id: r.WorkspaceId ?? string.Empty, Name: string.IsNullOrWhiteSpace(r.WorkspaceName) ? "My Workspace" : r.WorkspaceName))
+                        .OrderBy(g => g.Key.Name, StringComparer.CurrentCultureIgnoreCase)
+                        .Select(g => new WorkspaceScanChoice(g.Key.Id, g.Key.Name, g.ToList()))
+                        .ToList();
+
+                    ReportProgressOnUi(gen, "Waiting for workspace selection…");
+                    using (var wsDlg = new SelectWorkspacesToScanDialog(groups))
+                    {
+                        if (wsDlg.ShowDialog(FindForm()) != DialogResult.OK)
+                        {
+                            ShowBanner("Report scan cancelled.");
+                            return;
+                        }
+
+                        var selectedIds = new HashSet<string>(wsDlg.SelectedWorkspaceKeys, StringComparer.OrdinalIgnoreCase);
+                        foreach (var g in groups)
+                        {
+                            if (!selectedIds.Contains(g.Key))
+                                allWarnings.Add($"Excluded workspace \"{g.WorkspaceName}\" ({g.Reports.Count:N0} report{(g.Reports.Count == 1 ? "" : "s")} skipped by user)");
+                        }
+
+                        discoveredReports = groups
+                            .Where(g => selectedIds.Contains(g.Key))
+                            .SelectMany(g => g.Reports)
+                            .ToList();
+                    }
+                }
+
                 var allDirectRefs = new List<ReportObjectReference>();
                 var reportStatuses = new Dictionary<PowerBiReportItem, string>();
 
-                // 2. Export & parse each matched report (bounded concurrency = 3)
-                var concurrency = new SemaphoreSlim(3);
+                // 2. Export & parse each matched report (bounded concurrency = 6)
+                var concurrency = new SemaphoreSlim(6);
                 var sync = new object();
                 var analyzedCount = 0;
 
@@ -1665,6 +1698,243 @@ namespace TabularEditor.UI.ModelOverview
                         g.Clip = prevClip;
                     }
                 }
+            }
+        }
+
+        private sealed class WorkspaceScanChoice
+        {
+            public string WorkspaceId { get; }
+            public string WorkspaceName { get; }
+            public List<PowerBiReportItem> Reports { get; }
+            public string Key => (WorkspaceId ?? string.Empty) + "|" + (WorkspaceName ?? string.Empty);
+
+            public WorkspaceScanChoice(string workspaceId, string workspaceName, List<PowerBiReportItem> reports)
+            {
+                WorkspaceId = workspaceId ?? string.Empty;
+                WorkspaceName = workspaceName ?? string.Empty;
+                Reports = reports ?? new List<PowerBiReportItem>();
+            }
+        }
+
+        private sealed class SelectWorkspacesToScanDialog : Form
+        {
+            private readonly DataGridView wsGrid;
+            private readonly ModernButton btnSelectAll;
+            private readonly ModernButton btnClear;
+            private readonly ModernButton btnCancel;
+            private readonly ModernButton btnAnalyze;
+            private readonly Panel footerPanel;
+            private Font gridHeaderFont;
+
+            public List<string> SelectedWorkspaceKeys { get; } = new List<string>();
+
+            public SelectWorkspacesToScanDialog(List<WorkspaceScanChoice> workspaces)
+            {
+                var totalReports = workspaces.Sum(w => w.Reports.Count);
+                Text = "Select Workspaces to Analyze";
+                StartPosition = FormStartPosition.CenterParent;
+                ClientSize = new Size(760, 420);
+                MinimumSize = new Size(560, 320);
+                MaximizeBox = true;
+                MinimizeBox = false;
+                ShowInTaskbar = false;
+                AutoScaleMode = AutoScaleMode.Dpi;
+                Padding = new Padding(14);
+
+                var lblHeader = new Label
+                {
+                    Text = $"Found {totalReports:N0} connected report{(totalReports == 1 ? "" : "s")} across {workspaces.Count:N0} workspace{(workspaces.Count == 1 ? "" : "s")}. Choose which workspaces to analyze:",
+                    Dock = DockStyle.Top,
+                    AutoSize = true,
+                    Padding = new Padding(0, 0, 0, 8),
+                    Font = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.75f)
+                };
+
+                wsGrid = CreateUsageGrid();
+                var checkCol = new DataGridViewCheckBoxColumn
+                {
+                    Name = "Select",
+                    HeaderText = "",
+                    Width = 34,
+                    AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+                    ReadOnly = false
+                };
+                wsGrid.Columns.Add(checkCol);
+                wsGrid.Columns.Add("Workspace", "Workspace");
+                wsGrid.Columns.Add("Count", "Reports");
+                wsGrid.Columns.Add("Preview", "Report Names");
+                for (var i = 0; i < wsGrid.Columns.Count; i++)
+                {
+                    wsGrid.Columns[i].SortMode = DataGridViewColumnSortMode.NotSortable;
+                    if (i > 0) wsGrid.Columns[i].ReadOnly = true;
+                }
+
+                foreach (var ws in workspaces)
+                {
+                    var pbi = ws.Reports.Count(r => !r.IsPaginated);
+                    var pag = ws.Reports.Count(r => r.IsPaginated);
+                    var countText = pag > 0
+                        ? $"{ws.Reports.Count:N0} ({pbi:N0} PBI, {pag:N0} Paginated)"
+                        : $"{ws.Reports.Count:N0} Power BI";
+                    var names = ws.Reports.Select(r => r.Name).Take(5).ToList();
+                    var preview = string.Join(", ", names) + (ws.Reports.Count > 5 ? $" (+{ws.Reports.Count - 5} more)" : "");
+
+                    var idx = wsGrid.Rows.Add(true, ws.WorkspaceName, countText, preview);
+                    wsGrid.Rows[idx].Tag = ws;
+                }
+
+                wsGrid.CellContentClick += (s, e) =>
+                {
+                    if (e.RowIndex >= 0 && e.ColumnIndex == 0)
+                        wsGrid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+                };
+                wsGrid.CellValueChanged += (s, e) =>
+                {
+                    if (e.RowIndex >= 0 && e.ColumnIndex == 0)
+                        UpdateButtons();
+                };
+                wsGrid.SizeChanged += (s, e) => AutoSizeColumns();
+
+                btnSelectAll = new ModernButton("Select All", primary: false);
+                btnClear = new ModernButton("Clear", primary: false);
+                btnCancel = new ModernButton("Cancel", primary: false);
+                btnAnalyze = new ModernButton($"Analyze Selected ({totalReports:N0})", primary: true);
+
+                btnSelectAll.Click += (s, e) => SetAllChecked(true);
+                btnClear.Click += (s, e) => SetAllChecked(false);
+                btnCancel.Click += (s, e) =>
+                {
+                    DialogResult = DialogResult.Cancel;
+                    Close();
+                };
+                btnAnalyze.Click += (s, e) =>
+                {
+                    SelectedWorkspaceKeys.Clear();
+                    foreach (DataGridViewRow row in wsGrid.Rows)
+                    {
+                        if (Equals(row.Cells[0].Value, true) && row.Tag is WorkspaceScanChoice choice)
+                            SelectedWorkspaceKeys.Add(choice.Key);
+                    }
+                    DialogResult = DialogResult.OK;
+                    Close();
+                };
+
+                footerPanel = new Panel { Dock = DockStyle.Bottom, Height = 42, Padding = new Padding(0, 8, 0, 0) };
+                footerPanel.Controls.AddRange(new Control[] { btnSelectAll, btnClear, btnCancel, btnAnalyze });
+                footerPanel.Resize += (s, e) => LayoutFooter();
+
+                Controls.Add(wsGrid);
+                Controls.Add(lblHeader);
+                Controls.Add(footerPanel);
+
+                KeyPreview = true;
+                KeyDown += (s, e) =>
+                {
+                    if (e.KeyCode == Keys.Escape)
+                    {
+                        DialogResult = DialogResult.Cancel;
+                        Close();
+                    }
+                };
+
+                AppTheme.Apply(this);
+                footerPanel.BackColor = BackColor;
+                btnSelectAll.ApplyTheme();
+                btnClear.ApplyTheme();
+                btnCancel.ApplyTheme();
+                btnAnalyze.ApplyTheme();
+                ModernUi.StyleGrid(wsGrid, ref gridHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
+
+                UpdateButtons();
+                LayoutFooter();
+                Shown += (s, e) => AutoSizeColumns();
+                Disposed += (s, e) => gridHeaderFont?.Dispose();
+            }
+
+            private void SetAllChecked(bool isChecked)
+            {
+                foreach (DataGridViewRow row in wsGrid.Rows)
+                    row.Cells[0].Value = isChecked;
+                UpdateButtons();
+            }
+
+            private void UpdateButtons()
+            {
+                var checkedWs = 0;
+                var checkedReports = 0;
+                foreach (DataGridViewRow row in wsGrid.Rows)
+                {
+                    if (Equals(row.Cells[0].Value, true) && row.Tag is WorkspaceScanChoice choice)
+                    {
+                        checkedWs++;
+                        checkedReports += choice.Reports.Count;
+                    }
+                }
+
+                btnSelectAll.Enabled = checkedWs < wsGrid.Rows.Count;
+                btnClear.Enabled = checkedWs > 0;
+                btnAnalyze.Enabled = checkedReports > 0;
+                btnAnalyze.Text = $"Analyze Selected ({checkedReports:N0} report{(checkedReports == 1 ? "" : "s")})";
+                LayoutFooter();
+            }
+
+            private void LayoutFooter()
+            {
+                var scale = DeviceDpi / 96.0;
+                var h = Math.Max(28, (int)Math.Round(30 * scale));
+                var y = Math.Max(4, (footerPanel.Height - h) / 2 + 2);
+                var gap = Math.Max(6, (int)Math.Round(8 * scale));
+
+                var x = 0;
+                btnSelectAll.SetBounds(x, y, btnSelectAll.PreferredWidth(), h);
+                x = btnSelectAll.Right + gap;
+                btnClear.SetBounds(x, y, btnClear.PreferredWidth(), h);
+
+                var analyzeW = btnAnalyze.PreferredWidth();
+                var cancelW = btnCancel.PreferredWidth();
+                var rx = footerPanel.Width - analyzeW;
+                btnAnalyze.SetBounds(rx, y, analyzeW, h);
+                rx -= gap + cancelW;
+                btnCancel.SetBounds(rx, y, cancelW, h);
+            }
+
+            private void AutoSizeColumns()
+            {
+                if (wsGrid == null || wsGrid.IsDisposed || wsGrid.Columns.Count == 0) return;
+
+                var scale = DeviceDpi / 96.0;
+                var padding = Math.Max(18, (int)Math.Round(22 * scale));
+                var minW = Math.Max(60, (int)Math.Round(66 * scale));
+                var checkW = Math.Max(32, (int)Math.Round(34 * scale));
+                var cellFont = wsGrid.DefaultCellStyle.Font ?? wsGrid.Font;
+                var headerFont = wsGrid.ColumnHeadersDefaultCellStyle.Font ?? wsGrid.Font;
+                var widths = new int[wsGrid.Columns.Count];
+
+                for (var c = 0; c < wsGrid.Columns.Count; c++)
+                {
+                    if (c == 0)
+                    {
+                        widths[c] = checkW;
+                        continue;
+                    }
+                    var best = TextRenderer.MeasureText(wsGrid.Columns[c].HeaderText ?? "", headerFont, Size.Empty, TextFormatFlags.NoPrefix).Width + padding;
+                    for (var r = 0; r < wsGrid.Rows.Count; r++)
+                    {
+                        var val = wsGrid.Rows[r].Cells[c].Value?.ToString();
+                        if (string.IsNullOrEmpty(val)) continue;
+                        var w = TextRenderer.MeasureText(val, cellFont, Size.Empty, TextFormatFlags.NoPrefix).Width + padding;
+                        if (w > best) best = w;
+                    }
+                    widths[c] = Math.Max(minW, Math.Min(c == wsGrid.Columns.Count - 1 ? 460 : 280, best));
+                }
+
+                var available = wsGrid.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4;
+                var total = widths.Sum();
+                if (available > total)
+                    widths[widths.Length - 1] += available - total;
+
+                for (var c = 0; c < wsGrid.Columns.Count; c++)
+                    wsGrid.Columns[c].Width = widths[c];
             }
         }
 

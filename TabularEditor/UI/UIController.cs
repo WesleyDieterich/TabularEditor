@@ -185,6 +185,7 @@ namespace TabularEditor.UI
             TreeModel.UpdateComplete += Tree_UpdateComplete;
 
             UI.TreeView.Model = TreeModel;
+            RefreshInfoColumnsVisibility();
             UI.TreeView.FindNode(new TreePath(Handler.Model))?.Expand();
             ScheduleAutoSizeTreeColumns();
 
@@ -363,6 +364,7 @@ namespace TabularEditor.UI
         {
             UI.TreeView.SelectedNode = null;
             UI.TreeView.Model = null;
+            RefreshInfoColumnsVisibility();
             UI.TreeView.Refresh();
             TreeView_SelectionChanged(null, new EventArgs());
             UI.PropertyGrid.Refresh();

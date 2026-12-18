@@ -308,6 +308,13 @@ namespace TabularEditor.UIServices
         private static readonly string[] FabricScopes = { "https://api.fabric.microsoft.com/.default" };
         private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
         private static readonly HttpClient ExportHttp = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+
+        static PowerBiWorkspaceService()
+        {
+            // .NET Framework 4.8 defaults to 2 concurrent connections per host, which throttles parallel API scans.
+            if (ServicePointManager.DefaultConnectionLimit < 16)
+                ServicePointManager.DefaultConnectionLimit = 16;
+        }
         internal static TimeSpan ExportHttpClientTimeout => ExportHttp.Timeout;
         private static readonly object CacheLock = new object();
 
@@ -446,6 +453,15 @@ namespace TabularEditor.UIServices
             CancellationToken cancellation = default)
         {
             var token = await AcquireAccessTokenAsync().ConfigureAwait(false);
+            return await GetReportsInWorkspaceWithTokenAsync(workspaceId, workspaceName, token, cancellation).ConfigureAwait(false);
+        }
+
+        private async Task<List<PowerBiReportItem>> GetReportsInWorkspaceWithTokenAsync(
+            string workspaceId,
+            string workspaceName,
+            string token,
+            CancellationToken cancellation)
+        {
             var url = string.IsNullOrWhiteSpace(workspaceId)
                 ? "https://api.powerbi.com/v1.0/myorg/reports"
                 : $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(workspaceId)}/reports";
@@ -462,6 +478,15 @@ namespace TabularEditor.UIServices
                 return new List<PowerBiDatasetDatasource>();
 
             var token = await AcquireAccessTokenAsync().ConfigureAwait(false);
+            return await GetReportDatasourcesWithTokenAsync(workspaceId, reportId, token, cancellation).ConfigureAwait(false);
+        }
+
+        private async Task<List<PowerBiDatasetDatasource>> GetReportDatasourcesWithTokenAsync(
+            string workspaceId,
+            string reportId,
+            string token,
+            CancellationToken cancellation)
+        {
             var url = string.IsNullOrWhiteSpace(workspaceId)
                 ? $"https://api.powerbi.com/v1.0/myorg/reports/{Uri.EscapeDataString(reportId)}/datasources"
                 : $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(workspaceId)}/reports/{Uri.EscapeDataString(reportId)}/datasources";
@@ -482,6 +507,7 @@ namespace TabularEditor.UIServices
                 return result;
 
             reportProgress?.Invoke("Loading accessible workspaces...");
+            var token = await AcquireAccessTokenAsync().ConfigureAwait(false);
             // Shared workspaces via /v1.0/myorg/groups; My Workspace is included only when opted in.
             var workspaces = await GetWorkspacesAsync().ConfigureAwait(false);
             if (includeMyWorkspace)
@@ -489,11 +515,13 @@ namespace TabularEditor.UIServices
             cancellation.ThrowIfCancellationRequested();
 
             result.WorkspacesScanned = workspaces.Count;
-            var concurrency = new SemaphoreSlim(3);
+            var concurrency = new SemaphoreSlim(8);
             var sync = new object();
             var completed = 0;
+            var paginatedToInspect = new List<(PowerBiWorkspaceItem Workspace, PowerBiReportItem Report)>();
 
-            var tasks = workspaces.Select(async ws =>
+            // Phase 1: List reports across workspaces in parallel (up to 8 concurrent)
+            var workspaceTasks = workspaces.Select(async ws =>
             {
                 await concurrency.WaitAsync(cancellation).ConfigureAwait(false);
                 try
@@ -502,7 +530,7 @@ namespace TabularEditor.UIServices
                     List<PowerBiReportItem> reports;
                     try
                     {
-                        reports = await GetReportsInWorkspaceAsync(ws.Id, ws.Name, cancellation).ConfigureAwait(false);
+                        reports = await GetReportsInWorkspaceWithTokenAsync(ws.Id, ws.Name, token, cancellation).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
                     {
@@ -537,26 +565,11 @@ namespace TabularEditor.UIServices
                             {
                                 lock (sync)
                                     result.Reports.Add(report);
-                                continue;
                             }
-
-                            try
-                            {
-                                var datasources = await GetReportDatasourcesAsync(ws.Id, report.Id, cancellation).ConfigureAwait(false);
-                                if (PaginatedReportMatchesSemanticModel(datasources, targetWorkspaceName, targetDatasetId, targetDatasetName))
-                                {
-                                    lock (sync)
-                                        result.Reports.Add(report);
-                                }
-                            }
-                            catch (OperationCanceledException)
-                            {
-                                throw;
-                            }
-                            catch (Exception ex)
+                            else
                             {
                                 lock (sync)
-                                    result.Warnings.Add($"Paginated report \"{report.Name}\" ({ws.Name}): could not read datasources ({ex.Message})");
+                                    paginatedToInspect.Add((ws, report));
                             }
                         }
                     }
@@ -569,7 +582,44 @@ namespace TabularEditor.UIServices
                 }
             }).ToList();
 
-            await Task.WhenAll(tasks).ConfigureAwait(false);
+            await Task.WhenAll(workspaceTasks).ConfigureAwait(false);
+
+            // Phase 2: Inspect paginated report datasources in parallel (up to 8 concurrent)
+            if (paginatedToInspect.Count > 0)
+            {
+                var pagCompleted = 0;
+                var pagTasks = paginatedToInspect.Select(async item =>
+                {
+                    await concurrency.WaitAsync(cancellation).ConfigureAwait(false);
+                    try
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        var datasources = await GetReportDatasourcesWithTokenAsync(item.Workspace.Id, item.Report.Id, token, cancellation).ConfigureAwait(false);
+                        if (PaginatedReportMatchesSemanticModel(datasources, targetWorkspaceName, targetDatasetId, targetDatasetName))
+                        {
+                            lock (sync)
+                                result.Reports.Add(item.Report);
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        lock (sync)
+                            result.Warnings.Add($"Paginated report \"{item.Report.Name}\" ({item.Workspace.Name}): could not read datasources ({ex.Message})");
+                    }
+                    finally
+                    {
+                        var done = Interlocked.Increment(ref pagCompleted);
+                        reportProgress?.Invoke($"Checking paginated reports ({done}/{paginatedToInspect.Count})...");
+                        concurrency.Release();
+                    }
+                }).ToList();
+
+                await Task.WhenAll(pagTasks).ConfigureAwait(false);
+            }
 
             result.Reports.Sort((a, b) =>
             {

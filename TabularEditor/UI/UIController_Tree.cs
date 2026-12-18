@@ -336,19 +336,28 @@ namespace TabularEditor.UI
             if (node != null) node.Expand();
         }
 
+        private bool infoColumnsRequested;
+
         public void SetInfoColumns(bool showInfoColumns)
         {
-            if (UI.TreeView.UseColumns == showInfoColumns) return;
+            infoColumnsRequested = showInfoColumns;
+            RefreshInfoColumnsVisibility();
+        }
+
+        internal void RefreshInfoColumnsVisibility()
+        {
+            var effectiveShow = infoColumnsRequested && UI.TreeView.Model != null && Handler?.Model != null;
+            if (UI.TreeView.UseColumns == effectiveShow) return;
 
             for (int i = 1; i < UI.TreeView.Columns.Count; i++)
             {
-                UI.TreeView.Columns[i].IsVisible = showInfoColumns && 
+                UI.TreeView.Columns[i].IsVisible = effectiveShow &&
                     (UI.TreeView.Columns[i] != UI.FormMain._colTable || IsFlatFilterActive);
             }
 
-            UI.TreeView.UseColumns = showInfoColumns;
-            UI.TreeView.FullRowSelect = showInfoColumns;
-            if (showInfoColumns)
+            UI.TreeView.UseColumns = effectiveShow;
+            UI.TreeView.FullRowSelect = effectiveShow;
+            if (effectiveShow)
                 ScheduleAutoSizeTreeColumns();
         }
 
