@@ -211,5 +211,136 @@ namespace TabularEditor
             Assert.AreEqual(0, store.Load(keyA).Entries.Count);
             Assert.AreEqual(1, store.Load(keyB).Entries.Count, "Other model's history must remain untouched.");
         }
+
+        [TestMethod]
+        public void SurgicalRevertUndoesSelectedChangesLeavesUnrelatedUntouchedAndSupportsSingleUndo()
+        {
+            var handler = new TabularModelHandler(1500);
+            var model = handler.Model;
+            var sales = model.AddTable("Sales");
+            var amount = sales.AddDataColumn("Amount");
+            amount.SourceColumn = "AmtSrc";
+            var salesDate = sales.AddDataColumn("DateKey");
+            var total = sales.AddMeasure("Total", "SUM(Sales[Amount])");
+            var toDelete = sales.AddMeasure("ToDelete", "100");
+            var unrelated = sales.AddMeasure("Unrelated", "1");
+
+            var cal = model.AddTable("Calendar");
+            var calDate = cal.AddDataColumn("DateKey");
+            var rel = model.AddRelationship();
+            rel.FromColumn = salesDate;
+            rel.ToColumn = calDate;
+
+            var store = new VersionHistoryStore(tempDir);
+            var service = new VersionHistoryService(store);
+            var filePath = Path.Combine(tempDir, "Sales.bim");
+            service.OnModelLoaded(handler, null, filePath);
+
+            // V1: modify Total, rename Amount -> NetAmount, add NewMeasure, delete ToDelete, delete relationship
+            total.Expression = "SUM(Sales[NetAmount])";
+            amount.Name = "NetAmount";
+            sales.AddMeasure("NewMeasure", "42");
+            toDelete.Delete();
+            rel.Delete();
+            var v1 = service.RecordSave(handler, null, filePath, "File");
+            Assert.IsNotNull(v1);
+
+            // V2: unrelated edit outside V1
+            unrelated.Expression = "999";
+            var v2 = service.RecordSave(handler, null, filePath, "File");
+            Assert.IsNotNull(v2);
+
+            // Clear undo/unsaved state to simulate post-save state
+            handler.UndoManager.Clear();
+            Assert.IsFalse(handler.HasUnsavedChanges);
+
+            // Plan & apply surgical revert of V1 only
+            var plan = VersionRevertPlanner.PlanRevert(handler, new[] { v1 });
+            var applicable = plan.Where(p => p.CanApply).ToList();
+            Assert.IsTrue(applicable.Count >= 5, "Expected revert actions for Total, NetAmount, NewMeasure, ToDelete, and Relationship.");
+            Assert.IsFalse(applicable.Any(p => p.HasConflict), "None of V1 objects were touched in V2.");
+
+            VersionRevertExecutor.Apply(handler, applicable);
+
+            // Surgical result: V1 undone, V2 untouched
+            Assert.AreEqual("SUM(Sales[Amount])", sales.Measures["Total"].Expression);
+            Assert.IsTrue(sales.Columns.Contains("Amount"));
+            Assert.IsFalse(sales.Columns.Contains("NetAmount"));
+            Assert.IsFalse(sales.Measures.Contains("NewMeasure"));
+            Assert.IsTrue(sales.Measures.Contains("ToDelete"));
+            Assert.AreEqual("100", sales.Measures["ToDelete"].Expression);
+            Assert.IsTrue(model.Relationships.Any(r => r.FromColumn == salesDate && r.ToColumn == calDate), "Deleted relationship must be recreated.");
+            Assert.AreEqual("999", sales.Measures["Unrelated"].Expression, "Unrelated V2 edit must NOT be overwritten.");
+
+            // Pending save, history intact, single Undo reverses entire revert
+            Assert.IsTrue(handler.HasUnsavedChanges, "Revert must leave model pending save.");
+            Assert.AreEqual(2, service.Entries.Count, "Revert must not delete or truncate history.");
+
+            handler.UndoManager.Undo();
+            Assert.AreEqual("SUM(Sales[NetAmount])", sales.Measures["Total"].Expression);
+            Assert.IsTrue(sales.Columns.Contains("NetAmount"));
+            Assert.IsTrue(sales.Measures.Contains("NewMeasure"));
+            Assert.IsFalse(sales.Measures.Contains("ToDelete"));
+            Assert.AreEqual("999", sales.Measures["Unrelated"].Expression);
+        }
+
+        [TestMethod]
+        public void RevertPlannerFlagsConflictsWhenObjectEditedAfterSelectedVersion()
+        {
+            var handler = new TabularModelHandler(1500);
+            var sales = handler.Model.AddTable("Sales");
+            var m = sales.AddMeasure("M", "1");
+
+            var store = new VersionHistoryStore(tempDir);
+            var service = new VersionHistoryService(store);
+            var filePath = Path.Combine(tempDir, "Conflict.bim");
+            service.OnModelLoaded(handler, null, filePath);
+
+            m.Expression = "2";
+            var v1 = service.RecordSave(handler, null, filePath, "File");
+            m.Expression = "3";
+            var v2 = service.RecordSave(handler, null, filePath, "File");
+
+            // Reverting only V1 must flag a conflict because M was changed again in V2
+            var planV1Only = VersionRevertPlanner.PlanRevert(handler, new[] { v1 });
+            Assert.AreEqual(1, planV1Only.Count);
+            Assert.IsTrue(planV1Only[0].HasConflict, "Must flag conflict when object was modified after V1.");
+
+            // Reverting both V1 and V2 collapses the chain cleanly with no conflict and restores "1"
+            var planBoth = VersionRevertPlanner.PlanRevert(handler, new[] { v1, v2 });
+            Assert.AreEqual(1, planBoth.Count);
+            Assert.IsFalse(planBoth[0].HasConflict, "Collapsing V1 + V2 should match current state without conflict.");
+
+            VersionRevertExecutor.Apply(handler, planBoth);
+            Assert.AreEqual("1", sales.Measures["M"].Expression);
+
+            // Saving after revert appends a new version without deleting V1 or V2
+            var v3 = service.RecordSave(handler, null, filePath, "File");
+            Assert.IsNotNull(v3);
+            Assert.AreEqual(3, service.Entries.Count);
+        }
+
+        [TestMethod]
+        public void RevertPlannerSkipsDeletedSourceBoundDataTableAndDataColumn()
+        {
+            var handler = new TabularModelHandler(1500);
+            var orders = handler.Model.AddTable("Orders");
+            var orderId = orders.AddDataColumn("OrderId");
+            orderId.SourceColumn = "OrderId";
+
+            var store = new VersionHistoryStore(tempDir);
+            var service = new VersionHistoryService(store);
+            var filePath = Path.Combine(tempDir, "SourceBound.bim");
+            service.OnModelLoaded(handler, null, filePath);
+
+            orderId.Delete();
+            orders.Delete();
+            var v1 = service.RecordSave(handler, null, filePath, "File");
+
+            var plan = VersionRevertPlanner.PlanRevert(handler, new[] { v1 });
+            Assert.IsTrue(plan.Count >= 2);
+            Assert.IsTrue(plan.All(a => a.ActionKind == RevertActionKind.Skipped && !a.CanApply),
+                "Deleted source-bound data tables and columns must be planned as Skipped.");
+        }
     }
 }

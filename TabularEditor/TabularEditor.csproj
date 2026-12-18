@@ -350,6 +350,7 @@
     </Compile>
     <Compile Include="UI\VersionControl\VersionModels.cs" />
     <Compile Include="UI\VersionControl\VersionHistoryStore.cs" />
+    <Compile Include="UI\VersionControl\VersionRevertEngine.cs" />
     <Compile Include="UI\VersionControl\VersionControlView.cs">
       <SubType>UserControl</SubType>
     </Compile>
