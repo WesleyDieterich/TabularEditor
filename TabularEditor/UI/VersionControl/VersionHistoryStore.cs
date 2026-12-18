@@ -27,16 +27,32 @@ namespace TabularEditor.UI.VersionControl
         public static string ComputeModelKey(TabularModelHandler handler, LocalInstance localInstance, string currentFilePath)
         {
             if (handler == null) return null;
+            return ComputeModelKey(
+                handler.IsConnected,
+                handler.Database?.Server?.Name ?? handler.ConnectionInfo,
+                handler.Database?.ID,
+                handler.Database?.Name,
+                localInstance,
+                currentFilePath);
+        }
 
+        internal static string ComputeModelKey(
+            bool isConnected,
+            string serverName,
+            string databaseId,
+            string databaseName,
+            LocalInstance localInstance,
+            string currentFilePath)
+        {
             // Power BI Desktop instances use ephemeral ports and session database GUIDs across restarts;
-            // key stably by PBIX name instead of localhost:<port>|<guid>.
-            if (localInstance != null && localInstance.Type == LocalInstanceType.PowerBI && !string.IsNullOrWhiteSpace(localInstance.Name))
+            // key stably by PBIX name instead of localhost:<port>|<guid>, ONLY when actually connected.
+            if (isConnected && localInstance != null && localInstance.Type == LocalInstanceType.PowerBI && !string.IsNullOrWhiteSpace(localInstance.Name))
                 return "pbi-desktop:" + localInstance.Name.Trim().ToLowerInvariant();
 
-            if (handler.IsConnected && handler.Database != null)
+            if (isConnected)
             {
-                var server = (handler.Database.Server?.Name ?? handler.ConnectionInfo ?? string.Empty).Trim().ToLowerInvariant();
-                var db = (!string.IsNullOrWhiteSpace(handler.Database.ID) ? handler.Database.ID : handler.Database.Name ?? string.Empty).Trim().ToLowerInvariant();
+                var server = (serverName ?? string.Empty).Trim().ToLowerInvariant();
+                var db = (!string.IsNullOrWhiteSpace(databaseId) ? databaseId : databaseName ?? string.Empty).Trim().ToLowerInvariant();
                 if (!string.IsNullOrWhiteSpace(server) || !string.IsNullOrWhiteSpace(db))
                     return $"db:{server}|{db}";
             }

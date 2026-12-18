@@ -54,6 +54,7 @@ namespace TabularEditor.UI
                         File_Current = Handler.Source;
                         File_Directory = FileSystemHelper.DirectoryFromPath(Handler.Source);
                         File_SaveMode = Handler.SourceType;
+                        LocalInstance = null;
 
                         // TODO: Use a FileSystemWatcher to watch for changes to the currently loaded file(s)
                         // and handle them appropriately. For now, we just store the LastWriteDate of the loaded
@@ -98,6 +99,7 @@ namespace TabularEditor.UI
             File_Current = null;
             File_Directory = null;
             File_SaveMode = Handler.SourceType;
+            LocalInstance = null;
 
             LoadTabularModelToUI();
         }

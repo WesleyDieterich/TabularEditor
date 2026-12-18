@@ -34,10 +34,16 @@ namespace TabularEditor
             var pbiRun1 = new LocalInstance("SalesModel", 51234, LocalInstanceType.PowerBI);
             var pbiRun2 = new LocalInstance("salesmodel", 62987, LocalInstanceType.PowerBI);
 
-            var key1 = VersionHistoryStore.ComputeModelKey(handler, pbiRun1, null);
-            var key2 = VersionHistoryStore.ComputeModelKey(handler, pbiRun2, null);
+            var key1 = VersionHistoryStore.ComputeModelKey(true, "localhost:51234", "guid-1", "guid-1", pbiRun1, null);
+            var key2 = VersionHistoryStore.ComputeModelKey(true, "localhost:62987", "guid-2", "guid-2", pbiRun2, null);
             Assert.AreEqual("pbi-desktop:salesmodel", key1);
             Assert.AreEqual(key1, key2, "Power BI Desktop key must remain identical across port/session restarts.");
+
+            // Stale LocalInstance on a non-connected local .bim or File > New model must NEVER route to pbi-desktop:
+            var staleBimKey = VersionHistoryStore.ComputeModelKey(handler, pbiRun1, @"C:\Models\Other.bim");
+            Assert.AreEqual(@"file:c:\models\other.bim", staleBimKey);
+            var staleNewKey = VersionHistoryStore.ComputeModelKey(handler, pbiRun1, null);
+            Assert.IsNull(staleNewKey, "Unsaved File > New model must return null even if LocalInstance is stale.");
 
             var fileKey = VersionHistoryStore.ComputeModelKey(handler, null, @"C:\Models\Sales.bim");
             Assert.AreEqual(@"file:c:\models\sales.bim", fileKey);
@@ -341,6 +347,132 @@ namespace TabularEditor
             Assert.IsTrue(plan.Count >= 2);
             Assert.IsTrue(plan.All(a => a.ActionKind == RevertActionKind.Skipped && !a.CanApply),
                 "Deleted source-bound data tables and columns must be planned as Skipped.");
+        }
+
+        [TestMethod]
+        public void RevertPlannerAllowsCalculatedObjectsUnderPowerBiDesktopV3RestrictedGovernance()
+        {
+            var handler = new TabularModelHandler(1500);
+            var model = handler.Model;
+            model.SetAnnotation("PBIDesktopVersion", "2.130.0.0 (24.06)");
+            var sales = model.AddTable("Sales");
+            sales.AddDataColumn("Amt");
+
+            var store = new VersionHistoryStore(tempDir);
+            var service = new VersionHistoryService(store);
+            var filePath = Path.Combine(tempDir, "PbiV3.bim");
+            service.OnModelLoaded(handler, null, filePath);
+
+            sales.AddCalculatedColumn("CalcCol", "Sales[Amt] * 2");
+            model.AddCalculatedTable("CalcTbl", "VALUES(Sales[Amt])");
+            model.AddCalculationGroup("CalcGrp");
+            var v1 = service.RecordSave(handler, null, filePath, "Database");
+
+            // Simulate Power BI Desktop V3Restricted governance (PBIP = false, version 2.130.0.0)
+            SetGovernanceMode(handler, TOMWrapper.PowerBI.PowerBIGovernanceMode.V3Restricted, updateFromAnnotations: true);
+
+            var plan = VersionRevertPlanner.PlanRevert(handler, new[] { v1 });
+            Assert.IsTrue(plan.Any(a => a.ObjectName == "CalcCol" && a.ActionKind == RevertActionKind.Delete), "CalculatedColumn delete must be allowed in V3Restricted.");
+            Assert.IsTrue(plan.Any(a => a.ObjectName == "CalcTbl" && a.ActionKind == RevertActionKind.Delete), "CalculatedTable delete must be allowed in V3Restricted.");
+            Assert.IsTrue(plan.Any(a => a.ObjectName == "CalcGrp" && a.ActionKind == RevertActionKind.Delete), "CalculationGroup delete must be allowed in V3Restricted.");
+        }
+
+        [TestMethod]
+        public void RevertPlannerSkipsPropertyRestoreInReadOnlyGovernanceMode()
+        {
+            var handler = new TabularModelHandler(1500);
+            var sales = handler.Model.AddTable("Sales");
+            var m = sales.AddMeasure("Total", "SUM(Sales[Amt])");
+
+            var store = new VersionHistoryStore(tempDir);
+            var service = new VersionHistoryService(store);
+            var filePath = Path.Combine(tempDir, "ReadOnly.bim");
+            service.OnModelLoaded(handler, null, filePath);
+
+            m.Expression = "SUM(Sales[Amt]) * 2";
+            var v1 = service.RecordSave(handler, null, filePath, "File");
+
+            SetGovernanceMode(handler, TOMWrapper.PowerBI.PowerBIGovernanceMode.ReadOnly, updateFromAnnotations: false);
+
+            var plan = VersionRevertPlanner.PlanRevert(handler, new[] { v1 });
+            Assert.AreEqual(1, plan.Count);
+            Assert.AreEqual(RevertActionKind.Skipped, plan[0].ActionKind, "Property restore must be planned as Skipped in ReadOnly governance mode.");
+        }
+
+        [TestMethod]
+        public void SurgicalRevertRestoresModifiedHierarchyLevels()
+        {
+            var handler = new TabularModelHandler(1500);
+            var cal = handler.Model.AddTable("Calendar");
+            var yr = cal.AddDataColumn("Year");
+            var mo = cal.AddDataColumn("Month");
+            var dy = cal.AddDataColumn("Day");
+            var h = cal.AddHierarchy("YMD");
+            h.AddLevel(yr, "Year");
+            h.AddLevel(mo, "Month");
+
+            var store = new VersionHistoryStore(tempDir);
+            var service = new VersionHistoryService(store);
+            var filePath = Path.Combine(tempDir, "Hierarchy.bim");
+            service.OnModelLoaded(handler, null, filePath);
+
+            h.AddLevel(dy, "Day");
+            var v1 = service.RecordSave(handler, null, filePath, "File");
+
+            var plan = VersionRevertPlanner.PlanRevert(handler, new[] { v1 });
+            Assert.AreEqual(1, plan.Count);
+            Assert.AreEqual(RevertActionKind.Restore, plan[0].ActionKind);
+
+            VersionRevertExecutor.Apply(handler, plan);
+            var levels = cal.Hierarchies["YMD"].Levels.OrderBy(l => l.Ordinal).Select(l => l.Name).ToList();
+            CollectionAssert.AreEqual(new[] { "Year", "Month" }, levels, "Modified hierarchy levels must be restored to pre-period state.");
+        }
+
+        [TestMethod]
+        public void SurgicalRevertRestoresChildEditWhenParentTableWasAlsoRenamed()
+        {
+            var handler = new TabularModelHandler(1560);
+            var sales = handler.Model.AddTable("Sales");
+            sales.LineageTag = "tbl-sales-tag";
+            sales.AddDataColumn("Amt");
+            var total = sales.AddMeasure("Total", "SUM(Sales[Amt])");
+            total.LineageTag = "msr-total-tag";
+
+            var store = new VersionHistoryStore(tempDir);
+            var service = new VersionHistoryService(store);
+            var filePath = Path.Combine(tempDir, "TableRenameChildEdit.bim");
+            service.OnModelLoaded(handler, null, filePath);
+
+            sales.Name = "SalesFact";
+            total.Expression = "SUM(SalesFact[Amt]) * 2";
+            var v1 = service.RecordSave(handler, null, filePath, "File");
+
+            var plan = VersionRevertPlanner.PlanRevert(handler, new[] { v1 });
+            Assert.IsTrue(plan.Any(a => a.ObjectKind == "Table" && a.ActionKind == RevertActionKind.Rename));
+            Assert.IsTrue(plan.Any(a => a.ObjectKind == "Measure" && a.ActionKind == RevertActionKind.Restore));
+
+            VersionRevertExecutor.Apply(handler, plan);
+            Assert.IsTrue(handler.Model.Tables.Contains("Sales"), "Parent table must be renamed back to Sales.");
+            Assert.AreEqual("SUM(Sales[Amt])", handler.Model.Tables["Sales"].Measures["Total"].Expression, "Child measure edit must also be reverted after parent table rename.");
+        }
+
+        private static void SetGovernanceMode(TabularModelHandler handler, TOMWrapper.PowerBI.PowerBIGovernanceMode mode, bool updateFromAnnotations)
+        {
+            var govProp = typeof(TabularModelHandler).GetProperty("PowerBIGovernance",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+            var gov = govProp.GetValue(handler);
+            if (updateFromAnnotations)
+            {
+                var upd = gov.GetType().GetMethod("UpdateGovernanceMode",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                if (upd != null)
+                {
+                    var parms = upd.GetParameters();
+                    upd.Invoke(gov, parms.Length == 0 ? null : new object[parms.Length]);
+                }
+            }
+            var modeProp = gov.GetType().GetProperty("GovernanceMode");
+            modeProp.SetValue(gov, mode);
         }
     }
 }

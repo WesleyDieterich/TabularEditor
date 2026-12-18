@@ -244,27 +244,32 @@ namespace TabularEditor.UI.VersionControl
                         continue;
                     }
 
+                    var diffProps = GetDifferingProperties(liveObj, track.EarliestBefore);
                     var nameChanged = !string.Equals(track.EarliestBefore.Name, liveObj.Name, StringComparison.Ordinal);
-                    var propsDifferFromBefore = !SnapshotsEquivalent(liveObj, track.EarliestBefore);
+                    var propsDifferFromBefore = diffProps.Count > 0;
                     if (!nameChanged && !propsDifferFromBefore)
                         continue; // Already at target state
 
                     var liveModifiedAfter = !SnapshotsEquivalent(liveObj, track.LatestAfter) ||
                                             !string.Equals(liveObj.Name, track.LatestAfter.Name, StringComparison.Ordinal);
 
-                    var tomType = MapObjectKindToTomType(track.ObjectKind);
-                    if (governance != null && tomType != null && !governance.AllowEditProperty(ToObjectType(track.ObjectKind), "Name") && nameChanged)
+                    var objType = ToObjectType(track.ObjectKind);
+                    if (governance != null)
                     {
-                        planned.Add(new PlannedRevertAction
+                        var blockedProp = FindGovernanceBlockedProperty(governance, objType, nameChanged, diffProps);
+                        if (blockedProp != null)
                         {
-                            ObjectKey = liveObj.ObjectKey,
-                            ObjectKind = track.ObjectKind,
-                            ObjectName = liveObj.Name,
-                            TableName = liveObj.TableName,
-                            ActionKind = RevertActionKind.Skipped,
-                            Reason = "Rename blocked by Power BI governance mode"
-                        });
-                        continue;
+                            planned.Add(new PlannedRevertAction
+                            {
+                                ObjectKey = liveObj.ObjectKey,
+                                ObjectKind = track.ObjectKind,
+                                ObjectName = liveObj.Name,
+                                TableName = liveObj.TableName,
+                                ActionKind = RevertActionKind.Skipped,
+                                Reason = $"Blocked by Power BI governance mode ({blockedProp})"
+                            });
+                            continue;
+                        }
                     }
 
                     var actionKind = nameChanged ? RevertActionKind.Rename : RevertActionKind.Restore;
@@ -321,9 +326,10 @@ namespace TabularEditor.UI.VersionControl
             return null;
         }
 
-        private static bool SnapshotsEquivalent(ObjectSnapshot a, ObjectSnapshot b)
+        private static List<string> GetDifferingProperties(ObjectSnapshot a, ObjectSnapshot b)
         {
-            if (a == null || b == null) return a == b;
+            var diffs = new List<string>();
+            if (a == null || b == null) return diffs;
             var keys = new HashSet<string>(a.Properties.Keys, StringComparer.Ordinal);
             foreach (var k in b.Properties.Keys) keys.Add(k);
             foreach (var k in keys)
@@ -331,20 +337,49 @@ namespace TabularEditor.UI.VersionControl
                 a.Properties.TryGetValue(k, out var va);
                 b.Properties.TryGetValue(k, out var vb);
                 if (!string.Equals(va ?? string.Empty, vb ?? string.Empty, StringComparison.Ordinal))
-                    return false;
+                    diffs.Add(k);
             }
-            return true;
+            return diffs;
+        }
+
+        private static string FindGovernanceBlockedProperty(
+            TOMWrapper.PowerBI.PowerBIGovernance governance,
+            ObjectType objType,
+            bool nameChanged,
+            List<string> diffProps)
+        {
+            if (nameChanged && !governance.AllowEditProperty(objType, "Name"))
+                return "Name";
+
+            foreach (var prop in diffProps)
+            {
+                if (objType == ObjectType.Hierarchy && string.Equals(prop, "Levels", StringComparison.Ordinal))
+                {
+                    if (!governance.AllowCreate(typeof(Level)) || !governance.AllowDelete(typeof(Level)))
+                        return "Levels";
+                    continue;
+                }
+                if (!governance.AllowEditProperty(objType, prop))
+                    return prop;
+            }
+            return null;
+        }
+
+        private static bool SnapshotsEquivalent(ObjectSnapshot a, ObjectSnapshot b)
+        {
+            if (a == null || b == null) return a == b;
+            return GetDifferingProperties(a, b).Count == 0;
         }
 
         private static Type MapObjectKindToTomType(string kind)
         {
             switch (kind)
             {
-                case "Table":
-                case "Calculated Table":
-                case "Calculation Group": return typeof(Table);
-                case "Column":
-                case "Calculated Column": return typeof(Column);
+                case "Table": return typeof(Table);
+                case "Calculated Table": return typeof(CalculatedTable);
+                case "Calculation Group": return typeof(CalculationGroupTable);
+                case "Column": return typeof(DataColumn);
+                case "Calculated Column": return typeof(CalculatedColumn);
                 case "Measure": return typeof(Measure);
                 case "Hierarchy": return typeof(Hierarchy);
                 case "Calculation Item": return typeof(CalculationItem);
@@ -361,8 +396,8 @@ namespace TabularEditor.UI.VersionControl
             switch (kind)
             {
                 case "Table":
-                case "Calculated Table":
-                case "Calculation Group": return ObjectType.Table;
+                case "Calculated Table": return ObjectType.Table;
+                case "Calculation Group": return ObjectType.CalculationGroupTable;
                 case "Column":
                 case "Calculated Column": return ObjectType.Column;
                 case "Measure": return ObjectType.Measure;
@@ -400,20 +435,22 @@ namespace TabularEditor.UI.VersionControl
                 .OrderBy(a => GetRecreateOrder(a.ObjectKind)).ToList();
             var restores = applicable.Where(a => a.ActionKind == RevertActionKind.Restore).ToList();
 
+            var renamedTables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
             handler.BeginUpdate("Revert version changes");
             try
             {
                 foreach (var action in deletes)
-                    ApplyDelete(model, action);
+                    ApplyDelete(model, action, renamedTables);
 
                 foreach (var action in renames)
-                    ApplyRenameAndRestore(model, action);
+                    ApplyRenameAndRestore(model, action, renamedTables);
 
                 foreach (var action in recreates)
                     ApplyRecreate(model, action);
 
                 foreach (var action in restores)
-                    ApplyRestore(model, action);
+                    ApplyRestore(model, action, renamedTables);
 
                 handler.EndUpdate();
             }
@@ -424,31 +461,43 @@ namespace TabularEditor.UI.VersionControl
             }
         }
 
-        private static void ApplyDelete(Model model, PlannedRevertAction action)
+        private static string ResolveTableName(string tableName, Dictionary<string, string> renamedTables)
         {
-            var obj = FindLiveTomObject(model, action.ObjectKind, action.TableName, action.ObjectName, action.ObjectKey);
+            if (string.IsNullOrEmpty(tableName) || renamedTables == null) return tableName;
+            return renamedTables.TryGetValue(tableName, out var mapped) ? mapped : tableName;
+        }
+
+        private static void ApplyDelete(Model model, PlannedRevertAction action, Dictionary<string, string> renamedTables)
+        {
+            var tableName = ResolveTableName(action.TableName, renamedTables);
+            var obj = FindLiveTomObject(model, action.ObjectKind, tableName, action.ObjectName, action.ObjectKey);
             if (obj != null && !obj.IsRemoved && obj.CanDelete())
                 obj.Delete();
         }
 
-        private static void ApplyRenameAndRestore(Model model, PlannedRevertAction action)
+        private static void ApplyRenameAndRestore(Model model, PlannedRevertAction action, Dictionary<string, string> renamedTables)
         {
-            var obj = FindLiveTomObject(model, action.ObjectKind, action.TableName, action.RenameFromName ?? action.ObjectName, action.ObjectKey);
+            var tableName = ResolveTableName(action.TableName, renamedTables);
+            var obj = FindLiveTomObject(model, action.ObjectKind, tableName, action.RenameFromName ?? action.ObjectName, action.ObjectKey);
             if (obj == null || obj.IsRemoved) return;
 
+            var oldName = obj.Name;
             if (!string.IsNullOrWhiteSpace(action.RenameToName) &&
                 !string.Equals(obj.Name, action.RenameToName, StringComparison.Ordinal))
             {
                 obj.Name = action.RenameToName;
+                if (obj is Table && !string.IsNullOrEmpty(oldName))
+                    renamedTables[oldName] = obj.Name;
             }
 
             if (action.TargetBeforeSnapshot != null)
                 RestoreObjectProperties(model, obj, action.TargetBeforeSnapshot);
         }
 
-        private static void ApplyRestore(Model model, PlannedRevertAction action)
+        private static void ApplyRestore(Model model, PlannedRevertAction action, Dictionary<string, string> renamedTables)
         {
-            var obj = FindLiveTomObject(model, action.ObjectKind, action.TableName, action.ObjectName, action.ObjectKey);
+            var tableName = ResolveTableName(action.TableName, renamedTables);
+            var obj = FindLiveTomObject(model, action.ObjectKind, tableName, action.ObjectName, action.ObjectKey);
             if (obj == null || obj.IsRemoved || action.TargetBeforeSnapshot == null) return;
             RestoreObjectProperties(model, obj, action.TargetBeforeSnapshot);
         }
@@ -589,13 +638,23 @@ namespace TabularEditor.UI.VersionControl
                 h.IsHidden = GetBool(snap, "IsHidden");
                 h.DisplayFolder = GetProp(snap, "DisplayFolder");
                 var levelsRaw = GetProp(snap, "Levels");
-                if (!string.IsNullOrEmpty(levelsRaw) && h.Levels.Count == 0 && h.Table != null)
+                if (h.Table != null)
                 {
-                    foreach (var line in levelsRaw.Split('\n'))
+                    var currentLevelsRaw = string.Join("\n", h.Levels.OrderBy(l => l.Ordinal).Select(l => $"{l.Name}|{l.Column?.Name}"));
+                    if (!string.Equals(currentLevelsRaw, levelsRaw, StringComparison.Ordinal))
                     {
-                        var parts = line.Split('|');
-                        if (parts.Length >= 2 && h.Table.Columns.Contains(parts[1]))
-                            h.AddLevel(h.Table.Columns[parts[1]], parts[0]);
+                        foreach (var existingLevel in h.Levels.ToList())
+                            existingLevel.Delete();
+
+                        if (!string.IsNullOrEmpty(levelsRaw))
+                        {
+                            foreach (var line in levelsRaw.Split('\n'))
+                            {
+                                var parts = line.Split('|');
+                                if (parts.Length >= 2 && h.Table.Columns.Contains(parts[1]))
+                                    h.AddLevel(h.Table.Columns[parts[1]], parts[0]);
+                            }
+                        }
                     }
                 }
             }
