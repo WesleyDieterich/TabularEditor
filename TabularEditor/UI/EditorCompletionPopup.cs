@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
 
@@ -12,6 +13,9 @@ namespace TabularEditor.UI
         public string InsertText { get; }
         public string ToolTipTitle { get; set; }
         public string ToolTipText { get; set; }
+        public string KindTag { get; set; }
+        public string SecondaryText { get; set; }
+        public Color? KindColor { get; set; }
         public bool AppendParentheses { get; set; }
         public int ImageIndex { get; set; } = -1;
 
@@ -30,12 +34,15 @@ namespace TabularEditor.UI
         private readonly ToolStripDropDown dropDown;
         private readonly ListBox listBox;
         private readonly ToolTip itemTip = new ToolTip();
+        private readonly Font badgeFont;
+        private readonly Font secondaryFont;
         private ImageList imageList;
         private bool disposed;
 
         public event Action<EditorCompletionItem> ItemAccepted;
 
         public bool IsOpen => !disposed && dropDown.Visible;
+        public EditorCompletionItem SelectedItem => IsOpen ? listBox.SelectedItem as EditorCompletionItem : null;
 
         public ImageList ImageList
         {
@@ -46,6 +53,8 @@ namespace TabularEditor.UI
         public EditorCompletionPopup(ScintillaCodeEditor editor)
         {
             this.editor = editor;
+            badgeFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 7.5f);
+            secondaryFont = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 8.25f);
 
             listBox = new ListBox
             {
@@ -103,12 +112,19 @@ namespace TabularEditor.UI
             }
 
             var scale = editor.DeviceDpi / 96f;
-            var iconPad = imageList != null ? (int)(22 * scale) : 0;
-            var padding = (int)(24 * scale) + iconPad + SystemInformation.VerticalScrollBarWidth;
+            var hasBadges = items.Take(40).Any(it => !string.IsNullOrEmpty(it.KindTag));
+            var iconPad = imageList != null ? (int)(22 * scale) : (hasBadges ? (int)(38 * scale) : 0);
+            var padding = (int)(26 * scale) + iconPad + SystemInformation.VerticalScrollBarWidth;
             var maxTextWidth = items.Take(60).Max(item =>
-                TextRenderer.MeasureText(item.DisplayText, listBox.Font, Size.Empty, TextFormatFlags.NoPrefix).Width);
+            {
+                var mainW = TextRenderer.MeasureText(item.DisplayText, listBox.Font, Size.Empty, TextFormatFlags.NoPrefix).Width;
+                var secW = string.IsNullOrEmpty(item.SecondaryText)
+                    ? 0
+                    : TextRenderer.MeasureText(item.SecondaryText, secondaryFont, Size.Empty, TextFormatFlags.NoPrefix).Width + (int)(16 * scale);
+                return mainW + secW;
+            });
             var area = Screen.FromControl(editor).WorkingArea;
-            var width = Math.Min(Math.Max((int)(280 * scale), maxTextWidth + padding), Math.Max(200, area.Width - 24));
+            var width = Math.Min(Math.Max((int)(300 * scale), maxTextWidth + padding), Math.Min((int)(560 * scale), Math.Max(220, area.Width - 24)));
             var visibleRows = Math.Min(items.Count, 10);
             var height = visibleRows * listBox.ItemHeight + 4;
 
@@ -189,7 +205,7 @@ namespace TabularEditor.UI
             listBox.SelectedIndex = next;
         }
 
-        private void AcceptSelected()
+        internal void AcceptSelected()
         {
             if (!(listBox.SelectedItem is EditorCompletionItem item)) return;
             Close();
@@ -215,7 +231,15 @@ namespace TabularEditor.UI
                 return;
             }
             if (listBox.IsHandleCreated)
-                itemTip.Show(body, listBox, listBox.Width + 4, 0, 15000);
+            {
+                var area = Screen.FromControl(editor).WorkingArea;
+                var screenPos = listBox.PointToScreen(new Point(listBox.Width + 4, 0));
+                var tipSize = TextRenderer.MeasureText(body, SystemFonts.StatusFont, new Size(420, 0), TextFormatFlags.WordBreak);
+                var tipX = screenPos.X + tipSize.Width + 16 <= area.Right
+                    ? listBox.Width + 4
+                    : Math.Max(-listBox.Left, -(tipSize.Width + 20));
+                itemTip.Show(body, listBox, tipX, 0, 15000);
+            }
         }
 
         private void HideItemTip()
@@ -261,8 +285,47 @@ namespace TabularEditor.UI
                 imageList.Draw(e.Graphics, textLeft, imgY, item.ImageIndex);
                 textLeft += imageList.ImageSize.Width + 6;
             }
+            else if (!string.IsNullOrEmpty(item.KindTag))
+            {
+                var scale = editor.DeviceDpi / 96f;
+                var badgeW = (int)Math.Round(30 * scale);
+                var badgeH = Math.Max(14, e.Bounds.Height - 6);
+                var badgeRect = new Rectangle(textLeft, e.Bounds.Top + (e.Bounds.Height - badgeH) / 2, badgeW, badgeH);
+                var accent = item.KindColor ?? (dark ? AppTheme.Accent : AppTheme.LightAccent);
+                var badgeFill = Color.FromArgb(dark ? 44 : 28, accent);
 
-            var textRect = new Rectangle(textLeft, e.Bounds.Top, Math.Max(0, e.Bounds.Right - textLeft - 4), e.Bounds.Height);
+                var prevSmooth = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                try
+                {
+                    using (var path = AppTheme.CreateRoundedRect(badgeRect, 3))
+                    using (var fill = new SolidBrush(badgeFill))
+                        e.Graphics.FillPath(fill, path);
+                }
+                finally
+                {
+                    e.Graphics.SmoothingMode = prevSmooth;
+                }
+
+                TextRenderer.DrawText(e.Graphics, item.KindTag, badgeFont, badgeRect, accent,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                textLeft = badgeRect.Right + 6;
+            }
+
+            var rightEdge = e.Bounds.Right - 6;
+            if (!string.IsNullOrEmpty(item.SecondaryText))
+            {
+                var secColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+                var secSize = TextRenderer.MeasureText(item.SecondaryText, secondaryFont, Size.Empty, TextFormatFlags.NoPrefix);
+                var maxSecW = Math.Max(40, (e.Bounds.Width - (textLeft - e.Bounds.Left)) / 3);
+                var secW = Math.Min(secSize.Width + 4, maxSecW);
+                var secRect = new Rectangle(rightEdge - secW, e.Bounds.Top, secW, e.Bounds.Height);
+                TextRenderer.DrawText(e.Graphics, item.SecondaryText, secondaryFont, secRect, secColor,
+                    TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                rightEdge = secRect.Left - 8;
+            }
+
+            var textRect = new Rectangle(textLeft, e.Bounds.Top, Math.Max(0, rightEdge - textLeft), e.Bounds.Height);
             TextRenderer.DrawText(e.Graphics, item.DisplayText, e.Font, textRect, fore,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
@@ -271,6 +334,8 @@ namespace TabularEditor.UI
         {
             if (disposed) return;
             disposed = true;
+            badgeFont?.Dispose();
+            secondaryFont?.Dispose();
             itemTip.Dispose();
             dropDown.Dispose();
             listBox.Dispose();

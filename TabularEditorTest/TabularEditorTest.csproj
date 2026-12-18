@@ -97,6 +97,7 @@
     <Compile Include="TreeSearchTests.cs" />
     <Compile Include="ModelDiagramTests.cs" />
     <Compile Include="ModelOverviewTests.cs" />
+    <Compile Include="DaxIntelliSenseTests.cs" />
     <Compile Include="PreferencesTests.cs" />
     <Compile Include="WorkspaceTabLayoutTests.cs" />
     <Compile Include="PowerBiWorkspaceServiceTests.cs" />
