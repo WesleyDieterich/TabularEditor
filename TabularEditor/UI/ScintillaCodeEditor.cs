@@ -117,6 +117,13 @@ namespace TabularEditor.UI
             TabWidth = 4;
             UseTabs = false;
             IndentWidth = 4;
+            HandleCreated += (s, e) =>
+            {
+                // SCI_SETTABINDENTS (2260) and SCI_SETBACKSPACEUNINDENTS (2262)
+                DirectMessage(2260, new IntPtr(1), IntPtr.Zero);
+                DirectMessage(2262, new IntPtr(1), IntPtr.Zero);
+            };
+            KeyDown += OnEditorKeyDown;
             IndentationGuides = IndentView.LookBoth;
             CaretWidth = 2;
             CaretLineVisible = true;
@@ -691,10 +698,112 @@ namespace TabularEditor.UI
             Margins[0].Width = TextWidth(Style.LineNumber, new string('9', digits)) + 14;
         }
 
+        private void OnEditorKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Handled || ReadOnly || HasSelection || e.Control || e.Alt || e.Shift)
+                return;
+
+            if (e.KeyCode == Keys.Back)
+            {
+                var pos = CurrentPosition;
+                if (pos <= 0) return;
+
+                var text = Text;
+                // Delete matching empty double-quote pair "" in one Backspace
+                if (pos < text.Length && text[pos - 1] == '"' && text[pos] == '"')
+                {
+                    BeginUndoAction();
+                    try
+                    {
+                        DeleteRange(pos - 1, 2);
+                    }
+                    finally
+                    {
+                        EndUndoAction();
+                    }
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                    return;
+                }
+
+                // If caret is strictly inside leading spaces on the current line, delete one full indent level (TabWidth)
+                var lineStart = Lines[CurrentLine].Position;
+                var col = pos - lineStart;
+                if (col > 0 && pos <= text.Length)
+                {
+                    var allSpaces = true;
+                    for (var i = lineStart; i < pos; i++)
+                    {
+                        if (text[i] != ' ')
+                        {
+                            allSpaces = false;
+                            break;
+                        }
+                    }
+
+                    if (allSpaces)
+                    {
+                        var step = TabWidth > 0 ? TabWidth : 4;
+                        var removeCount = col % step == 0 ? step : col % step;
+                        BeginUndoAction();
+                        try
+                        {
+                            DeleteRange(pos - removeCount, removeCount);
+                        }
+                        finally
+                        {
+                            EndUndoAction();
+                        }
+                        e.Handled = true;
+                        e.SuppressKeyPress = true;
+                    }
+                }
+            }
+        }
+
         private void OnEditorCharAdded(object sender, CharAddedEventArgs e)
         {
+            if (ReadOnly) return;
+
+            // Auto-close double quotes "" (and step over closing quote when already present)
+            if (e.Char == '"')
+            {
+                var pos = CurrentPosition;
+                var text = Text;
+                if (pos > 0 && pos <= text.Length)
+                {
+                    var lineStart = Lines[CurrentLine].Position;
+                    var quotesBefore = 0;
+                    for (var i = lineStart; i < pos; i++)
+                    {
+                        if (text[i] == '"') quotesBefore++;
+                    }
+
+                    // If user typed '"' right before an existing '"' while closing a string, step over it instead of duplicating
+                    if (pos < text.Length && text[pos] == '"' && quotesBefore % 2 == 0)
+                    {
+                        DeleteRange(pos, 1);
+                        return;
+                    }
+
+                    // Opening quote: insert matching closing '"' when next char is EOL, whitespace, or delimiter
+                    if (quotesBefore % 2 == 1)
+                    {
+                        var next = pos < text.Length ? text[pos] : '\0';
+                        if (next == '\0' || next == '\r' || next == '\n' || char.IsWhiteSpace(next) ||
+                            next == ')' || next == ',' || next == ';' || next == '}' || next == ']' ||
+                            next == '+' || next == '&' || next == '=')
+                        {
+                            InsertText(pos, "\"");
+                            GotoPosition(pos);
+                        }
+                    }
+                }
+                return;
+            }
+
             // Preserve indentation on Enter (for C# / Plain / DAX fallback when IntelliSense doesn't indent)
-            if (e.Char == '\n' && !ReadOnly)
+            if (e.Char == '\n')
             {
                 var curLine = CurrentLine;
                 if (curLine > 0)
