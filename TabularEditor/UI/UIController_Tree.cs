@@ -347,13 +347,14 @@ namespace TabularEditor.UI
         internal void RefreshInfoColumnsVisibility()
         {
             var effectiveShow = infoColumnsRequested && UI.TreeView.Model != null && Handler?.Model != null;
-            if (UI.TreeView.UseColumns == effectiveShow) return;
 
             for (int i = 1; i < UI.TreeView.Columns.Count; i++)
             {
                 UI.TreeView.Columns[i].IsVisible = effectiveShow &&
                     (UI.TreeView.Columns[i] != UI.FormMain._colTable || IsFlatFilterActive);
             }
+
+            if (UI.TreeView.UseColumns == effectiveShow) return;
 
             UI.TreeView.UseColumns = effectiveShow;
             UI.TreeView.FullRowSelect = effectiveShow;

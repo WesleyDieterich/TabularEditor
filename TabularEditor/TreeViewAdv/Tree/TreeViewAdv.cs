@@ -585,6 +585,8 @@ namespace Aga.Controls.Tree
 			{
 				foreach (NodeControl c in NodeControls)
 				{
+					if (c.ParentColumn != null && !c.ParentColumn.IsVisible)
+						continue;
 					Size s = c.GetActualSize(node, _measureContext);
 					if (!s.IsEmpty)
 					{
