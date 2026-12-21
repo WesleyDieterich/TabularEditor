@@ -61,7 +61,8 @@ namespace TabularEditor.TOMWrapper
             if (inspector == null) throw new ArgumentNullException(nameof(inspector));
             if (string.IsNullOrEmpty(this.serverName))
                 throw new InvalidOperationException("The model is not connected to a server.");
-            using (var s = ConnectAuxiliaryServer(this.serverName))
+            var connStr = GetQueryConnectionString(database?.Name);
+            using (var s = ConnectAuxiliaryServer(connStr))
             {
                 var db = database?.ID != null ? s.Databases.Find(database.ID) : null;
                 if (db == null)
@@ -96,19 +97,26 @@ namespace TabularEditor.TOMWrapper
 
         public void KeepAlive()
         {
-            if (database?.Server != null)
+            if (database?.Server == null) return;
+
+            var isOpen = false;
+            try
+            {
+                isOpen = database.Server.GetConnectionState(true) == System.Data.ConnectionState.Open;
+            }
+            catch
+            {
+                isOpen = false;
+            }
+
+            if (!isOpen)
             {
                 if (accessTokenProvider != null)
                 {
-                    var current = database.Server.AccessToken;
-                    if (string.IsNullOrEmpty(current.Token) || current.ExpirationTime <= DateTimeOffset.UtcNow.AddMinutes(2))
-                    {
-                        var refreshed = accessTokenProvider();
-                        database.Server.AccessToken = new Microsoft.AnalysisServices.AccessToken(refreshed.Token, refreshed.ExpiresOn);
-                    }
+                    var refreshed = accessTokenProvider();
+                    database.Server.AccessToken = new Microsoft.AnalysisServices.AccessToken(refreshed.Token, refreshed.ExpiresOn);
                 }
-                if (database.Server.GetConnectionState(true) != System.Data.ConnectionState.Open)
-                    database.Server.Reconnect();
+                database.Server.Reconnect();
             }
         }
 
