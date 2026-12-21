@@ -617,19 +617,22 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             }
         }
 
-        private void OpenPowerBiSemanticModel(PowerBiWorkspaceItem workspace, PowerBiSemanticModelItem model)
+        private async void OpenPowerBiSemanticModel(PowerBiWorkspaceItem workspace, PowerBiSemanticModelItem model)
         {
             if (workspace == null || model == null) return;
 
             var endpoint = PowerBiWorkspaceService.BuildXmlaEndpoint(workspace.Name);
             pendingPowerBiModel = (workspace, model);
+            powerBiBrowser.Enabled = false;
             try
             {
-                UI.Database_ConnectXmla(endpoint, model.Name, () => powerBiService.AcquireAnalysisServicesToken());
+                await UI.Database_ConnectXmlaAsync(endpoint, model.Name, () => powerBiService.AcquireAnalysisServicesToken());
             }
             finally
             {
                 pendingPowerBiModel = null;
+                if (!powerBiBrowser.IsDisposed)
+                    powerBiBrowser.Enabled = true;
             }
         }
 

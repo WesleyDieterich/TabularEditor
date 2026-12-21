@@ -160,6 +160,30 @@ namespace TabularEditor.UI
         public string LastDeploymentDb;
         public DeploymentOptions LastDeployOptions;
 
+        private TabularModelHandler subscribedHandler;
+        private TabularUITree subscribedTreeModel;
+        private bool isOpeningModel;
+
+        private void DetachHandlerEvents(TabularModelHandler handler)
+        {
+            if (handler == null) return;
+            handler.UndoManager.UndoStateChanged -= UndoManager_UndoActionAdded;
+            handler.ObjectChanging -= UIController_ObjectChanging;
+            handler.ObjectChanged -= UIController_ObjectChanged;
+            handler.ObjectDeleting -= UIController_ObjectDeleting;
+            handler.OnExternalChange -= Handler_OnExternalChange;
+            if (ReferenceEquals(subscribedHandler, handler))
+                subscribedHandler = null;
+        }
+
+        private void DetachTreeModelEvents(TabularUITree treeModel)
+        {
+            if (treeModel == null) return;
+            treeModel.UpdateComplete -= Tree_UpdateComplete;
+            if (ReferenceEquals(subscribedTreeModel, treeModel))
+                subscribedTreeModel = null;
+        }
+
         public void LoadTabularModelToUI()
         {
             KeepAliveTimer.Enabled = false;
@@ -174,12 +198,19 @@ namespace TabularEditor.UI
             LastDeploymentDb = Path.GetFileNameWithoutExtension(File_Current);
 
             UI.FormMain.actToggleFilter.Checked = false;
-            //DisableLinqMode();
+            if (!string.IsNullOrEmpty(UI.FormMain.txtFilter.Text))
+                UI.FormMain.txtFilter.Text = string.Empty;
+
+            if (subscribedHandler != null)
+                DetachHandlerEvents(subscribedHandler);
+            if (subscribedTreeModel != null)
+                DetachTreeModelEvents(subscribedTreeModel);
 
             Handler.UndoManager.UndoStateChanged += UndoManager_UndoActionAdded;
             Handler.ObjectChanging += UIController_ObjectChanging;
             Handler.ObjectChanged += UIController_ObjectChanged;
             Handler.ObjectDeleting += UIController_ObjectDeleting;
+            subscribedHandler = Handler;
 
             ClipboardListener_ClipboardUpdate(this, new EventArgs());
 
@@ -192,6 +223,7 @@ namespace TabularEditor.UI
             ShowSelectionStatus = false;
             TreeModel = new TabularUITree(Handler) { Options = CurrentOptions, TreeView = UI.TreeView, FilterMode = FilterMode, FuzzySearch = FuzzySearch, SearchScope = SearchScope };
             TreeModel.UpdateComplete += Tree_UpdateComplete;
+            subscribedTreeModel = TreeModel;
 
             UI.TreeView.Model = TreeModel;
             RefreshInfoColumnsVisibility();
@@ -217,7 +249,10 @@ namespace TabularEditor.UI
             InitPlugins();
 
             UI.FormMain.BPAForm.Model = Handler.Model;
-            InvokeBPABackground();
+            if (UI.FormMain.IsHandleCreated && !UI.FormMain.IsDisposed)
+                UI.FormMain.BeginInvoke(new System.Action(() => { if (Handler != null) InvokeBPABackground(); }));
+            else
+                InvokeBPABackground();
 
             if (Handler.SourceType == ModelSourceType.Database) KeepAliveTimer.Enabled = true;
         }
@@ -225,18 +260,39 @@ namespace TabularEditor.UI
         private void KeepAliveTimer_Tick(object sender, EventArgs e)
         {
             KeepAliveTimer.Enabled = false;
-            new Task(() =>
+            var activeHandler = Handler;
+            if (activeHandler == null || !activeHandler.IsConnected)
+                return;
+
+            // Never contend with an active Save or Model Open on the non-thread-safe TOM.Server:
+            if (isSavingModel || isOpeningModel)
+            {
+                KeepAliveTimer.Enabled = true;
+                return;
+            }
+
+            Task.Run(() =>
             {
                 try
                 {
-                    Handler.KeepAlive();
-                    UI.FormMain.BeginInvoke(new System.Action(() => { KeepAliveTimer.Enabled = true; }));
+                    activeHandler.KeepAlive();
+                    if (!UI.FormMain.IsDisposed)
+                        UI.FormMain.BeginInvoke(new System.Action(() =>
+                        {
+                            if (ReferenceEquals(Handler, activeHandler) && !UI.FormMain.IsDisposed)
+                                KeepAliveTimer.Enabled = true;
+                        }));
                 }
                 catch
                 {
-                    UI.FormMain.BeginInvoke(new System.Action(() => { UI.StatusLabel.Text = "Connection lost!"; }));
+                    if (!UI.FormMain.IsDisposed)
+                        UI.FormMain.BeginInvoke(new System.Action(() =>
+                        {
+                            if (ReferenceEquals(Handler, activeHandler) && !UI.FormMain.IsDisposed)
+                                UI.StatusLabel.Text = "Connection lost!";
+                        }));
                 }
-            }).Start();
+            });
         }
 
         private void UIController_ObjectDeleting(object sender, ObjectDeletingEventArgs e)
@@ -372,6 +428,8 @@ namespace TabularEditor.UI
 
         public void ClearUI()
         {
+            KeepAliveTimer.Enabled = false;
+            DetachTreeModelEvents(subscribedTreeModel);
             UI.TreeView.SelectedNode = null;
             UI.TreeView.Model = null;
             RefreshInfoColumnsVisibility();

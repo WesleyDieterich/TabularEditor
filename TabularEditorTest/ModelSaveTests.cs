@@ -135,5 +135,21 @@ namespace TabularEditor
             Assert.AreEqual(1, diffs.Count);
             Assert.AreEqual("Total", diffs[0].ObjectName);
         }
+
+        [TestMethod]
+        public void FormatConnectionErrorTranslatesCommonXmlaAndAuthFailures()
+        {
+            var xmla = UIController.FormatConnectionError(new Exception("XMLA endpoint is disabled for this workspace"), "Sales");
+            Assert.IsTrue(xmla.IndexOf("Premium/Fabric/PPU", StringComparison.OrdinalIgnoreCase) >= 0);
+
+            var auth = UIController.FormatConnectionError(new Exception("HTTP 401 Unauthorized"), "Sales");
+            Assert.IsTrue(auth.IndexOf("sign-in", StringComparison.OrdinalIgnoreCase) >= 0);
+
+            var perm = UIController.FormatConnectionError(new Exception("403 Forbidden: Access denied"), "Sales");
+            Assert.IsTrue(perm.IndexOf("Build or Write", StringComparison.OrdinalIgnoreCase) >= 0);
+
+            var pbi = UIController.FormatConnectionError(new Exception("A connection cannot be made. Actively refused"), "Sales");
+            Assert.IsTrue(pbi.IndexOf(".pbix", StringComparison.OrdinalIgnoreCase) >= 0);
+        }
     }
 }

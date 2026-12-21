@@ -440,9 +440,9 @@ namespace TabularEditor.TOMWrapper
                 errorList.AddRange(table.Partitions.Where(p => !string.IsNullOrEmpty(p.ErrorMessage)));
                 if (CompatibilityLevel >= 1470 && table is CalculationGroupTable cgt)
                     errorList.AddRange(cgt.CalculationItems.Where(ci => !string.IsNullOrEmpty(ci.ErrorMessage)));
-
-                WrapperLookup.Values.OfType<IExpressionObject>().ToList().ForEach(i => i.ResetModifiedState());
             }
+            foreach (var exprObj in WrapperLookup.Values.OfType<IExpressionObject>())
+                exprObj.ResetModifiedState();
             errorList.AddRange(Model.Roles.Where(r => r.ErrorMessage != null));
             if (errorList.Count > 0 || Errors?.Count > 0)
             {

@@ -95,6 +95,20 @@ namespace TabularEditor.TOMWrapper
             }
         }
 
+        public void DisconnectSafely()
+        {
+            try
+            {
+                var srv = database?.Server ?? server;
+                if (srv != null)
+                {
+                    if (srv.Connected) srv.Disconnect(false);
+                    srv.Dispose();
+                }
+            }
+            catch { }
+        }
+
         public void KeepAlive()
         {
             if (database?.Server == null) return;

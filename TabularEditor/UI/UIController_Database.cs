@@ -78,36 +78,39 @@ namespace TabularEditor.UI
 
         public void Database_Connect()
         {
+            if (isOpeningModel || isSavingModel) return;
             if (DiscardChangesCheck()) return;
 
             if (ConnectForm.Show() == DialogResult.Cancel) return;
 
-            switch(ConnectForm.LocalInstance?.Type ?? LocalInstanceType.None)
+            switch (ConnectForm.LocalInstance?.Type ?? LocalInstanceType.None)
             {
                 case LocalInstanceType.None:
                     if (SelectDatabaseForm.Show(ConnectForm.Server) == DialogResult.Cancel) return;
                     break;
                 case LocalInstanceType.Devenv:
-                    MessageBox.Show("You are connecting to an integrated workspace in Visual Studio.\n\nChanges made through Tabular Editor may not be properly persisted to the Tabular Project in Visual Studio and may corrupt your model file.\n\nMake sure to keep a backup of the Model.bim file and proceed at your own risk.", "Connecting to embedded model", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    AppMessageBox.Show(UI.FormMain,
+                        "You are connecting to an integrated workspace in Visual Studio.\n\nChanges made through Tabular Editor may not be properly persisted to the Tabular Project in Visual Studio and may corrupt your model file.\n\nMake sure to keep a backup of the Model.bim file and proceed at your own risk.",
+                        "Connecting to embedded model", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     break;
             }
 
-            UI.StatusLabel.Text = "Opening Model from Database...";
-            ClearUI();
+            var dbName = ConnectForm.LocalInstance?.Type == LocalInstanceType.PowerBI ? null : SelectDatabaseForm.DatabaseName;
+            _ = Database_OpenAsync(ConnectForm.ConnectionString, dbName, accessTokenProvider: null, explicitLocalInstance: ConnectForm.LocalInstance);
+        }
 
-            Database_Open(ConnectForm.ConnectionString, ConnectForm.LocalInstance?.Type == LocalInstanceType.PowerBI ? null : SelectDatabaseForm.DatabaseName);
-            UpdateUIText();
+        public Task Database_ConnectXmlaAsync(string connectionString, string databaseName, Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider = null)
+        {
+            if (isOpeningModel || isSavingModel) return Task.CompletedTask;
+            if (DiscardChangesCheck()) return Task.CompletedTask;
+
+            // XMLA connections from Power BI Workspace Browser are remote service models, never a local PBIX instance.
+            return Database_OpenAsync(connectionString, databaseName, accessTokenProvider, explicitLocalInstance: null, useExplicitLocalInstance: true);
         }
 
         public void Database_ConnectXmla(string connectionString, string databaseName, Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider = null)
         {
-            if (DiscardChangesCheck()) return;
-
-            UI.StatusLabel.Text = $"Opening {databaseName}...";
-            ClearUI();
-
-            Database_Open(connectionString, databaseName, accessTokenProvider);
-            UpdateUIText();
+            _ = Database_ConnectXmlaAsync(connectionString, databaseName, accessTokenProvider);
         }
 
         private System.Windows.Forms.Timer KeepAliveTimer;
@@ -130,7 +133,7 @@ namespace TabularEditor.UI
                 // Only prompt if the model contains translations:
                 if (Handler.Model.Cultures.Any(c => c.ObjectTranslations.Count > 0))
                 {
-                    var mr = MessageBox.Show("This Power BI data model uses metadata translations. For composite models, it is recommended to upgrade the Compatibility Level to at least 1571 to ensure metadata translations are not overwritten from the source.\r\n\r\nDo you want to upgrade the Compatibility Level now?", "Upgrade Compatibility Level?", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    var mr = AppMessageBox.Show(UI.FormMain, "This Power BI data model uses metadata translations. For composite models, it is recommended to upgrade the Compatibility Level to at least 1571 to ensure metadata translations are not overwritten from the source.\r\n\r\nDo you want to upgrade the Compatibility Level now?", "Upgrade Compatibility Level?", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                     if (mr == DialogResult.Yes)
                     {
                         Handler.Database.CompatibilityLevel = 1571;
@@ -152,25 +155,108 @@ namespace TabularEditor.UI
             {
                 if (Preferences.Current.AllowUnsupportedPBIFeatures)
                 {
-                    MessageBox.Show("Experimental Power BI features is enabled. You can edit any object and property of this Power BI Desktop model, but be aware that many types of changes ARE NOT CURRENTLY SUPPORTED by Microsoft.\n\nKeep a backup of your .pbix file and proceed at your own risk.", "Power BI Desktop Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    AppMessageBox.Show(UI.FormMain, "Experimental Power BI features is enabled. You can edit any object and property of this Power BI Desktop model, but be aware that many types of changes ARE NOT CURRENTLY SUPPORTED by Microsoft.\n\nKeep a backup of your .pbix file and proceed at your own risk.", "Power BI Desktop Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 else if (Handler.PowerBIGovernance.GovernanceMode == TOMWrapper.PowerBI.PowerBIGovernanceMode.ReadOnly)
                 {
-                    MessageBox.Show("Editing a Power BI Desktop model that does not use the Enhanced Model Metadata (V3) format is not allowed, unless you enable Experimental Power BI Features under File > Preferences.\n\nTabular Editor will still load the model in read-only mode.", "Power BI Desktop Model Read-only", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    AppMessageBox.Show(UI.FormMain, "Editing a Power BI Desktop model that does not use the Enhanced Model Metadata (V3) format is not allowed, unless you enable Experimental Power BI Features under File > Preferences.\n\nTabular Editor will still load the model in read-only mode.", "Power BI Desktop Model Read-only", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
         }
 
+        internal static string FormatConnectionError(Exception ex, string databaseName)
+        {
+            var raw = ex?.Message ?? "Unknown connection error.";
+            var target = string.IsNullOrWhiteSpace(databaseName) ? "the semantic model" : $"\"{databaseName}\"";
+
+            if (raw.IndexOf("XMLA", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                (raw.IndexOf("disabled", StringComparison.OrdinalIgnoreCase) >= 0 || raw.IndexOf("not enabled", StringComparison.OrdinalIgnoreCase) >= 0 || raw.IndexOf("read-only", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                return $"Could not connect to {target} because the XMLA endpoint is disabled or restricted for this workspace.\n\nCheck that the workspace is on a Premium/Fabric/PPU capacity with XMLA endpoint enabled.\n\nDetails: {raw}";
+            }
+
+            if (raw.IndexOf("401", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                raw.IndexOf("Unauthorized", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                raw.IndexOf("token", StringComparison.OrdinalIgnoreCase) >= 0 && raw.IndexOf("expired", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return $"Authentication failed while connecting to {target}. Your sign-in session may have expired — try signing out and signing in again.\n\nDetails: {raw}";
+            }
+
+            if (raw.IndexOf("403", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                raw.IndexOf("Forbidden", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                raw.IndexOf("permission", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                raw.IndexOf("access denied", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return $"You do not have sufficient permissions to open {target}. Verify that you have Build or Write access to the workspace/semantic model.\n\nDetails: {raw}";
+            }
+
+            if (raw.IndexOf("cannot connect", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                raw.IndexOf("actively refused", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                raw.IndexOf("connection cannot be made", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return $"Unable to reach the server for {target}. If connecting to Power BI Desktop, make sure the .pbix file is still open.\n\nDetails: {raw}";
+            }
+
+            return raw;
+        }
+
         public void Database_Open(string connectionString, string databaseName, Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider = null)
         {
-            using (new Hourglass())
+            _ = Database_OpenAsync(connectionString, databaseName, accessTokenProvider);
+        }
+
+        public async Task Database_OpenAsync(
+            string connectionString,
+            string databaseName,
+            Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider = null,
+            LocalInstance explicitLocalInstance = null,
+            bool useExplicitLocalInstance = false)
+        {
+            if (isOpeningModel || isSavingModel) return;
+            isOpeningModel = true;
+            KeepAliveTimer.Enabled = false;
+
+            var oldHandler = Handler;
+            var label = string.IsNullOrWhiteSpace(databaseName) ? "semantic model" : $"\"{databaseName}\"";
+
+            try
             {
-
-                var oldHandler = Handler;
-
-                try
+                while (true)
                 {
-                    Handler = new TabularModelHandler(connectionString, databaseName, null, accessTokenProvider);
+                    UI.StatusLabel.Text = $"Connecting to {label}...";
+                    TabularModelHandler newHandler;
+                    try
+                    {
+                        var settings = Preferences.Current.GetSettings();
+                        newHandler = await Task.Run(() => new TabularModelHandler(connectionString, databaseName, settings, accessTokenProvider));
+                    }
+                    catch (Exception ex)
+                    {
+                        UI.StatusLabel.Text = oldHandler != null ? "Connection failed (previous model kept open)." : "Connection failed.";
+                        var friendly = FormatConnectionError(ex, databaseName);
+                        var retry = AppMessageBox.Show(UI.FormMain, friendly, "Error connecting to database", MessageBoxButtons.RetryCancel, MessageBoxIcon.Error);
+                        if (retry == DialogResult.Retry)
+                            continue;
+
+                        if (oldHandler != null && oldHandler.SourceType == ModelSourceType.Database)
+                            KeepAliveTimer.Enabled = true;
+                        UpdateUIText();
+                        return;
+                    }
+
+                    if (UI.FormMain.IsDisposed)
+                    {
+                        newHandler.DisconnectSafely();
+                        return;
+                    }
+
+                    UI.StatusLabel.Text = $"Loading {newHandler.Model?.Name ?? label}...";
+
+                    // Only replace the active model AFTER the new connection succeeded:
+                    if (oldHandler != null)
+                        DetachHandlerEvents(oldHandler);
+
+                    Handler = newHandler;
                     PowerBIGovernanceCheck();
                     CL1571NoPrompt = false;
                     CL1571TranslationsCheck();
@@ -178,24 +264,37 @@ namespace TabularEditor.UI
                     File_Current = null;
                     File_Directory = null;
                     File_SaveMode = ModelSourceType.Database;
-                    if(Handler.IsPbiDesktop && ConnectForm.LocalInstance == null)
+                    if (useExplicitLocalInstance)
+                    {
+                        LocalInstance = explicitLocalInstance;
+                    }
+                    else if (Handler.IsPbiDesktop && (explicitLocalInstance ?? ConnectForm.LocalInstance) == null)
                     {
                         LocalInstance = PowerBIHelper.Instances.FirstOrDefault(i => i.Port.ToString() == Handler.Database.Server.ConnectionInfo.Port);
                     }
                     else
-                        LocalInstance = ConnectForm.LocalInstance;
-                    LoadTabularModelToUI();
+                    {
+                        LocalInstance = explicitLocalInstance ?? ConnectForm.LocalInstance;
+                    }
 
+                    LoadTabularModelToUI();
                     Handler.OnExternalChange += Handler_OnExternalChange;
-                    if (oldHandler != null) oldHandler.OnExternalChange -= Handler_OnExternalChange;
-                }
-                catch (Exception ex)
-                {
-                    AppMessageBox.Show(ex.Message, "Error connecting to database", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    Handler = oldHandler;
-                    LoadTabularModelToUI();
-                }
+                    UpdateUIText();
 
+                    // Safely disconnect the previous handler in background so old XMLA sessions don't leak:
+                    if (oldHandler != null && !ReferenceEquals(oldHandler, Handler))
+                    {
+                        var toDispose = oldHandler;
+                        _ = Task.Run(() => toDispose.DisconnectSafely());
+                    }
+
+                    return;
+                }
+            }
+            finally
+            {
+                isOpeningModel = false;
+                FormMain.Singleton?.UpdateSaveActionVisual(force: true);
             }
         }
 
