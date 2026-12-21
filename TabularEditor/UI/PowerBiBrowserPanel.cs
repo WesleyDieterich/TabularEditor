@@ -175,6 +175,13 @@ namespace TabularEditor.UI
             Invalidate();
         }
 
+        public void ClearSelection()
+        {
+            if (selectedItem == null) return;
+            selectedItem = null;
+            Invalidate();
+        }
+
         public void ClearItems()
         {
             allItems.Clear();
@@ -624,6 +631,11 @@ namespace TabularEditor.UI
                 AppMessageBox.Show(FindForm(), ex.Message, "Could not load semantic models",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
+        }
+
+        public void ClearSelectedModel()
+        {
+            modelDropdown.ClearSelection();
         }
 
         private void OnModelChanged(object sender, EventArgs e)

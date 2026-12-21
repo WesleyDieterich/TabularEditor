@@ -265,7 +265,18 @@ namespace TabularEditor.TOMWrapper
         {
         }
 
-        public TabularModelHandler(string serverName, string databaseName, TabularModelHandlerSettings settings, Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider) : this(settings)
+        public TabularModelHandler(string serverName, string databaseName, TabularModelHandlerSettings settings, Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider)
+            : this(serverName, databaseName, settings, accessTokenProvider, null, System.Threading.CancellationToken.None)
+        {
+        }
+
+        public TabularModelHandler(
+            string serverName,
+            string databaseName,
+            TabularModelHandlerSettings settings,
+            Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider,
+            Action<string> progress,
+            System.Threading.CancellationToken cancellationToken) : this(settings)
         {
             try
             {
@@ -273,9 +284,11 @@ namespace TabularEditor.TOMWrapper
                 this.accessTokenProvider = accessTokenProvider;
                 _disableUpdates = true;
 
+                cancellationToken.ThrowIfCancellationRequested();
                 server = new TOM.Server();
                 if (accessTokenProvider != null)
                 {
+                    progress?.Invoke("Authenticating…");
                     var initial = accessTokenProvider();
                     server.AccessToken = new Microsoft.AnalysisServices.AccessToken(initial.Token, initial.ExpiresOn);
                     server.OnAccessTokenExpired = _ =>
@@ -285,9 +298,13 @@ namespace TabularEditor.TOMWrapper
                     };
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Invoke("Connecting to server…");
                 var connectionString = TabularConnection.GetConnectionString(serverName, applicationName, databaseName);
                 server.Connect(connectionString);
 
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Invoke("Downloading model metadata…");
                 if (string.IsNullOrEmpty(databaseName))
                 {
                     if (server.Databases.Count >= 1) database = server.Databases[0];
@@ -301,6 +318,7 @@ namespace TabularEditor.TOMWrapper
                 }
                 if (CompatibilityLevel < 1200) throw new InvalidOperationException("Only databases with Compatibility Level 1200 or higher can be loaded in Tabular Editor.");
 
+                cancellationToken.ThrowIfCancellationRequested();
                 SourceType = ModelSourceType.Database;
                 Source = database.Server.Name + "." + database.Name;
 

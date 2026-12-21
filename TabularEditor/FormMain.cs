@@ -53,6 +53,10 @@ namespace TabularEditor
         private ToolStripButton btnSignOut;
         private ToolStripButton btnPendingChanges;
         private ToolStripButton btnReloadFromService;
+        private ToolStripProgressBar prgModelLoading;
+        private ToolStripButton btnCancelModelLoad;
+        private System.Action cancelModelLoadAction;
+        private readonly HashSet<TabPage> pendingModelResetTabs = new HashSet<TabPage>();
         private bool showPropertiesPane;
         private FormWindowState lastVisibleWindowState = FormWindowState.Maximized;
 
@@ -109,14 +113,13 @@ namespace TabularEditor
             tabCodeEditors.TabPages.Add(pgVersionControl);
             tabCodeEditors.SelectedIndexChanged += (sender, args) =>
             {
+                ApplyPendingTabReset(tabCodeEditors.SelectedTab);
                 if (tabCodeEditors.SelectedTab == pgRefreshHistory)
                     refreshHistory.OnTabActivated();
                 else if (tabCodeEditors.SelectedTab == pgModelOverview)
                     modelOverview.OnTabActivated();
             };
-            UI.ModelLoaded += (sender, args) => pivotView.ResetModel();
-            UI.ModelLoaded += (sender, args) => modelDiagram.ResetModel();
-            UI.ModelLoaded += (sender, args) => lineageView.ResetModel();
+            UI.ModelLoaded += (sender, args) => OnModelLoadedResetTabs();
             UI.ModelLoaded += (sender, args) => SyncRefreshHistoryModel();
             var workspaceTabControl = (ThemedTabControl)tabCodeEditors;
             workspaceTabControl.UseEditorTabStyle();
@@ -154,9 +157,8 @@ namespace TabularEditor
                     Preferences.Current.HiddenWorkspaceTabs = layout.HiddenIds.ToList();
                     Preferences.Current.Save();
                 });
-            UI.ModelLoaded += (sender, args) => daxQueryTabs.ClearResults();
-            UI.ModelLoaded += (sender, args) => exploreDataTabs.ClearResults();
             InitPendingChangesButton();
+            InitModelLoadingStatusControls();
             actSave.Update += (sender, args) => UpdateSaveActionVisual();
             txtFilter.PlaceholderText = "Search...";
             txtFilter.ToolTipText = "Filter objects by name. Prefixes: ~ ranked closest match, * / ? wildcards, : Dynamic LINQ (press Enter).";
@@ -408,6 +410,93 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 toolStrip2.Items.Add(btnPendingChanges);
         }
 
+        private void InitModelLoadingStatusControls()
+        {
+            prgModelLoading = new ToolStripProgressBar
+            {
+                Name = "prgModelLoading",
+                Style = ProgressBarStyle.Marquee,
+                MarqueeAnimationSpeed = 28,
+                Width = 110,
+                Visible = false
+            };
+            btnCancelModelLoad = new ToolStripButton
+            {
+                Name = "btnCancelModelLoad",
+                Text = "Cancel",
+                DisplayStyle = ToolStripItemDisplayStyle.Text,
+                Visible = false
+            };
+            btnCancelModelLoad.Click += (s, e) =>
+            {
+                btnCancelModelLoad.Enabled = false;
+                lblStatus.Text = "Cancelling…";
+                cancelModelLoadAction?.Invoke();
+            };
+
+            var statusIdx = statusStrip1.Items.IndexOf(lblStatus);
+            if (statusIdx >= 0)
+            {
+                statusStrip1.Items.Insert(statusIdx + 1, prgModelLoading);
+                statusStrip1.Items.Insert(statusIdx + 2, btnCancelModelLoad);
+            }
+            else
+            {
+                statusStrip1.Items.Add(prgModelLoading);
+                statusStrip1.Items.Add(btnCancelModelLoad);
+            }
+        }
+
+        internal void BeginModelLoading(string statusText, System.Action onCancel)
+        {
+            if (IsDisposed) return;
+            cancelModelLoadAction = onCancel;
+            lblStatus.Text = statusText;
+            if (prgModelLoading != null) prgModelLoading.Visible = true;
+            if (btnCancelModelLoad != null)
+            {
+                btnCancelModelLoad.Enabled = onCancel != null;
+                btnCancelModelLoad.Visible = onCancel != null;
+            }
+        }
+
+        internal void UpdateModelLoadingStatus(string statusText)
+        {
+            if (IsDisposed) return;
+            lblStatus.Text = statusText;
+        }
+
+        internal void EndModelLoading()
+        {
+            if (IsDisposed) return;
+            cancelModelLoadAction = null;
+            if (prgModelLoading != null) prgModelLoading.Visible = false;
+            if (btnCancelModelLoad != null) btnCancelModelLoad.Visible = false;
+        }
+
+        private void OnModelLoadedResetTabs()
+        {
+            pendingModelResetTabs.Clear();
+            pendingModelResetTabs.Add(pgPivot);
+            pendingModelResetTabs.Add(pgModelDiagram);
+            pendingModelResetTabs.Add(pgLineage);
+            pendingModelResetTabs.Add(pgDaxScript);
+            pendingModelResetTabs.Add(pgExploreData);
+
+            // Reset only the currently active tab right away; defer inactive tabs until activated.
+            ApplyPendingTabReset(tabCodeEditors.SelectedTab);
+        }
+
+        private void ApplyPendingTabReset(TabPage tab)
+        {
+            if (tab == null || !pendingModelResetTabs.Remove(tab)) return;
+            if (tab == pgPivot) pivotView.ResetModel();
+            else if (tab == pgModelDiagram) modelDiagram.ResetModel();
+            else if (tab == pgLineage) lineageView.ResetModel();
+            else if (tab == pgDaxScript) daxQueryTabs.ClearResults();
+            else if (tab == pgExploreData) exploreDataTabs.ClearResults();
+        }
+
         private void ApplyModernIcons()
         {
             var iconSize = ToolbarIconSize;
@@ -607,11 +696,13 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             }
             else if (UI.Handler?.Model != null)
             {
+                powerBiBrowser?.ClearSelectedModel();
                 refreshHistory.SetModelContextFromHandler(UI.Handler, loadRefreshNow);
                 modelOverview.SetModelContextFromHandler(UI.Handler, loadOverviewNow);
             }
             else
             {
+                powerBiBrowser?.ClearSelectedModel();
                 refreshHistory.ClearModelContext();
                 modelOverview.ClearModelContext();
             }
@@ -626,7 +717,23 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             powerBiBrowser.Enabled = false;
             try
             {
-                await UI.Database_ConnectXmlaAsync(endpoint, model.Name, () => powerBiService.AcquireAnalysisServicesToken());
+                await UI.Database_ConnectXmlaAsync(
+                    endpoint,
+                    model.Name,
+                    () => powerBiService.AcquireAnalysisServicesToken(),
+                    async () =>
+                    {
+                        try
+                        {
+                            await SignOutPowerBiAsync();
+                            await SignInPowerBiAsync();
+                            return powerBiService.IsSignedIn;
+                        }
+                        catch
+                        {
+                            return false;
+                        }
+                    });
             }
             finally
             {

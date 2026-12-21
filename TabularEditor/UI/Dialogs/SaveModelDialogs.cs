@@ -977,4 +977,96 @@ namespace TabularEditor.UI.Dialogs
             btnClose.SetBounds(bottomBar.Width - bottomBar.Padding.Right - w, y, w, h);
         }
     }
+
+    internal enum ConnectionErrorChoice
+    {
+        Close,
+        Retry,
+        SignInAgain
+    }
+
+    internal sealed class ConnectionErrorDialog : Form
+    {
+        private readonly Label lblMessage = new Label { Dock = DockStyle.Fill, Padding = new Padding(16, 14, 16, 10) };
+        private readonly Panel bottomBar = new Panel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(14, 10, 14, 10) };
+        private readonly ModernButton btnSignInAgain = new ModernButton("Sign in again", primary: false);
+        private readonly ModernButton btnRetry = new ModernButton("Retry", primary: true);
+        private readonly ModernButton btnClose = new ModernButton("Close", primary: false);
+
+        public ConnectionErrorChoice Choice { get; private set; } = ConnectionErrorChoice.Close;
+
+        public ConnectionErrorDialog(string title, string message, bool offerSignInAgain)
+        {
+            Text = title;
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowIcon = false;
+            ShowInTaskbar = false;
+            Size = new Size(560, 240);
+
+            lblMessage.Text = message;
+            btnSignInAgain.Visible = offerSignInAgain;
+
+            btnSignInAgain.Click += (s, e) => { Choice = ConnectionErrorChoice.SignInAgain; DialogResult = DialogResult.OK; Close(); };
+            btnRetry.Click += (s, e) => { Choice = ConnectionErrorChoice.Retry; DialogResult = DialogResult.OK; Close(); };
+            btnClose.Click += (s, e) => { Choice = ConnectionErrorChoice.Close; DialogResult = DialogResult.Cancel; Close(); };
+
+            bottomBar.Controls.AddRange(new Control[] { btnSignInAgain, btnClose, btnRetry });
+            bottomBar.Resize += (s, e) => LayoutBottomBar();
+
+            Controls.Add(lblMessage);
+            Controls.Add(bottomBar);
+
+            KeyPreview = true;
+            KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Escape)
+                {
+                    Choice = ConnectionErrorChoice.Close;
+                    DialogResult = DialogResult.Cancel;
+                    Close();
+                }
+            };
+
+            Shown += (s, e) => LayoutBottomBar();
+            ApplyTheme();
+        }
+
+        private void ApplyTheme()
+        {
+            AppTheme.Apply(this);
+            var dark = AppTheme.IsDark;
+            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            lblMessage.BackColor = BackColor;
+            lblMessage.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            bottomBar.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            btnSignInAgain.ApplyTheme();
+            btnRetry.ApplyTheme();
+            btnClose.ApplyTheme();
+        }
+
+        private void LayoutBottomBar()
+        {
+            var scale = DeviceDpi / 96.0;
+            var h = Math.Max(28, (int)Math.Round(30 * scale));
+            var y = (bottomBar.Height - h) / 2;
+            var gap = Math.Max(6, (int)Math.Round(8 * scale));
+
+            if (btnSignInAgain.Visible)
+            {
+                var signInW = btnSignInAgain.PreferredWidth();
+                btnSignInAgain.SetBounds(bottomBar.Padding.Left, y, signInW, h);
+            }
+
+            var rightX = bottomBar.Width - bottomBar.Padding.Right;
+            var retryW = btnRetry.PreferredWidth();
+            btnRetry.SetBounds(rightX - retryW, y, retryW, h);
+            rightX = btnRetry.Left - gap;
+
+            var closeW = btnClose.PreferredWidth();
+            btnClose.SetBounds(rightX - closeW, y, closeW, h);
+        }
+    }
 }

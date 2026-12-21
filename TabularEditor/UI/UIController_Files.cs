@@ -17,73 +17,114 @@ namespace TabularEditor.UI
     {
         public void File_Open(string fileName)
         {
-            var oldFile = File_Current;
-            var oldDirectory = File_Directory;
-            var oldLastWrite = File_LastWrite;
-            var oldSaveMode = File_SaveMode;
+            _ = File_OpenAsync(fileName);
+        }
+
+        public async Task File_OpenAsync(string fileName)
+        {
+            if (isOpeningModel || isSavingModel) return;
+            isOpeningModel = true;
+            KeepAliveTimer.Enabled = false;
+
             var oldHandler = Handler;
+            var cts = new System.Threading.CancellationTokenSource();
+            var displayName = Path.GetFileName(fileName);
 
-            var cancel = false;
-
-            using (new Hourglass())
+            UI.FormMain.BeginModelLoading($"Opening \"{displayName}\"…", () => cts.Cancel());
+            try
             {
+                TabularModelHandler newHandler;
                 try
                 {
-                    Handler = new TabularModelHandler(fileName, Preferences.Current.GetSettings());
-
-                    if(Handler.SourceType == ModelSourceType.Pbit)
+                    var settings = Preferences.Current.GetSettings();
+                    newHandler = await Task.Run(() =>
                     {
-                        switch(Handler.PowerBIGovernance.GovernanceMode)
-                        {
-                            case TOMWrapper.PowerBI.PowerBIGovernanceMode.ReadOnly:
-                                MessageBox.Show("Editing a Power BI Template (.pbit) file that does not use the Enhanced Model Metadata (V3) format is not allowed, unless you enable Experimental Power BI Features under File > Preferences.\n\nTabular Editor will still load the file in read-only mode.", "Power BI Template Read-only", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                                break;
-                            case TOMWrapper.PowerBI.PowerBIGovernanceMode.V3Restricted:
-                                break;
-                            case TOMWrapper.PowerBI.PowerBIGovernanceMode.Unrestricted:
-                                if (MessageBox.Show("Experimental Power BI features is enabled. You can edit any object and property of this Power BI Template file but be aware that many types of changes ARE NOT CURRENTLY SUPPORTED by Microsoft.\n\nKeep a backup of your .pbit file and proceed at your own risk.", "Power BI Template Warning", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) == DialogResult.Cancel)
-                                    cancel = true;
-                                break;
-                        }
-                    }
-
-                    if (!cancel)
-                    {
-                        TabularModelHandler.Cleanup();
-                        if (oldHandler != null && File_SaveMode == ModelSourceType.Database) oldHandler.OnExternalChange -= Handler_OnExternalChange;
-                        File_Current = Handler.Source;
-                        File_Directory = FileSystemHelper.DirectoryFromPath(Handler.Source);
-                        File_SaveMode = Handler.SourceType;
-                        LocalInstance = null;
-
-                        // TODO: Use a FileSystemWatcher to watch for changes to the currently loaded file(s)
-                        // and handle them appropriately. For now, we just store the LastWriteDate of the loaded
-                        // file, to ensure that we don't accidentally overwrite newer changes when saving.
-                        File_LastWrite = File_SaveMode == ModelSourceType.Folder ? GetLastDirChange(File_Current) : File.GetLastWriteTime(File_Current);
-
-                        LoadTabularModelToUI();
-                        RecentFiles.Add(fileName);
-                        RecentFiles.Save();
-                        UI.FormMain.PopulateRecentFilesList();
-
-                        CL1571NoPrompt = false;
-                        CL1571TranslationsCheck();
-                    }
+                        cts.Token.ThrowIfCancellationRequested();
+                        return new TabularModelHandler(fileName, settings);
+                    }, cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    UI.StatusLabel.Text = oldHandler != null ? "Open cancelled." : "(No model loaded)";
+                    if (oldHandler != null && oldHandler.SourceType == ModelSourceType.Database)
+                        KeepAliveTimer.Enabled = true;
+                    return;
                 }
                 catch (Exception ex)
                 {
-                    cancel = true;
-                    AppMessageBox.Show(ex.Message, "Error loading Model from disk", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    UI.StatusLabel.Text = oldHandler != null ? "Open failed (previous model kept open)." : "(No model loaded)";
+                    AppMessageBox.Show(UI.FormMain, ex.Message, "Error loading Model from disk", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    if (oldHandler != null && oldHandler.SourceType == ModelSourceType.Database)
+                        KeepAliveTimer.Enabled = true;
+                    return;
+                }
+
+                if (cts.IsCancellationRequested || UI.FormMain.IsDisposed)
+                {
+                    newHandler.DisconnectSafely();
+                    return;
+                }
+
+                var cancel = false;
+                if (newHandler.SourceType == ModelSourceType.Pbit)
+                {
+                    switch (newHandler.PowerBIGovernance.GovernanceMode)
+                    {
+                        case TOMWrapper.PowerBI.PowerBIGovernanceMode.ReadOnly:
+                            AppMessageBox.Show(UI.FormMain, "Editing a Power BI Template (.pbit) file that does not use the Enhanced Model Metadata (V3) format is not allowed, unless you enable Experimental Power BI Features under File > Preferences.\n\nTabular Editor will still load the file in read-only mode.", "Power BI Template Read-only", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            break;
+                        case TOMWrapper.PowerBI.PowerBIGovernanceMode.V3Restricted:
+                            break;
+                        case TOMWrapper.PowerBI.PowerBIGovernanceMode.Unrestricted:
+                            if (AppMessageBox.Show(UI.FormMain, "Experimental Power BI features is enabled. You can edit any object and property of this Power BI Template file but be aware that many types of changes ARE NOT CURRENTLY SUPPORTED by Microsoft.\n\nKeep a backup of your .pbit file and proceed at your own risk.", "Power BI Template Warning", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) == DialogResult.Cancel)
+                                cancel = true;
+                            break;
+                    }
+                }
+
+                if (cancel)
+                {
+                    newHandler.DisconnectSafely();
+                    if (oldHandler != null && oldHandler.SourceType == ModelSourceType.Database)
+                        KeepAliveTimer.Enabled = true;
+                    UpdateUIText();
+                    return;
+                }
+
+                UI.FormMain.UpdateModelLoadingStatus("Loading UI…");
+                if (oldHandler != null)
+                    DetachHandlerEvents(oldHandler);
+
+                TabularModelHandler.Cleanup();
+                Handler = newHandler;
+                File_Current = Handler.Source;
+                File_Directory = FileSystemHelper.DirectoryFromPath(Handler.Source);
+                File_SaveMode = Handler.SourceType;
+                LocalInstance = null;
+                File_LastWrite = File_SaveMode == ModelSourceType.Folder || File_SaveMode == ModelSourceType.TMDL
+                    ? GetLastDirChange(File_Current)
+                    : File.GetLastWriteTime(File_Current);
+
+                LoadTabularModelToUI();
+                RecentFiles.Add(fileName);
+                RecentFiles.Save();
+                UI.FormMain.PopulateRecentFilesList();
+
+                CL1571NoPrompt = false;
+                CL1571TranslationsCheck();
+
+                if (oldHandler != null && !ReferenceEquals(oldHandler, Handler))
+                {
+                    var toDispose = oldHandler;
+                    _ = Task.Run(() => toDispose.DisconnectSafely());
                 }
             }
-
-            if(cancel)
+            finally
             {
-                Handler = oldHandler;
-                File_Current = oldFile;
-                File_Directory = oldDirectory;
-                File_SaveMode = oldSaveMode;
-                File_LastWrite = oldLastWrite;
+                cts.Dispose();
+                isOpeningModel = false;
+                UI.FormMain.EndModelLoading();
+                FormMain.Singleton?.UpdateSaveActionVisual(force: true);
             }
         }
 

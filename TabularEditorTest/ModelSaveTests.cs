@@ -150,6 +150,14 @@ namespace TabularEditor
 
             var pbi = UIController.FormatConnectionError(new Exception("A connection cannot be made. Actively refused"), "Sales");
             Assert.IsTrue(pbi.IndexOf(".pbix", StringComparison.OrdinalIgnoreCase) >= 0);
+
+            Assert.IsTrue(UIController.IsAuthenticationError(new Exception("HTTP 401 Unauthorized")));
+            Assert.IsFalse(UIController.IsAuthenticationError(new Exception("XMLA endpoint is disabled")));
+
+            using (var errDlg = new ConnectionErrorDialog("Error", auth, offerSignInAgain: true))
+            {
+                Assert.AreEqual(ConnectionErrorChoice.Close, errDlg.Choice);
+            }
         }
     }
 }

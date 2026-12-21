@@ -401,13 +401,13 @@ namespace TabularEditor.UI
             {
                 if(Handler.SerializeOptions.LocalPerspectives && e.TabularObject is Perspective && e.PropertyName == "Name")
                 {
-                    var r = MessageBox.Show("Model is currently loaded from a Folder Structure where perspectives are serialized on the individual objects.\n\nChanging a perspective name, will cause changes to all objects visible in that perspective, potentially causing merge conflicts in your Version Control tool. Proceed?", "Local perspective serialization", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+                    var r = AppMessageBox.Show(UI.FormMain, "Model is currently loaded from a Folder Structure where perspectives are serialized on the individual objects.\n\nChanging a perspective name, will cause changes to all objects visible in that perspective, potentially causing merge conflicts in your Version Control tool. Proceed?", "Local perspective serialization", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
                     e.Cancel = r == DialogResult.Cancel;
                     return;
                 }
                 if(Handler.SerializeOptions.LocalTranslations && e.TabularObject is Culture && e.PropertyName == "Name")
                 {
-                    var r = MessageBox.Show("Model is currently loaded from a Folder Structure where translations are serialized on the individual objects.\n\nChanging a translation, will cause changes to all objects having that translation, potentially causing merge conflicts in your Version Control tool. Proceed?", "Local translation serialization", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+                    var r = AppMessageBox.Show(UI.FormMain, "Model is currently loaded from a Folder Structure where translations are serialized on the individual objects.\n\nChanging a translation, will cause changes to all objects having that translation, potentially causing merge conflicts in your Version Control tool. Proceed?", "Local translation serialization", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
                     e.Cancel = r == DialogResult.Cancel;
                     return;
                 }

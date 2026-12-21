@@ -99,13 +99,23 @@ namespace TabularEditor.UI
             _ = Database_OpenAsync(ConnectForm.ConnectionString, dbName, accessTokenProvider: null, explicitLocalInstance: ConnectForm.LocalInstance);
         }
 
-        public Task Database_ConnectXmlaAsync(string connectionString, string databaseName, Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider = null)
+        public Task Database_ConnectXmlaAsync(
+            string connectionString,
+            string databaseName,
+            Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider = null,
+            Func<Task<bool>> signInAgainAsync = null)
         {
             if (isOpeningModel || isSavingModel) return Task.CompletedTask;
             if (DiscardChangesCheck()) return Task.CompletedTask;
 
             // XMLA connections from Power BI Workspace Browser are remote service models, never a local PBIX instance.
-            return Database_OpenAsync(connectionString, databaseName, accessTokenProvider, explicitLocalInstance: null, useExplicitLocalInstance: true);
+            return Database_OpenAsync(
+                connectionString,
+                databaseName,
+                accessTokenProvider,
+                explicitLocalInstance: null,
+                useExplicitLocalInstance: true,
+                signInAgainAsync: signInAgainAsync);
         }
 
         public void Database_ConnectXmla(string connectionString, string databaseName, Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider = null)
@@ -200,6 +210,15 @@ namespace TabularEditor.UI
             return raw;
         }
 
+        internal static bool IsAuthenticationError(Exception ex)
+        {
+            var raw = ex?.Message ?? string.Empty;
+            return raw.IndexOf("401", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   raw.IndexOf("Unauthorized", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   (raw.IndexOf("token", StringComparison.OrdinalIgnoreCase) >= 0 && raw.IndexOf("expired", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                   raw.IndexOf("AADSTS", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         public void Database_Open(string connectionString, string databaseName, Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider = null)
         {
             _ = Database_OpenAsync(connectionString, databaseName, accessTokenProvider);
@@ -210,7 +229,8 @@ namespace TabularEditor.UI
             string databaseName,
             Func<(string Token, DateTimeOffset ExpiresOn)> accessTokenProvider = null,
             LocalInstance explicitLocalInstance = null,
-            bool useExplicitLocalInstance = false)
+            bool useExplicitLocalInstance = false,
+            Func<Task<bool>> signInAgainAsync = null)
         {
             if (isOpeningModel || isSavingModel) return;
             isOpeningModel = true;
@@ -223,77 +243,123 @@ namespace TabularEditor.UI
             {
                 while (true)
                 {
-                    UI.StatusLabel.Text = $"Connecting to {label}...";
-                    TabularModelHandler newHandler;
-                    try
+                    using (var cts = new CancellationTokenSource())
                     {
-                        var settings = Preferences.Current.GetSettings();
-                        newHandler = await Task.Run(() => new TabularModelHandler(connectionString, databaseName, settings, accessTokenProvider));
-                    }
-                    catch (Exception ex)
-                    {
-                        UI.StatusLabel.Text = oldHandler != null ? "Connection failed (previous model kept open)." : "Connection failed.";
-                        var friendly = FormatConnectionError(ex, databaseName);
-                        var retry = AppMessageBox.Show(UI.FormMain, friendly, "Error connecting to database", MessageBoxButtons.RetryCancel, MessageBoxIcon.Error);
-                        if (retry == DialogResult.Retry)
-                            continue;
+                        UI.FormMain.BeginModelLoading($"Connecting to {label}…", () => cts.Cancel());
+                        TabularModelHandler newHandler;
+                        try
+                        {
+                            var settings = Preferences.Current.GetSettings();
+                            Action<string> reportProgress = stage =>
+                            {
+                                if (!UI.FormMain.IsDisposed)
+                                    UI.FormMain.BeginInvoke(new Action(() => UI.FormMain.UpdateModelLoadingStatus($"{stage} ({label})")));
+                            };
+                            newHandler = await Task.Run(() =>
+                                new TabularModelHandler(connectionString, databaseName, settings, accessTokenProvider, reportProgress, cts.Token),
+                                cts.Token);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            UI.FormMain.EndModelLoading();
+                            UI.StatusLabel.Text = oldHandler != null ? "Connection cancelled." : "(No model loaded)";
+                            if (oldHandler != null && oldHandler.SourceType == ModelSourceType.Database)
+                                KeepAliveTimer.Enabled = true;
+                            UpdateUIText();
+                            return;
+                        }
+                        catch (Exception ex)
+                        {
+                            UI.FormMain.EndModelLoading();
+                            if (cts.IsCancellationRequested)
+                            {
+                                UI.StatusLabel.Text = oldHandler != null ? "Connection cancelled." : "(No model loaded)";
+                                if (oldHandler != null && oldHandler.SourceType == ModelSourceType.Database)
+                                    KeepAliveTimer.Enabled = true;
+                                UpdateUIText();
+                                return;
+                            }
 
-                        if (oldHandler != null && oldHandler.SourceType == ModelSourceType.Database)
-                            KeepAliveTimer.Enabled = true;
+                            UI.StatusLabel.Text = oldHandler != null ? "Connection failed (previous model kept open)." : "Connection failed.";
+                            var friendly = FormatConnectionError(ex, databaseName);
+                            var offerSignIn = signInAgainAsync != null && IsAuthenticationError(ex);
+                            ConnectionErrorChoice choice;
+                            using (var errDlg = new ConnectionErrorDialog("Error connecting to database", friendly, offerSignIn))
+                            {
+                                choice = errDlg.ShowDialog(UI.FormMain) == DialogResult.OK ? errDlg.Choice : ConnectionErrorChoice.Close;
+                            }
+
+                            if (choice == ConnectionErrorChoice.Retry)
+                                continue;
+
+                            if (choice == ConnectionErrorChoice.SignInAgain && signInAgainAsync != null)
+                            {
+                                var signedIn = await signInAgainAsync();
+                                if (signedIn) continue;
+                            }
+
+                            if (oldHandler != null && oldHandler.SourceType == ModelSourceType.Database)
+                                KeepAliveTimer.Enabled = true;
+                            UpdateUIText();
+                            return;
+                        }
+
+                        if (cts.IsCancellationRequested || UI.FormMain.IsDisposed)
+                        {
+                            UI.FormMain.EndModelLoading();
+                            _ = Task.Run(() => newHandler.DisconnectSafely());
+                            if (oldHandler != null && oldHandler.SourceType == ModelSourceType.Database && !UI.FormMain.IsDisposed)
+                                KeepAliveTimer.Enabled = true;
+                            return;
+                        }
+
+                        UI.FormMain.UpdateModelLoadingStatus($"Loading UI ({newHandler.Model?.Name ?? label})…");
+
+                        // Only replace the active model AFTER the new connection succeeded:
+                        if (oldHandler != null)
+                            DetachHandlerEvents(oldHandler);
+
+                        Handler = newHandler;
+                        PowerBIGovernanceCheck();
+                        CL1571NoPrompt = false;
+                        CL1571TranslationsCheck();
+
+                        File_Current = null;
+                        File_Directory = null;
+                        File_SaveMode = ModelSourceType.Database;
+                        if (useExplicitLocalInstance)
+                        {
+                            LocalInstance = explicitLocalInstance;
+                        }
+                        else if (Handler.IsPbiDesktop && (explicitLocalInstance ?? ConnectForm.LocalInstance) == null)
+                        {
+                            LocalInstance = PowerBIHelper.Instances.FirstOrDefault(i => i.Port.ToString() == Handler.Database.Server.ConnectionInfo.Port);
+                        }
+                        else
+                        {
+                            LocalInstance = explicitLocalInstance ?? ConnectForm.LocalInstance;
+                        }
+
+                        LoadTabularModelToUI();
+                        Handler.OnExternalChange += Handler_OnExternalChange;
                         UpdateUIText();
+                        UI.FormMain.EndModelLoading();
+
+                        // Safely disconnect the previous handler in background so old XMLA sessions don't leak:
+                        if (oldHandler != null && !ReferenceEquals(oldHandler, Handler))
+                        {
+                            var toDispose = oldHandler;
+                            _ = Task.Run(() => toDispose.DisconnectSafely());
+                        }
+
                         return;
                     }
-
-                    if (UI.FormMain.IsDisposed)
-                    {
-                        newHandler.DisconnectSafely();
-                        return;
-                    }
-
-                    UI.StatusLabel.Text = $"Loading {newHandler.Model?.Name ?? label}...";
-
-                    // Only replace the active model AFTER the new connection succeeded:
-                    if (oldHandler != null)
-                        DetachHandlerEvents(oldHandler);
-
-                    Handler = newHandler;
-                    PowerBIGovernanceCheck();
-                    CL1571NoPrompt = false;
-                    CL1571TranslationsCheck();
-
-                    File_Current = null;
-                    File_Directory = null;
-                    File_SaveMode = ModelSourceType.Database;
-                    if (useExplicitLocalInstance)
-                    {
-                        LocalInstance = explicitLocalInstance;
-                    }
-                    else if (Handler.IsPbiDesktop && (explicitLocalInstance ?? ConnectForm.LocalInstance) == null)
-                    {
-                        LocalInstance = PowerBIHelper.Instances.FirstOrDefault(i => i.Port.ToString() == Handler.Database.Server.ConnectionInfo.Port);
-                    }
-                    else
-                    {
-                        LocalInstance = explicitLocalInstance ?? ConnectForm.LocalInstance;
-                    }
-
-                    LoadTabularModelToUI();
-                    Handler.OnExternalChange += Handler_OnExternalChange;
-                    UpdateUIText();
-
-                    // Safely disconnect the previous handler in background so old XMLA sessions don't leak:
-                    if (oldHandler != null && !ReferenceEquals(oldHandler, Handler))
-                    {
-                        var toDispose = oldHandler;
-                        _ = Task.Run(() => toDispose.DisconnectSafely());
-                    }
-
-                    return;
                 }
             }
             finally
             {
                 isOpeningModel = false;
+                UI.FormMain.EndModelLoading();
                 FormMain.Singleton?.UpdateSaveActionVisual(force: true);
             }
         }
@@ -305,11 +371,12 @@ namespace TabularEditor.UI
 
                 if (Handler.HasUnsavedChanges)
                 {
-                    var result = MessageBox.Show(UI.FormMain, "A change was made to the model outside of Tabular Editor. Do you want to update the model metadata in Tabular Editor? You will lose any changes you made in Tabular Editor since the last save.", "External change detected",
+                    var result = AppMessageBox.Show(UI.FormMain, "A change was made to the model outside of Tabular Editor. Do you want to update the model metadata in Tabular Editor? You will lose any changes you made in Tabular Editor since the last save.", "External change detected",
                         MessageBoxButtons.YesNo, MessageBoxIcon.Information);
                     if (result != DialogResult.Yes) return;
                 }
                 Handler.RefreshTom();
+                ReloadOpenExpressionTabsFromModel();
                 VersionHistory.OnExternalRefresh(Handler);
                 UpdateUIText();
             }));
