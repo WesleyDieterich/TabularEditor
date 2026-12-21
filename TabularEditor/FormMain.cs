@@ -1326,6 +1326,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private void txtFilter_TextChanged(object sender, EventArgs e)
         {
+            UI?.TreeModel?.ClearFilterPinnedObjects();
             if (string.IsNullOrEmpty(txtFilter.Text))
             {
                 if (actToggleFilter.Checked)
@@ -1405,6 +1406,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
         {
             if (e.KeyCode == Keys.Enter && !string.IsNullOrWhiteSpace(txtFilter.Text))
             {
+                UI?.TreeModel?.ClearFilterPinnedObjects();
                 actToggleFilter.Checked = true;
                 actToggleFilter.DoExecute();
                 e.Handled = true;

@@ -72,5 +72,49 @@ namespace TabularEditor
             Assert.AreEqual("Table", UI.Tree.TabularNodeTextBox.GetFlatSecondaryLabel(table));
             Assert.AreEqual("Shared Expression", UI.Tree.TabularNodeTextBox.GetFlatSecondaryLabel(shared));
         }
+
+        [TestMethod]
+        public void PinnedNewMeasureRemainsVisibleUnderFilterAfterRenameUntilFilterRefreshed()
+        {
+            var handler = new TabularModelHandler(1500);
+            var model = handler.Model;
+            var table = model.AddTable("Medidas");
+            table.AddMeasure("Receita Bruta", "1");
+
+            var tree = new TabularUITree(handler)
+            {
+                Options = LogicalTreeOptions.Default,
+                FilterMode = FilterMode.All,
+                Filter = "receita"
+            };
+            handler.Tree = tree;
+
+            // Add a new measure that does NOT match "receita" and pin it
+            var newMeasure = table.AddMeasure("New Measure", "0");
+            tree.PinObjectInFilter(newMeasure);
+
+            var visibleAfterCreate = tree.GetChildrenInternal(new TreePath(table)).Select(o => o.Name).ToArray();
+            CollectionAssert.Contains(visibleAfterCreate, "New Measure", "Newly created measure must appear even if it does not match active filter.");
+
+            // Rename the measure to another non-matching name -> must remain visible
+            newMeasure.Name = "Margem Liquida";
+            var visibleAfterRename = tree.GetChildrenInternal(new TreePath(table)).Select(o => o.Name).ToArray();
+            CollectionAssert.Contains(visibleAfterRename, "Margem Liquida", "Renamed new measure must remain visible until filter is refreshed.");
+
+            // Also verify Flat and Ranked (~) modes keep it visible while pinned
+            tree.FilterMode = FilterMode.Flat;
+            CollectionAssert.Contains(tree.GetChildrenInternal(TreePath.Empty).Select(o => o.Name).ToArray(), "Margem Liquida");
+
+            tree.FilterMode = FilterMode.All;
+            tree.Filter = "~receita";
+            tree.PinObjectInFilter(newMeasure);
+            CollectionAssert.Contains(tree.GetChildrenInternal(TreePath.Empty).Select(o => o.Name).ToArray(), "Margem Liquida");
+
+            // Refresh filter -> clear pinned objects -> measure is now filtered out
+            tree.ClearFilterPinnedObjects();
+            tree.Filter = "receita";
+            var visibleAfterRefresh = tree.GetChildrenInternal(new TreePath(table)).Select(o => o.Name).ToArray();
+            CollectionAssert.DoesNotContain(visibleAfterRefresh, "Margem Liquida", "Refreshing filter should apply filter to the measure.");
+        }
     }
 }

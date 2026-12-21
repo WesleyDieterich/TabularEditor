@@ -607,6 +607,8 @@ namespace TabularEditor.UI.Actions
         public static T Edit<T>(this T obj) where T: ITabularNamedObject
         {
             UIController.Current.Actions.LastActionExecuted.EditObjectName = obj;
+            if (obj is Measure)
+                UIController.Current.TreeModel?.PinObjectInFilter(obj);
             return obj;
         }
 

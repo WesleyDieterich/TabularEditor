@@ -48,6 +48,11 @@ namespace TabularEditor
                     var scored = new List<(ITabularNamedObject Item, int Score)>();
                     foreach (var child in GetAllItems())
                     {
+                        if (IsPinnedInFilter(child))
+                        {
+                            scored.Add((child, -1));
+                            continue;
+                        }
                         var score = ScoreRankedMatch(child?.Name, _rankedQuery);
                         if (score.HasValue)
                             scored.Add((child, score.Value));
@@ -159,9 +164,26 @@ namespace TabularEditor
             }
         }
 
+        private readonly HashSet<ITabularNamedObject> _filterPinnedObjects = new HashSet<ITabularNamedObject>();
+
+        public void PinObjectInFilter(ITabularNamedObject obj)
+        {
+            if (obj != null && FilterActive)
+                _filterPinnedObjects.Add(obj);
+        }
+
+        public void ClearFilterPinnedObjects()
+        {
+            _filterPinnedObjects.Clear();
+        }
+
+        private bool IsPinnedInFilter(ITabularNamedObject obj) =>
+            obj != null && _filterPinnedObjects.Count > 0 && _filterPinnedObjects.Contains(obj);
+
         private bool SatisfiesFilterCriteria(ITabularNamedObject obj)
         {
             if (obj == null || string.IsNullOrEmpty(obj.Name)) return false;
+            if (IsPinnedInFilter(obj)) return true;
             if (_useWildcardSearch) return obj.Name.ToUpperInvariant().EqualsWildcard(_filterUpper);
             else if (_useLinqSearch) return SatisfiesLinq(obj);
             else if (FuzzySearch && _fuzzyTerms.Length > 0)
@@ -332,6 +354,8 @@ namespace TabularEditor
 
         private bool VisibleInTreeLocal(ITabularNamedObject obj)
         {
+            if (IsPinnedInFilter(obj))
+                return true;
             if (obj is LogicalGroup group && !IsGroupInSearchScope(group.Name))
                 return false;
             if ((obj.ObjectType == ObjectType.Table || obj.ObjectType == ObjectType.CalculationGroupTable) && !SearchScope.HasFlag(UIServices.SearchScope.Tables))
@@ -386,11 +410,12 @@ namespace TabularEditor
                     if (obj.ObjectType == ObjectType.Folder)
                         return SatisfiesFilterCriteria(obj)
                             || (obj as IFolderObject).GetFolderStack(Culture).Any(f => SatisfiesFilterCriteria(f))
-                            || GetChildren(obj as ITabularObjectContainer).OfType<Folder>().Any(f => VisibleInTreeLocal(f));
+                            || GetChildren(obj as ITabularObjectContainer).Any(child => IsPinnedInFilter(child) || (child is Folder && VisibleInTreeLocal(child)));
 
                     // Parent objects are shown if they satisfy the filter criteria:
-                    if (obj.ObjectType == ObjectType.Table)
-                        return SatisfiesFilterCriteria(obj) || GetChildren(obj as ITabularObjectContainer).OfType<Folder>().Any(f => VisibleInTreeLocal(f));
+                    if (obj.ObjectType == ObjectType.Table || obj.ObjectType == ObjectType.CalculationGroupTable)
+                        return SatisfiesFilterCriteria(obj)
+                            || GetChildren(obj as ITabularObjectContainer).Any(child => IsPinnedInFilter(child) || (child is Folder && VisibleInTreeLocal(child)));
 
                     // Group objects are shown if they have any visible children:
                     if (obj.ObjectType == ObjectType.Group) return GetChildren(obj as ITabularObjectContainer).Any(child => VisibleInTreeLocal(child));
@@ -462,6 +487,7 @@ namespace TabularEditor
                     _useLinqSearch = false;
                     _useRankedSearch = false;
                     _useWildcardSearch = false;
+                    _filterPinnedObjects.Clear();
                 }
             }
         }

@@ -69,6 +69,7 @@ namespace TabularEditor.UI
         private string statusText;
         private bool hovered;
         private int hoveredListIndex = -1;
+        private string pendingInitialSearch;
 
         public event EventHandler SelectedItemChanged;
 
@@ -99,7 +100,10 @@ namespace TabularEditor.UI
             popup.Opened += (s, e) =>
             {
                 AppTheme.ApplyScrollBarTheme(listBox);
-                searchBox.Text = string.Empty;
+                searchBox.Text = pendingInitialSearch ?? string.Empty;
+                pendingInitialSearch = null;
+                searchBox.SelectionStart = searchBox.TextLength;
+                searchBox.SelectionLength = 0;
                 ApplyFilter();
                 searchBox.Focus();
             };
@@ -231,6 +235,18 @@ namespace TabularEditor.UI
             TogglePopup();
         }
 
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            Invalidate();
+        }
+
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
@@ -239,7 +255,17 @@ namespace TabularEditor.UI
             {
                 TogglePopup();
                 e.Handled = true;
+                e.SuppressKeyPress = true;
             }
+        }
+
+        protected override void OnKeyPress(KeyPressEventArgs e)
+        {
+            base.OnKeyPress(e);
+            if (!Enabled || popup.Visible || char.IsControl(e.KeyChar)) return;
+            pendingInitialSearch = e.KeyChar.ToString();
+            TogglePopup();
+            e.Handled = true;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -250,7 +276,7 @@ namespace TabularEditor.UI
                 : (popup.Visible || hovered)
                     ? (dark ? AppTheme.Raised : AppTheme.LightHover)
                     : (dark ? AppTheme.Window : SystemColors.Window);
-            var border = popup.Visible
+            var border = (popup.Visible || Focused)
                 ? AppTheme.AccentColor
                 : AppTheme.DividerColor;
 
@@ -621,6 +647,8 @@ namespace TabularEditor.UI
                 modelDropdown.Enabled = true;
                 if (models.Count == 0)
                     modelDropdown.StatusText = "No semantic models";
+                else if (!preserveSelection)
+                    modelDropdown.Focus();
             }
             catch (Exception ex)
             {

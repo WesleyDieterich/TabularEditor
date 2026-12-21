@@ -289,7 +289,7 @@ namespace TabularEditor.UI
         /// <param name="item"></param>
         public TreeNodeAdv EnsureNodeVisible(ITabularNamedObject item)
         {
-            var node = UI.TreeView.FindNode(TreeModel.GetPath(item));
+            var node = UI.TreeView.FindNode(TreeModel.GetPath(item)) ?? UI.TreeView.FindNodeByTag(item);
             if (node != null) return node;
 
             LogicalTreeOptions optionsToApply = 0;
@@ -317,6 +317,16 @@ namespace TabularEditor.UI
             return null;
         }
 
+        private Measure pendingFocusNewMeasure;
+
+        internal void OpenNewlyCreatedMeasureInExpressionEditor(Measure measure)
+        {
+            if (measure == null) return;
+            pendingFocusNewMeasure = measure;
+            UI.FormMain.SelectExpressionEditorTab();
+            ExpressionEditor_Preview(measure);
+        }
+
         public void EditName(ITabularNamedObject item)
         {
             var node = EnsureNodeVisible(item);
@@ -325,6 +335,11 @@ namespace TabularEditor.UI
             {
                 UI.TreeView.SelectedNode = node;
                 TreeView_NameCol.BeginEdit();
+            }
+            else if (item is Measure measure)
+            {
+                pendingFocusNewMeasure = null;
+                ExpressionEditor_Edit(measure, switchToTab: true);
             }
         }
 
@@ -589,6 +604,16 @@ namespace TabularEditor.UI
         private void TvName_ChangesApplied(object sender, EventArgs e)
         {
             UI.PropertyGrid.Refresh();
+            var measureToFocus = pendingFocusNewMeasure;
+            pendingFocusNewMeasure = null;
+            if (measureToFocus != null && !measureToFocus.IsRemoved && !UI.FormMain.IsDisposed)
+            {
+                UI.FormMain.BeginInvoke(new System.Action(() =>
+                {
+                    if (!measureToFocus.IsRemoved && !UI.FormMain.IsDisposed)
+                        ExpressionEditor_Edit(measureToFocus, switchToTab: true);
+                }));
+            }
         }
 
         private LogicalTreeOptions CurrentOptions = LogicalTreeOptions.Default;

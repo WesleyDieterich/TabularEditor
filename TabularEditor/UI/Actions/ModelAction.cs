@@ -159,6 +159,8 @@ namespace TabularEditor.UI.Actions
             }
             if (EditObjectName != null)
             {
+                if (EditObjectName is Measure newMeasure)
+                    ui.OpenNewlyCreatedMeasureInExpressionEditor(newMeasure);
                 ui.EditName(EditObjectName);
             }
             if (ui.Actions.SelectObjects.Count > 0)
