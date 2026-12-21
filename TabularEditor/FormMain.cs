@@ -52,6 +52,7 @@ namespace TabularEditor
         private ToolStripLabel lblSignedInUser;
         private ToolStripButton btnSignOut;
         private ToolStripButton btnPendingChanges;
+        private ToolStripButton btnReloadFromService;
         private bool showPropertiesPane;
         private FormWindowState lastVisibleWindowState = FormWindowState.Maximized;
 
@@ -323,24 +324,61 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             actSave.Image = ModernIcons.Get(kind, iconSize);
             actSave.ToolTipText = hasPending ? baseTip + " • Unsaved changes pending" : baseTip;
 
+            if (btnReloadFromService != null)
+            {
+                var canReload = UI?.Handler?.IsConnected == true;
+                btnReloadFromService.Enabled = canReload;
+                btnReloadFromService.Image = ModernIcons.Get(IconKind.Refresh, iconSize);
+            }
+
             if (btnPendingChanges != null)
             {
+                var draftCount = UI?.UnappliedExpressionTabCount ?? 0;
+                var hasAny = hasPending || draftCount > 0;
                 btnPendingChanges.Enabled = UI?.Handler != null;
-                btnPendingChanges.Image = ModernIcons.Get(hasPending ? IconKind.PendingChangesActive : IconKind.PendingChanges, iconSize);
-                if (!hasPending)
+                btnPendingChanges.Image = ModernIcons.Get(hasAny ? IconKind.PendingChangesActive : IconKind.PendingChanges, iconSize);
+                if (!hasAny)
                 {
                     btnPendingChanges.ToolTipText = "Pending changes (none)";
                 }
                 else
                 {
-                    var count = UI.Handler.UndoManager.GetPendingChanges().Count;
-                    btnPendingChanges.ToolTipText = $"View pending changes ({count:N0} change{(count == 1 ? "" : "s")} not yet saved)";
+                    var count = hasPending ? UI.Handler.UndoManager.GetPendingChanges().Count : 0;
+                    var parts = new List<string>();
+                    if (count > 0) parts.Add($"{count:N0} accepted");
+                    if (draftCount > 0) parts.Add($"{draftCount:N0} draft{(draftCount == 1 ? "" : "s")}");
+                    btnPendingChanges.ToolTipText = $"View pending changes ({string.Join(", ", parts)})";
                 }
             }
         }
 
         private void InitPendingChangesButton()
         {
+            btnReloadFromService = new ToolStripButton
+            {
+                Name = "btnReloadFromService",
+                AutoToolTip = false,
+                DisplayStyle = ToolStripItemDisplayStyle.Image,
+                ToolTipText = "Reload semantic model metadata from service",
+                Enabled = false,
+                Margin = btnConnect.Margin,
+                Padding = btnConnect.Padding,
+                ImageScaling = btnConnect.ImageScaling,
+                Size = btnConnect.Size
+            };
+            btnReloadFromService.Click += async (sender, args) =>
+            {
+                if (UI == null) return;
+                await UI.Database_ReloadFromServiceAsync();
+                UpdateSaveActionVisual(force: true);
+            };
+
+            var connectIdx = toolStrip2.Items.IndexOf(btnConnect);
+            if (connectIdx >= 0)
+                toolStrip2.Items.Insert(connectIdx + 1, btnReloadFromService);
+            else
+                toolStrip2.Items.Add(btnReloadFromService);
+
             btnPendingChanges = new ToolStripButton
             {
                 Name = "btnPendingChanges",
@@ -356,7 +394,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             btnPendingChanges.Click += (sender, args) =>
             {
                 if (UI?.Handler == null) return;
-                using (var dlg = new PendingChangesDialog(UI.Handler))
+                using (var dlg = new PendingChangesDialog(UI.Handler, UI.GetUnappliedExpressionDrafts()))
                 {
                     dlg.ShowDialog(this);
                 }

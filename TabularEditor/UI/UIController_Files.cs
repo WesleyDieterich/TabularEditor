@@ -457,9 +457,9 @@ namespace TabularEditor.UI
                 : (!string.IsNullOrWhiteSpace(File_Current) ? $"\"{Path.GetFileName(File_Current)}\"" : "the model");
 
             var pending = Handler.UndoManager.GetPendingChanges();
-            var unapplied = UnappliedExpressionTabCount;
+            var drafts = GetUnappliedExpressionDrafts();
 
-            using (var dlg = new SaveModelConfirmDialog(destination, pending, unapplied))
+            using (var dlg = new SaveModelConfirmDialog(destination, pending, drafts))
             {
                 if (dlg.ShowDialog(UI.FormMain) != DialogResult.OK || dlg.Choice == SaveConfirmChoice.Cancel)
                     return false;

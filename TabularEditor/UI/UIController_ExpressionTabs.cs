@@ -229,7 +229,66 @@ namespace TabularEditor.UI
             SaveExpressionTabs(expressionTabs.Where(tab => !tab.Object.IsRemoved).ToArray());
 
         /// <summary>Expression tabs with edits that a model save would leave out.</summary>
-        internal int UnappliedExpressionTabCount => expressionTabs.Count(tab => tab.IsDirty && !tab.Object.IsRemoved);
+        internal int UnappliedExpressionTabCount
+        {
+            get
+            {
+                FlushActiveExpressionDraft();
+                return expressionTabs.Count(tab => tab.IsDirty && !tab.Object.IsRemoved);
+            }
+        }
+
+        internal sealed class PendingDraftInfo
+        {
+            public string ObjectName { get; set; }
+            public string ObjectType { get; set; }
+            public string TableName { get; set; }
+            public string Details { get; set; }
+        }
+
+        internal List<PendingDraftInfo> GetUnappliedExpressionDrafts()
+        {
+            FlushActiveExpressionDraft();
+            var list = new List<PendingDraftInfo>();
+            foreach (var tab in expressionTabs)
+            {
+                if (!tab.IsDirty || tab.Object == null || tab.Object.IsRemoved) continue;
+                var tblName = (tab.Object as ITabularTableObject)?.Table?.Name;
+                var objName = !string.IsNullOrEmpty(tblName) && !string.Equals(tblName, tab.Name, StringComparison.OrdinalIgnoreCase)
+                    ? $"{tblName}[{tab.Name}]"
+                    : tab.Name;
+                list.Add(new PendingDraftInfo
+                {
+                    ObjectName = objName,
+                    ObjectType = (tab.Object as TabularNamedObject)?.ObjectTypeName ?? tab.Object.GetType().Name,
+                    TableName = tblName ?? string.Empty,
+                    Details = "Unapplied edit in Expression Editor tab (not yet accepted into model)"
+                });
+            }
+            return list;
+        }
+
+        internal void ReloadOpenExpressionTabsFromModel()
+        {
+            foreach (var tab in expressionTabs.ToList())
+            {
+                if (tab.Object == null || tab.Object.IsRemoved)
+                {
+                    expressionTabs.Remove(tab);
+                    continue;
+                }
+                tab.NewName = null;
+                tab.HasPendingEdit = false;
+                tab.Drafts.Clear();
+                tab.DirtyIndicator.Visible = false;
+                tab.Title.Text = tab.Name;
+            }
+            if (activeExpressionTab != null && !expressionTabs.Contains(activeExpressionTab))
+                activeExpressionTab = expressionTabs.FirstOrDefault();
+            ExpressionEditor_IsEditing = false;
+            ExpressionEditor_SetText();
+            SizeExpressionTabStrip();
+        }
 
         internal void CloseActiveExpressionTab()
         {

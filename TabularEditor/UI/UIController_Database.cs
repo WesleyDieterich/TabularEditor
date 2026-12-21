@@ -8,6 +8,7 @@ using System.Windows.Forms;
 using TabularEditor.TOMWrapper;
 using TabularEditor.TOMWrapper.Utils;
 using TabularEditor.UI.Dialogs;
+using TabularEditor.UI.VersionControl;
 using TabularEditor.UIServices;
 
 namespace TabularEditor.UI
@@ -215,6 +216,64 @@ namespace TabularEditor.UI
             }));
         }
 
+        public async Task Database_ReloadFromServiceAsync()
+        {
+            if (isSavingModel || Handler == null || !Handler.IsConnected) return;
+
+            var hasPending = Handler.HasUnsavedChanges;
+            var draftCount = UnappliedExpressionTabCount;
+            if (hasPending || draftCount > 0)
+            {
+                var details = new List<string>();
+                if (hasPending)
+                {
+                    var count = Handler.UndoManager.GetPendingChanges().Count;
+                    details.Add($"{count:N0} accepted unsaved change{(count == 1 ? "" : "s")}");
+                }
+                if (draftCount > 0)
+                    details.Add($"{draftCount:N0} unapplied Expression Editor draft{(draftCount == 1 ? "" : "s")}");
+
+                var confirm = AppMessageBox.Show(UI.FormMain,
+                    $"Reloading metadata from the service will discard {string.Join(" and ", details)}.\n\nContinue?",
+                    "Reload from Service", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (confirm != DialogResult.Yes) return;
+            }
+
+            isSavingModel = true;
+            try
+            {
+                UI.StatusLabel.Text = "Reloading model from service...";
+                await Task.Run(() => Handler.RefreshTom());
+                ReloadOpenExpressionTabsFromModel();
+                VersionHistory.OnExternalRefresh(Handler);
+                UI.TreeView.Refresh();
+                UI.PropertyGrid.Refresh();
+                UpdateUIText();
+                FormMain.Singleton?.UpdateSaveActionVisual(force: true);
+                UI.StatusLabel.Text = "Reloaded model from service.";
+            }
+            catch (Exception ex)
+            {
+                UI.StatusLabel.Text = "Reload failed.";
+                AppMessageBox.Show(UI.FormMain, "Could not reload semantic model from service:\n\n" + ex.Message,
+                    "Reload from Service", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                isSavingModel = false;
+            }
+        }
+
+        private Task<List<VersionObjectChange>> CompareServiceWithLocalAsync()
+        {
+            var localSnapshot = ModelSnapshot.Capture(Handler.Model);
+            return Task.Run(() =>
+            {
+                var serviceSnapshot = Handler.InspectServiceDatabase(db => ModelSnapshot.CaptureFromTom(db.Model));
+                return ModelSnapshotDiffer.Diff(serviceSnapshot, localSnapshot);
+            });
+        }
+
         private async Task Database_SaveAsync()
         {
             if (isSavingModel || Handler == null) return;
@@ -241,7 +300,11 @@ namespace TabularEditor.UI
                 if (conflictInfo.Conflict)
                 {
                     SaveConflictChoice choice;
-                    using (var dlg = new SaveConflictDialog(conflictInfo.DatabaseVersion, conflictInfo.DatabaseLastUpdate, conflictInfo.LoadedVersion))
+                    using (var dlg = new SaveConflictDialog(
+                        conflictInfo.DatabaseVersion,
+                        conflictInfo.DatabaseLastUpdate,
+                        conflictInfo.LoadedVersion,
+                        CompareServiceWithLocalAsync))
                     {
                         choice = dlg.ShowDialog(UI.FormMain) == DialogResult.OK ? dlg.Choice : SaveConflictChoice.Cancel;
                     }
@@ -265,6 +328,7 @@ namespace TabularEditor.UI
                         if (confirmReload == DialogResult.Yes)
                         {
                             Handler.RefreshTom();
+                            ReloadOpenExpressionTabsFromModel();
                             VersionHistory.OnExternalRefresh(Handler);
                             UpdateUIText();
                             UI.StatusLabel.Text = "Reloaded model from service.";

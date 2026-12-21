@@ -318,6 +318,272 @@ namespace TabularEditor.UI.VersionControl
             return null;
         }
 
+        private static string TryGetTomLineageTag(object obj)
+        {
+            if (obj == null) return null;
+            try
+            {
+                var val = obj.GetType().GetProperty("LineageTag")?.GetValue(obj) as string;
+                return string.IsNullOrWhiteSpace(val) ? null : val.Trim();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static ModelSnapshot CaptureFromHandlerTom(TabularModelHandler handler)
+            => CaptureFromTom(handler?.Database?.Model);
+
+        public static ModelSnapshot CaptureFromTom(Microsoft.AnalysisServices.Tabular.Model tomModel)
+        {
+            var snap = new ModelSnapshot();
+            if (tomModel == null) return snap;
+
+            foreach (var table in tomModel.Tables)
+            {
+                var isCalcGroup = table.CalculationGroup != null;
+                var calcPartition = table.Partitions.FirstOrDefault(p => p.Source is Microsoft.AnalysisServices.Tabular.CalculatedPartitionSource);
+                var isCalcTable = !isCalcGroup && calcPartition != null;
+                var kind = isCalcGroup ? "Calculation Group" : (isCalcTable ? "Calculated Table" : "Table");
+
+                string partitionSig = null;
+                if (!isCalcTable && !isCalcGroup && table.Partitions.Count > 0)
+                {
+                    var parts = new List<string>();
+                    foreach (var p in table.Partitions)
+                    {
+                        if (p.Source is Microsoft.AnalysisServices.Tabular.MPartitionSource mps && !string.IsNullOrWhiteSpace(mps.Expression))
+                            parts.Add("M:" + mps.Expression.Trim());
+                        else if (p.Source is Microsoft.AnalysisServices.Tabular.EntityPartitionSource eps)
+                            parts.Add($"E:{eps.ExpressionSource?.Name}|{eps.EntityName}|{eps.SchemaName}");
+                        else if (p.Source is Microsoft.AnalysisServices.Tabular.QueryPartitionSource qps && !string.IsNullOrWhiteSpace(qps.Query))
+                            parts.Add("Q:" + qps.Query.Trim());
+                    }
+                    if (parts.Count > 0) partitionSig = string.Join("||", parts);
+                }
+
+                var tableSnap = new ObjectSnapshot
+                {
+                    ObjectKey = "table:" + table.Name,
+                    LineageTag = TryGetTomLineageTag(table),
+                    ObjectKind = kind,
+                    Name = table.Name,
+                    TableName = table.Name,
+                    SourceSignature = partitionSig,
+                    IsSourceBoundDataObject = !isCalcTable && !isCalcGroup,
+                    Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["Description"] = table.Description ?? string.Empty,
+                        ["IsHidden"] = table.IsHidden ? "true" : "false",
+                        ["DataCategory"] = table.DataCategory ?? string.Empty
+                    }
+                };
+                if (isCalcTable && calcPartition?.Source is Microsoft.AnalysisServices.Tabular.CalculatedPartitionSource cps)
+                    tableSnap.Properties["Expression"] = cps.Expression ?? string.Empty;
+                snap.Objects[tableSnap.ObjectKey] = tableSnap;
+
+                foreach (var col in table.Columns)
+                {
+                    if (col.Type == Microsoft.AnalysisServices.Tabular.ColumnType.RowNumber) continue;
+                    var isCalcCol = col is Microsoft.AnalysisServices.Tabular.CalculatedColumn;
+                    var isDataCol = col is Microsoft.AnalysisServices.Tabular.DataColumn;
+                    var colSnap = new ObjectSnapshot
+                    {
+                        ObjectKey = $"col:{table.Name}|{col.Name}",
+                        LineageTag = TryGetTomLineageTag(col),
+                        ObjectKind = isCalcCol ? "Calculated Column" : "Column",
+                        Name = col.Name,
+                        TableName = table.Name,
+                        SourceColumn = (col as Microsoft.AnalysisServices.Tabular.DataColumn)?.SourceColumn,
+                        IsSourceBoundDataObject = isDataCol,
+                        Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["DataType"] = col.DataType.ToString(),
+                            ["FormatString"] = col.FormatString ?? string.Empty,
+                            ["IsHidden"] = col.IsHidden ? "true" : "false",
+                            ["DisplayFolder"] = col.DisplayFolder ?? string.Empty,
+                            ["Description"] = col.Description ?? string.Empty,
+                            ["SortByColumn"] = col.SortByColumn?.Name ?? string.Empty,
+                            ["SummarizeBy"] = col.SummarizeBy.ToString(),
+                            ["DataCategory"] = col.DataCategory ?? string.Empty
+                        }
+                    };
+                    if (col is Microsoft.AnalysisServices.Tabular.CalculatedColumn cc)
+                        colSnap.Properties["Expression"] = cc.Expression ?? string.Empty;
+                    if (col is Microsoft.AnalysisServices.Tabular.DataColumn dc)
+                        colSnap.Properties["SourceColumn"] = dc.SourceColumn ?? string.Empty;
+                    snap.Objects[colSnap.ObjectKey] = colSnap;
+                }
+
+                foreach (var m in table.Measures)
+                {
+                    var mSnap = new ObjectSnapshot
+                    {
+                        ObjectKey = $"msr:{table.Name}|{m.Name}",
+                        LineageTag = TryGetTomLineageTag(m),
+                        ObjectKind = "Measure",
+                        Name = m.Name,
+                        TableName = table.Name,
+                        Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["Expression"] = m.Expression ?? string.Empty,
+                            ["FormatString"] = m.FormatString ?? string.Empty,
+                            ["IsHidden"] = m.IsHidden ? "true" : "false",
+                            ["DisplayFolder"] = m.DisplayFolder ?? string.Empty,
+                            ["Description"] = m.Description ?? string.Empty,
+                            ["DetailRowsExpression"] = m.DetailRowsDefinition?.Expression ?? string.Empty
+                        }
+                    };
+                    snap.Objects[mSnap.ObjectKey] = mSnap;
+                }
+
+                foreach (var h in table.Hierarchies)
+                {
+                    var levelsStr = string.Join("\n", h.Levels.OrderBy(l => l.Ordinal).Select(l => $"{l.Name}|{l.Column?.Name ?? ""}"));
+                    var hSnap = new ObjectSnapshot
+                    {
+                        ObjectKey = $"hier:{table.Name}|{h.Name}",
+                        LineageTag = TryGetTomLineageTag(h),
+                        ObjectKind = "Hierarchy",
+                        Name = h.Name,
+                        TableName = table.Name,
+                        Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["Description"] = h.Description ?? string.Empty,
+                            ["IsHidden"] = h.IsHidden ? "true" : "false",
+                            ["DisplayFolder"] = h.DisplayFolder ?? string.Empty,
+                            ["Levels"] = levelsStr
+                        }
+                    };
+                    snap.Objects[hSnap.ObjectKey] = hSnap;
+                }
+
+                if (table.CalculationGroup != null)
+                {
+                    foreach (var ci in table.CalculationGroup.CalculationItems)
+                    {
+                        var ciSnap = new ObjectSnapshot
+                        {
+                            ObjectKey = $"ci:{table.Name}|{ci.Name}",
+                            ObjectKind = "Calculation Item",
+                            Name = ci.Name,
+                            TableName = table.Name,
+                            Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                            {
+                                ["Expression"] = ci.Expression ?? string.Empty,
+                                ["FormatStringExpression"] = ci.FormatStringDefinition?.Expression ?? string.Empty,
+                                ["Ordinal"] = ci.Ordinal.ToString(),
+                                ["Description"] = ci.Description ?? string.Empty
+                            }
+                        };
+                        snap.Objects[ciSnap.ObjectKey] = ciSnap;
+                    }
+                }
+            }
+
+            foreach (var rel in tomModel.Relationships.OfType<Microsoft.AnalysisServices.Tabular.SingleColumnRelationship>())
+            {
+                var fromTbl = rel.FromTable?.Name ?? string.Empty;
+                var fromCol = rel.FromColumn?.Name ?? string.Empty;
+                var toTbl = rel.ToTable?.Name ?? string.Empty;
+                var toCol = rel.ToColumn?.Name ?? string.Empty;
+                var relName = $"'{fromTbl}'[{fromCol}] → '{toTbl}'[{toCol}]";
+                var rSnap = new ObjectSnapshot
+                {
+                    ObjectKey = $"rel:{fromTbl}|{fromCol}|{toTbl}|{toCol}",
+                    ObjectKind = "Relationship",
+                    Name = relName,
+                    TableName = fromTbl,
+                    Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["FromTable"] = fromTbl,
+                        ["FromColumn"] = fromCol,
+                        ["ToTable"] = toTbl,
+                        ["ToColumn"] = toCol,
+                        ["IsActive"] = rel.IsActive ? "true" : "false",
+                        ["CrossFilteringBehavior"] = rel.CrossFilteringBehavior.ToString(),
+                        ["FromCardinality"] = rel.FromCardinality.ToString(),
+                        ["ToCardinality"] = rel.ToCardinality.ToString(),
+                        ["SecurityFilteringBehavior"] = rel.SecurityFilteringBehavior.ToString()
+                    }
+                };
+                snap.Objects[rSnap.ObjectKey] = rSnap;
+            }
+
+            foreach (var role in tomModel.Roles)
+            {
+                var rlsPairs = role.TablePermissions
+                    .Where(tp => tp.Table != null && !string.IsNullOrWhiteSpace(tp.FilterExpression))
+                    .OrderBy(tp => tp.Table.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(tp => $"{tp.Table.Name}={tp.FilterExpression}");
+                var roleSnap = new ObjectSnapshot
+                {
+                    ObjectKey = "role:" + role.Name,
+                    ObjectKind = "Role",
+                    Name = role.Name,
+                    TableName = string.Empty,
+                    Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["ModelPermission"] = role.ModelPermission.ToString(),
+                        ["Description"] = role.Description ?? string.Empty,
+                        ["RowLevelSecurity"] = string.Join("\n---\n", rlsPairs)
+                    }
+                };
+                snap.Objects[roleSnap.ObjectKey] = roleSnap;
+            }
+
+            foreach (var expr in tomModel.Expressions)
+            {
+                var eSnap = new ObjectSnapshot
+                {
+                    ObjectKey = "expr:" + expr.Name,
+                    LineageTag = TryGetTomLineageTag(expr),
+                    ObjectKind = "Shared Expression",
+                    Name = expr.Name,
+                    TableName = string.Empty,
+                    Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["Expression"] = expr.Expression ?? string.Empty,
+                        ["Kind"] = expr.Kind.ToString(),
+                        ["Description"] = expr.Description ?? string.Empty
+                    }
+                };
+                snap.Objects[eSnap.ObjectKey] = eSnap;
+            }
+
+            try
+            {
+                var funcsProp = tomModel.GetType().GetProperty("Functions");
+                if (funcsProp?.GetValue(tomModel) is System.Collections.IEnumerable funcs)
+                {
+                    foreach (var fn in funcs)
+                    {
+                        if (fn == null) continue;
+                        var name = fn.GetType().GetProperty("Name")?.GetValue(fn) as string;
+                        if (string.IsNullOrEmpty(name)) continue;
+                        var fSnap = new ObjectSnapshot
+                        {
+                            ObjectKey = "fn:" + name,
+                            LineageTag = TryGetTomLineageTag(fn),
+                            ObjectKind = "Function",
+                            Name = name,
+                            TableName = string.Empty,
+                            Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                            {
+                                ["Expression"] = (fn.GetType().GetProperty("Expression")?.GetValue(fn) as string) ?? string.Empty,
+                                ["Description"] = (fn.GetType().GetProperty("Description")?.GetValue(fn) as string) ?? string.Empty
+                            }
+                        };
+                        snap.Objects[fSnap.ObjectKey] = fSnap;
+                    }
+                }
+            }
+            catch { }
+
+            return snap;
+        }
+
         private static string BuildPartitionSignature(Table table)
         {
             if (table == null || table.Partitions.Count == 0) return null;

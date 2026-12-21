@@ -47,18 +47,26 @@ namespace TabularEditor.TOMWrapper
         public ConflictInfo CheckConflicts()
         {
             if (string.IsNullOrEmpty(this.serverName)) return new ConflictInfo { DatabaseVersion = -1 };
+            return InspectServiceDatabase(db => new ConflictInfo
+            {
+                DatabaseVersion = db.Version,
+                LoadedVersion = Version,
+                DatabaseLastUpdate = db.LastUpdate,
+                Conflict = db.Version != Version
+            });
+        }
+
+        public T InspectServiceDatabase<T>(Func<TOM.Database, T> inspector)
+        {
+            if (inspector == null) throw new ArgumentNullException(nameof(inspector));
+            if (string.IsNullOrEmpty(this.serverName))
+                throw new InvalidOperationException("The model is not connected to a server.");
             using (var s = ConnectAuxiliaryServer(this.serverName))
             {
                 var db = database?.ID != null ? s.Databases.Find(database.ID) : null;
                 if (db == null)
                     throw new InvalidOperationException($"Database '{database?.Name ?? database?.ID}' was not found on the server.");
-                return new ConflictInfo
-                {
-                    DatabaseVersion = db.Version,
-                    LoadedVersion = Version,
-                    DatabaseLastUpdate = db.LastUpdate,
-                    Conflict = db.Version != Version
-                };
+                return inspector(db);
             }
         }
 

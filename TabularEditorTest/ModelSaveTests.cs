@@ -74,24 +74,66 @@ namespace TabularEditor
         {
             var pending = new[]
             {
-                new PendingChangeEntry(1, "Edit Expression", "Measure 'Total'", false),
-                new PendingChangeEntry(2, "Add Measure", "Measure 'Margin'", false)
+                new PendingChangeEntry(1, "Edit Expression", "Set 'Expression' on Measure 'Total'", false),
+                new PendingChangeEntry(2, "Add Measure", "Add Measure 'Margin' to Table 'Sales'", false)
+            };
+            var drafts = new[]
+            {
+                new UIController.PendingDraftInfo
+                {
+                    ObjectName = "Sales[Revenue]",
+                    ObjectType = "Measure",
+                    TableName = "Sales",
+                    Details = "Unapplied edit in Expression Editor tab"
+                }
             };
 
-            using (var confirmNoDrafts = new SaveModelConfirmDialog("Sales", pending, 0))
+            var rows = PendingChangeRowFormatter.BuildRows(pending, drafts);
+            Assert.AreEqual(3, rows.Count);
+            Assert.AreEqual("Accepted", rows[0].Status);
+            Assert.AreEqual("Accepted", rows[1].Status);
+            Assert.AreEqual("Draft", rows[2].Status);
+
+            using (var confirmNoDrafts = new SaveModelConfirmDialog("Sales", pending, Array.Empty<UIController.PendingDraftInfo>()))
             {
                 Assert.AreEqual(SaveConfirmChoice.Cancel, confirmNoDrafts.Choice);
             }
 
-            using (var confirmWithDrafts = new SaveModelConfirmDialog("Sales", pending, 2))
+            using (var confirmWithDrafts = new SaveModelConfirmDialog("Sales", pending, drafts))
             {
                 Assert.AreEqual(SaveConfirmChoice.Cancel, confirmWithDrafts.Choice);
             }
 
-            using (var conflict = new SaveConflictDialog(42, DateTime.UtcNow, 40))
+            using (var conflict = new SaveConflictDialog(42, DateTime.UtcNow, 40, null))
             {
                 Assert.AreEqual(SaveConflictChoice.Cancel, conflict.Choice);
             }
+
+            using (var diff = new ModelDiffDialog("Compare", "Service (Current)", "Local (Your Changes)", new System.Collections.Generic.List<TabularEditor.UI.VersionControl.VersionObjectChange>()))
+            {
+                Assert.IsNotNull(diff);
+            }
+        }
+
+        [TestMethod]
+        public void CaptureFromTomMatchesModelSnapshotDiffForServiceComparison()
+        {
+            var handler = new TabularModelHandler(1500);
+            var sales = handler.Model.AddTable("Sales");
+            sales.AddDataColumn("Amt");
+            var m = sales.AddMeasure("Total", "SUM(Sales[Amt])");
+
+            var tomSnap = TabularEditor.UI.VersionControl.ModelSnapshot.CaptureFromHandlerTom(handler);
+            var wrapperSnap = TabularEditor.UI.VersionControl.ModelSnapshot.Capture(handler.Model);
+            var initDiffs = TabularEditor.UI.VersionControl.ModelSnapshotDiffer.Diff(tomSnap, wrapperSnap);
+            var diffSummary = string.Join("; ", initDiffs.Select(d => $"{d.ChangeKind} {d.ObjectKind} {d.ObjectName}: " + string.Join(", ", d.PropertyDiffs.Select(p => $"{p.Property}('{p.OldValue}'->'{p.NewValue}')"))));
+            Assert.AreEqual(0, initDiffs.Count, "CaptureFromTom and Capture must produce identical snapshots. Diffs: " + diffSummary);
+
+            m.Expression = "SUM(Sales[Amt]) * 2";
+            var modifiedSnap = TabularEditor.UI.VersionControl.ModelSnapshot.Capture(handler.Model);
+            var diffs = TabularEditor.UI.VersionControl.ModelSnapshotDiffer.Diff(tomSnap, modifiedSnap);
+            Assert.AreEqual(1, diffs.Count);
+            Assert.AreEqual("Total", diffs[0].ObjectName);
         }
     }
 }
