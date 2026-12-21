@@ -350,31 +350,47 @@ namespace TabularEditor.UI
 
         public void HandleError(string operationTitle, Exception e)
         {
-            if (e is SerializationException || 
-                e is Microsoft.AnalysisServices.Tabular.TomInternalException)
-                AppMessageBox.Show("Tabular Editor was unable to serialize the model to disk.\n\n" + e.Message, operationTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (e is SerializationException ||
+                e is Microsoft.AnalysisServices.Tabular.TomInternalException ||
+                e is IOException ||
+                e is UnauthorizedAccessException ||
+                e is System.Security.SecurityException)
+                AppMessageBox.Show(UI.FormMain, "Tabular Editor was unable to save the model to disk.\n\n" + e.Message, operationTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
             else
                 throw e;
         }
 
+        private bool isSavingModel;
+
         public void Save()
         {
+            if (Handler == null || isSavingModel) return;
+
             if (File_Current == null && File_SaveMode == ModelSourceType.File)
             {
                 File_SaveAs();
                 return;
             }
+
+            if (!Handler.HasUnsavedChanges && UnappliedExpressionTabCount == 0)
+            {
+                UI.StatusLabel.Text = "No unsaved changes.";
+                return;
+            }
+
             if (!ConfirmModelSave()) return;
+
+            if (File_SaveMode == ModelSourceType.Database)
+            {
+                _ = Database_SaveAsync();
+                return;
+            }
 
             UI.StatusLabel.Text = "Saving...";
             using (new Hourglass())
             {
                 switch (File_SaveMode)
                 {
-                    case ModelSourceType.Database:
-                        Database_Save();
-                        break;
-
                     case ModelSourceType.Folder:
                     case ModelSourceType.TMDL:
                         if (GetLastDirChange(File_Current, File_LastWrite) > File_LastWrite)
@@ -392,7 +408,7 @@ namespace TabularEditor.UI
                                 try
                                 {
                                     Handler.Save(File_Current + "\\model.bim", SaveFormat.ModelSchemaOnly, null, true, true);
-                                    File_LastWrite = File.GetLastWriteTime(File_Current);
+                                    File_LastWrite = GetLastDirChange(File_Current);
                                 }
                                 catch (Exception e)
                                 {
@@ -419,7 +435,7 @@ namespace TabularEditor.UI
                                 Handler.Save(File_Current, SaveFormat.PowerBiTemplate, SerializeOptions.PowerBi, false, true);
                             else
                                 Handler.Save(File_Current, SaveFormat.ModelSchemaOnly, null, true, true);
-                                File_LastWrite = File.GetLastWriteTime(File_Current);
+                            File_LastWrite = File.GetLastWriteTime(File_Current);
                             VersionHistory.RecordSave(Handler, LocalInstance, File_Current, File_SaveMode == ModelSourceType.Pbit ? "Pbit" : "File");
                         }
                         catch (Exception e)
@@ -428,7 +444,7 @@ namespace TabularEditor.UI
                         }
                         break;
                 }
-                
+
                 UpdateUIText();
             }
         }
@@ -436,31 +452,46 @@ namespace TabularEditor.UI
         private bool ConfirmModelSave()
         {
             if (Handler == null) return false;
-            var destination = File_SaveMode == ModelSourceType.Database ? "the connected model" : "the model";
-            var message = $"You are about to save changes to {destination}. Continue?";
+            var destination = File_SaveMode == ModelSourceType.Database
+                ? $"the connected model \"{Handler.Database?.Name ?? Handler.Model?.Name}\""
+                : (!string.IsNullOrWhiteSpace(File_Current) ? $"\"{Path.GetFileName(File_Current)}\"" : "the model");
+
+            var pending = Handler.UndoManager.GetPendingChanges();
             var unapplied = UnappliedExpressionTabCount;
-            if (unapplied > 0)
-                message = (unapplied == 1
-                    ? "1 expression tab has edits that are not applied to the model and will not be saved."
-                    : $"{unapplied} expression tabs have edits that are not applied to the model and will not be saved.")
-                    + " Use Save all (Ctrl+Shift+S) to include them.\r\n\r\n" + message;
-            return AppMessageBox.Show(UI.FormMain, message,
-                "Save model", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
+            using (var dlg = new SaveModelConfirmDialog(destination, pending, unapplied))
+            {
+                if (dlg.ShowDialog(UI.FormMain) != DialogResult.OK || dlg.Choice == SaveConfirmChoice.Cancel)
+                    return false;
+
+                if (dlg.Choice == SaveConfirmChoice.ApplyDraftsAndSave)
+                    ApplyAllExpressionTabs();
+
+                return true;
+            }
         }
 
-        private DateTime GetLastDirChange(string path)
+        internal static DateTime GetLastDirChange(string path)
         {
             return GetLastDirChange(path, DateTime.MaxValue);
         }
 
-        private DateTime GetLastDirChange(string path, DateTime anyAfter)
+        internal static DateTime GetLastDirChange(string path, DateTime anyAfter)
         {
-            var dirs = Directory.EnumerateFiles(FileSystemHelper.DirectoryFromPath(path), "*.json", SearchOption.AllDirectories);
+            var root = FileSystemHelper.DirectoryFromPath(path);
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
+                return DateTime.MinValue;
+
             var maxSoFar = DateTime.MinValue;
-            foreach(var dir in dirs)
+            foreach (var file in Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories))
             {
-                var dt = Directory.GetLastWriteTime(dir);
+                var ext = Path.GetExtension(file);
+                if (!ext.Equals(".json", StringComparison.OrdinalIgnoreCase) &&
+                    !ext.Equals(".tmdl", StringComparison.OrdinalIgnoreCase) &&
+                    !ext.Equals(".tmd", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var dt = File.GetLastWriteTime(file);
                 if (dt > maxSoFar) maxSoFar = dt;
                 if (maxSoFar > anyAfter) break;
             }

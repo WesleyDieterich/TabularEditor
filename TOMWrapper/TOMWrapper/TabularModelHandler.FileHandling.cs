@@ -352,9 +352,9 @@ namespace TabularEditor.TOMWrapper
 
             var dbcontent = Serializer.SerializeDB(this, SerializeOptions.PowerBi, true);
 
-            // Save to .pbit file:
+            // Save to .pbit file atomically:
             pbit.ModelJson = dbcontent;
-            pbit.SaveAs(fileName);
+            WriteAtomically(fileName, tempPath => pbit.SaveAs(tempPath));
         }
 
         private void SaveTmdl(string path, SerializeOptions options)
@@ -402,8 +402,30 @@ namespace TabularEditor.TOMWrapper
             dbcontent = jObject.ToString(Formatting.Indented);
             (new FileInfo(fileName)).Directory.Create();
 
-            // Save to Model.bim:
-            File.WriteAllText(fileName, dbcontent);
+            // Save to Model.bim atomically:
+            WriteAtomically(fileName, tempPath => File.WriteAllText(tempPath, dbcontent));
+        }
+
+        private static void WriteAtomically(string targetPath, Action<string> writeTempFile)
+        {
+            var directory = Path.GetDirectoryName(Path.GetFullPath(targetPath));
+            if (!string.IsNullOrEmpty(directory))
+                Directory.CreateDirectory(directory);
+
+            var tempPath = targetPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                writeTempFile(tempPath);
+                if (File.Exists(targetPath))
+                    File.Replace(tempPath, targetPath, null, ignoreMetadataErrors: true);
+                else
+                    File.Move(tempPath, targetPath);
+            }
+            catch
+            {
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                throw;
+            }
         }
     }
 }

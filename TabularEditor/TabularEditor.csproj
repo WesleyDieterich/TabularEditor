@@ -438,6 +438,9 @@
     <Compile Include="UI\Dialogs\PendingChangesDialog.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="UI\Dialogs\SaveModelDialogs.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="UI\Dialogs\DependencyForm.cs">
       <SubType>Form</SubType>
     </Compile>

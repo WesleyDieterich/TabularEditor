@@ -215,41 +215,73 @@ namespace TabularEditor.UI
             }));
         }
 
-        private void Database_Save()
+        private async Task Database_SaveAsync()
         {
+            if (isSavingModel || Handler == null) return;
+            isSavingModel = true;
             UI.ErrorLabel.Text = "";
 
             try
             {
-                var conflictInfo = Handler.CheckConflicts();
+                UI.StatusLabel.Text = "Checking for conflicts on service...";
+                TabularModelHandler.ConflictInfo conflictInfo;
+                try
+                {
+                    conflictInfo = await Task.Run(() => Handler.CheckConflicts());
+                }
+                catch (Exception ex)
+                {
+                    UI.StatusLabel.Text = "Save failed.";
+                    AppMessageBox.Show(UI.FormMain,
+                        ex.Message + "\n\nSave the model as a file to make sure you do not lose any work. In case the database connection was lost, you can still apply your changes to the database by using the \"Model > Deploy\" option.",
+                        "Could not save metadata changes to database", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
                 if (conflictInfo.Conflict)
                 {
-                    var res = AppMessageBox.Show(UI.FormMain,
-                        "The model on the service changed after you opened it in Tabular Editor.\n\n" +
-                        $"Service version: {conflictInfo.DatabaseVersion} (updated {conflictInfo.DatabaseLastUpdate:G})\n" +
-                        $"Version opened in Tabular Editor: {conflictInfo.LoadedVersion}\n\n" +
-                        "Overwrite the model on the service with your local changes?",
-                        "Change conflict", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-                    if (res == DialogResult.No) return;
-                }
-            }
-            catch (Exception ex)
-            {
-                AppMessageBox.Show(ex.Message + "\n\nSave the model as a file to make sure you do not lose any work. In case the database connection was lost, you can still apply your changes to the database by using the \"Model > Deploy\" option.", "Could not save metadata changes to database", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
-            }
+                    SaveConflictChoice choice;
+                    using (var dlg = new SaveConflictDialog(conflictInfo.DatabaseVersion, conflictInfo.DatabaseLastUpdate, conflictInfo.LoadedVersion))
+                    {
+                        choice = dlg.ShowDialog(UI.FormMain) == DialogResult.OK ? dlg.Choice : SaveConflictChoice.Cancel;
+                    }
 
-            using (new Hourglass())
-            {
-                UI.StatusLabel.Text = "Saving changes to DB...";
-                Application.DoEvents();
+                    if (choice == SaveConflictChoice.Cancel)
+                    {
+                        UI.StatusLabel.Text = "Save cancelled.";
+                        return;
+                    }
+                    if (choice == SaveConflictChoice.SaveLocalCopy)
+                    {
+                        isSavingModel = false;
+                        File_SaveAs();
+                        return;
+                    }
+                    if (choice == SaveConflictChoice.ReloadFromService)
+                    {
+                        var confirmReload = AppMessageBox.Show(UI.FormMain,
+                            "Reloading from the service will discard all unsaved local changes in Tabular Editor. Continue?",
+                            "Reload from Service", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                        if (confirmReload == DialogResult.Yes)
+                        {
+                            Handler.RefreshTom();
+                            VersionHistory.OnExternalRefresh(Handler);
+                            UpdateUIText();
+                            UI.StatusLabel.Text = "Reloaded model from service.";
+                        }
+                        return;
+                    }
+                }
 
                 if (Preferences.Current.BackupOnSave)
                 {
-                    var backupFilename = string.Format("{0}\\Backup_{1}_{2}.zip", Preferences.Current.BackupLocation, Handler.Database.Name, DateTime.Now.ToString("yyyyMMddhhmmssfff"));
+                    UI.StatusLabel.Text = "Saving metadata backup...";
+                    var backupFilename = string.Format("{0}\\Backup_{1}_{2}.zip", Preferences.Current.BackupLocation, Handler.Database.Name, DateTime.Now.ToString("yyyyMMddHHmmssfff"));
+                    var connStr = Handler.Database.Server.ConnectionString;
+                    var dbId = Handler.Database.ID;
                     try
                     {
-                        Handler.TabularDeployer.SaveModelMetadataBackup(Handler.Database.Server.ConnectionString, Handler.Database.ID, backupFilename);
+                        await Task.Run(() => Handler.TabularDeployer.SaveModelMetadataBackup(connStr, dbId, backupFilename));
                     }
                     catch (Exception e)
                     {
@@ -260,38 +292,81 @@ namespace TabularEditor.UI
                 try
                 {
                     CL1571TranslationsCheck();
+                    UI.StatusLabel.Text = "Saving changes to semantic model...";
                     Handler.Model.UpdateDeploymentMetadata(DeploymentModeMetadata.SaveUI);
-                    Handler.SaveDB();
+                    await Task.Run(() => Handler.SaveDB());
                     VersionHistory.RecordSave(Handler, LocalInstance, File_Current, "Database");
                 }
                 catch (Exception e)
                 {
-                    AppMessageBox.Show(e.Message + "\n\nSave the model as a file to make sure you do not lose any work. In case the database connection was lost, you can still apply your changes to the database by using the \"Model > Deploy\" option.", "Could not save metadata changes to database", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    UI.StatusLabel.Text = "Save to DB error!";
+                    AppMessageBox.Show(UI.FormMain,
+                        e.Message + "\n\nSave the model as a file to make sure you do not lose any work. In case the database connection was lost, you can still apply your changes to the database by using the \"Model > Deploy\" option.",
+                        "Could not save metadata changes to database", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     UI.TreeView.Refresh();
+                    UpdateUIText();
                     return;
                 }
 
                 UI.TreeView.Refresh();
-            }
+                UpdateUIText();
+                FormMain.Singleton?.UpdateSaveActionVisual(force: true);
 
-            OfferPendingCalculation();
+                ReportPostSaveErrorsIfAny();
+                await OfferPendingCalculationAsync();
+            }
+            finally
+            {
+                isSavingModel = false;
+            }
         }
 
-        private void OfferPendingCalculation()
+        private void ReportPostSaveErrorsIfAny()
+        {
+            if (Handler?.Errors == null || Handler.Errors.Count == 0) return;
+
+            var errorLines = Handler.Errors
+                .Take(10)
+                .Select(o =>
+                {
+                    var named = o as TabularNamedObject;
+                    var label = named != null ? $"{named.Name} ({named.ObjectTypeName})" : o.GetType().Name;
+                    return $"• {label}: {o.ErrorMessage}";
+                })
+                .ToList();
+            var more = Handler.Errors.Count > errorLines.Count
+                ? $"\n… and {Handler.Errors.Count - errorLines.Count} more error(s)."
+                : string.Empty;
+
+            AppMessageBox.Show(UI.FormMain,
+                $"Changes were saved to the semantic model, but {Handler.Errors.Count} object error{(Handler.Errors.Count == 1 ? "" : "s")} were reported by the service:\n\n" +
+                string.Join("\n", errorLines) + more,
+                "Saved with Model Errors", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        private async Task OfferPendingCalculationAsync()
         {
             Table[] tables;
             try
             {
-                var pending = new HashSet<string>(Handler.GetTablesPendingCalculation(), StringComparer.OrdinalIgnoreCase);
+                UI.StatusLabel.Text = "Checking pending calculations...";
+                var pendingNames = await Task.Run(() => Handler.GetTablesPendingCalculation());
+                var pending = new HashSet<string>(pendingNames, StringComparer.OrdinalIgnoreCase);
                 tables = Handler.Model.Tables.Where(table => pending.Contains(table.Name))
                     .OrderBy(table => table.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             }
             catch (Exception error)
             {
+                UI.StatusLabel.Text = "Changes saved.";
                 AppMessageBox.Show(UI.FormMain, "Changes were saved. Could not check for pending calculations.\n\n" + error.Message,
                     "Saved model", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
+            finally
+            {
+                UpdateUIText();
+            }
+
             if (tables.Length == 0) return;
 
             var listed = string.Join("\n", tables.Take(12).Select(table => "• " + table.Name));

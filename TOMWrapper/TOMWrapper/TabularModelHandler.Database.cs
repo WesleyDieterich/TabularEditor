@@ -19,19 +19,47 @@ namespace TabularEditor.TOMWrapper
             public bool Conflict;
         }
 
+        private TOM.Server ConnectAuxiliaryServer(string connectionString)
+        {
+            var server = new TOM.Server();
+            try
+            {
+                if (accessTokenProvider != null)
+                {
+                    var initial = accessTokenProvider();
+                    server.AccessToken = new Microsoft.AnalysisServices.AccessToken(initial.Token, initial.ExpiresOn);
+                    server.OnAccessTokenExpired = _ =>
+                    {
+                        var refreshed = accessTokenProvider();
+                        return new Microsoft.AnalysisServices.AccessToken(refreshed.Token, refreshed.ExpiresOn);
+                    };
+                }
+                server.Connect(connectionString);
+                return server;
+            }
+            catch
+            {
+                server.Dispose();
+                throw;
+            }
+        }
+
         public ConflictInfo CheckConflicts()
         {
             if (string.IsNullOrEmpty(this.serverName)) return new ConflictInfo { DatabaseVersion = -1 };
-            var s = new TOM.Server();
-            s.Connect(this.serverName);
-            var db = s.Databases[database?.ID];
-            return new ConflictInfo
+            using (var s = ConnectAuxiliaryServer(this.serverName))
             {
-                DatabaseVersion = db.Version,
-                LoadedVersion = Version,
-                DatabaseLastUpdate = db.LastUpdate,
-                Conflict = db.Version != Version
-            };
+                var db = database?.ID != null ? s.Databases.Find(database.ID) : null;
+                if (db == null)
+                    throw new InvalidOperationException($"Database '{database?.Name ?? database?.ID}' was not found on the server.");
+                return new ConflictInfo
+                {
+                    DatabaseVersion = db.Version,
+                    LoadedVersion = Version,
+                    DatabaseLastUpdate = db.LastUpdate,
+                    Conflict = db.Version != Version
+                };
+            }
         }
 
         public void UpdateVersion()
@@ -42,10 +70,11 @@ namespace TabularEditor.TOMWrapper
 
         internal string[] GetTablesPendingCalculation()
         {
-            using (var server = new TOM.Server())
+            if (database == null) return Array.Empty<string>();
+            using (var server = ConnectAuxiliaryServer(GetQueryConnectionString(database.Name)))
             {
-                server.Connect(GetQueryConnectionString(database.Name));
-                var savedDatabase = server.Databases[database.ID];
+                var savedDatabase = server.Databases.Find(database.ID);
+                if (savedDatabase == null) return Array.Empty<string>();
                 return GetObjectsNotReady(savedDatabase)
                     .Where(item => item.Item2 == TOM.ObjectState.CalculationNeeded ||
                         item.Item2 == TOM.ObjectState.NoData || item.Item2 == TOM.ObjectState.Incomplete)
@@ -59,10 +88,20 @@ namespace TabularEditor.TOMWrapper
 
         public void KeepAlive()
         {
-            if (database?.Server != null) {
+            if (database?.Server != null)
+            {
+                if (accessTokenProvider != null)
+                {
+                    var current = database.Server.AccessToken;
+                    if (string.IsNullOrEmpty(current.Token) || current.ExpirationTime <= DateTimeOffset.UtcNow.AddMinutes(2))
+                    {
+                        var refreshed = accessTokenProvider();
+                        database.Server.AccessToken = new Microsoft.AnalysisServices.AccessToken(refreshed.Token, refreshed.ExpiresOn);
+                    }
+                }
                 if (database.Server.GetConnectionState(true) != System.Data.ConnectionState.Open)
                     database.Server.Reconnect();
-             }
+            }
         }
 
         public DeploymentResult GetLastDeploymentResults()
@@ -116,7 +155,6 @@ namespace TabularEditor.TOMWrapper
                     // TOM always generates an XMLA Alter statement, even when no database properties
                     // were actually changed, so only send this event if a property was changed:
                     database.Update();
-                    Thread.Sleep(500);
                 }
                 if (this.HasDirectLake() && directLakeTableAddedFlag)
                 {
@@ -147,7 +185,15 @@ namespace TabularEditor.TOMWrapper
             sw.Stop();
             Console.WriteLine("Save took: {0} ms", sw.ElapsedMilliseconds);
 
-            Version = CheckConflicts().DatabaseVersion;
+            try
+            {
+                database.Refresh(false);
+                Version = database.Version;
+            }
+            catch
+            {
+                Version = CheckConflicts().DatabaseVersion;
+            }
 
             if (IsConnected) UndoManager.SetCheckpoint();
 
