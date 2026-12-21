@@ -210,8 +210,14 @@ namespace TabularEditor.UI.VersionControl
     internal sealed class VersionHistoryService
     {
         private readonly VersionHistoryStore store;
+        private readonly Func<bool> isEnabledProvider;
+        private readonly Action<bool> setEnabledCallback;
         private ModelSnapshot baseline;
+        private TabularModelHandler lastHandler;
+        private LocalInstance lastLocalInstance;
+        private string lastFilePath;
 
+        public bool IsEnabled => isEnabledProvider == null || isEnabledProvider();
         public string CurrentModelKey { get; private set; }
         public string CurrentModelName { get; private set; }
         public bool HasModel { get; private set; }
@@ -220,9 +226,34 @@ namespace TabularEditor.UI.VersionControl
 
         public event EventHandler HistoryChanged;
 
-        public VersionHistoryService(VersionHistoryStore store = null)
+        public VersionHistoryService(
+            VersionHistoryStore store = null,
+            Func<bool> isEnabledProvider = null,
+            Action<bool> setEnabledCallback = null)
         {
             this.store = store ?? new VersionHistoryStore();
+            this.isEnabledProvider = isEnabledProvider;
+            this.setEnabledCallback = setEnabledCallback;
+        }
+
+        public void SetEnabled(bool enabled)
+        {
+            setEnabledCallback?.Invoke(enabled);
+            LastWarning = null;
+            if (enabled)
+            {
+                if (lastHandler?.Model != null)
+                {
+                    OnModelLoaded(lastHandler, lastLocalInstance, lastFilePath);
+                    return;
+                }
+            }
+            else
+            {
+                baseline = null;
+                Entries = new List<VersionEntry>();
+            }
+            HistoryChanged?.Invoke(this, EventArgs.Empty);
         }
 
         public void OnModelLoaded(TabularModelHandler handler, LocalInstance localInstance, string currentFilePath)
@@ -234,9 +265,21 @@ namespace TabularEditor.UI.VersionControl
                 return;
             }
 
+            lastHandler = handler;
+            lastLocalInstance = localInstance;
+            lastFilePath = currentFilePath;
             HasModel = true;
             CurrentModelKey = VersionHistoryStore.ComputeModelKey(handler, localInstance, currentFilePath);
             CurrentModelName = ResolveModelDisplayName(handler, localInstance, currentFilePath);
+
+            if (!IsEnabled)
+            {
+                baseline = null;
+                Entries = new List<VersionEntry>();
+                HistoryChanged?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
             baseline = ModelSnapshot.Capture(handler.Model);
             LoadEntriesSafe();
             HistoryChanged?.Invoke(this, EventArgs.Empty);
@@ -245,6 +288,8 @@ namespace TabularEditor.UI.VersionControl
         public void OnExternalRefresh(TabularModelHandler handler)
         {
             if (handler?.Model == null) return;
+            lastHandler = handler;
+            if (!IsEnabled) return;
             // Refresh baseline so external edits (Power BI Desktop / teammate) are never attributed to Tabular Editor saves.
             baseline = ModelSnapshot.Capture(handler.Model);
         }
@@ -258,6 +303,18 @@ namespace TabularEditor.UI.VersionControl
         {
             LastWarning = null;
             if (handler?.Model == null) return null;
+
+            lastHandler = handler;
+            lastLocalInstance = localInstance;
+            lastFilePath = currentFilePath;
+            HasModel = true;
+
+            if (!IsEnabled)
+            {
+                CurrentModelKey = VersionHistoryStore.ComputeModelKey(handler, localInstance, currentFilePath);
+                CurrentModelName = ResolveModelDisplayName(handler, localInstance, currentFilePath);
+                return null;
+            }
 
             var newKey = VersionHistoryStore.ComputeModelKey(handler, localInstance, currentFilePath);
             var newName = ResolveModelDisplayName(handler, localInstance, currentFilePath);
@@ -334,6 +391,9 @@ namespace TabularEditor.UI.VersionControl
 
         public void OnModelClosed()
         {
+            lastHandler = null;
+            lastLocalInstance = null;
+            lastFilePath = null;
             HasModel = false;
             CurrentModelKey = null;
             CurrentModelName = null;

@@ -26,6 +26,7 @@ namespace TabularEditor.UI.VersionControl
         private readonly ModernSearchBox txtSearch = new ModernSearchBox("Filter by object, table, or summary...");
         private readonly ModernButton btnRevert = new ModernButton("Revert Selected…", primary: true) { Enabled = false };
         private readonly ModernButton btnClearHistory = new ModernButton("Clear History…", primary: false) { Enabled = false };
+        private readonly ModernButton btnToggleEnabled = new ModernButton("Disable", primary: false);
         private readonly Label summaryLabel = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
         private readonly Label localNoticeBanner = new Label
         {
@@ -45,6 +46,27 @@ namespace TabularEditor.UI.VersionControl
             TextAlign = ContentAlignment.MiddleCenter,
             Visible = true
         };
+
+        private readonly Panel optInPanel = new Panel { Dock = DockStyle.Fill, Visible = false };
+        private readonly Panel optInCard = new Panel { Size = new Size(520, 210), Padding = new Padding(24) };
+        private readonly Label lblOptInTitle = new Label
+        {
+            Text = "Local Version Control (preview)",
+            AutoSize = false,
+            Height = 30,
+            Dock = DockStyle.Top,
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        private readonly Label lblOptInDesc = new Label
+        {
+            Text = "Version Control is disabled by default and nothing is saved locally until you enable it.\n\nWhen enabled, Tabular Editor records local snapshots of your changes on this machine each time you Save (Ctrl+S), so you can inspect Before/After diffs and surgically revert selected versions.\nChanges made outside Tabular Editor are not tracked.",
+            AutoSize = false,
+            Height = 104,
+            Dock = DockStyle.Top,
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        private readonly ModernButton btnEnableOptIn = new ModernButton("Enable Version Control", primary: true);
+        private Font optInTitleFont;
 
         private readonly Panel contentHost = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new Padding(10, 6, 10, 6) };
         private readonly SplitContainer mainSplit = new SplitContainer
@@ -103,10 +125,12 @@ namespace TabularEditor.UI.VersionControl
             Dock = DockStyle.Fill;
 
             sectionFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.25f);
+            optInTitleFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 12.5f);
             diffFont = FormMain.CreateWorkspaceFont("Cascadia Mono", "Consolas", 9.25f);
             diffBoldFont = new Font(diffFont, FontStyle.Bold);
             lblChangesTitle.Font = sectionFont;
             lblDiffTitle.Font = sectionFont;
+            lblOptInTitle.Font = optInTitleFont;
             lblBeforeHeader.Font = sectionFont;
             lblAfterHeader.Font = sectionFont;
             beforeDiffBox.Font = diffFont;
@@ -158,10 +182,27 @@ namespace TabularEditor.UI.VersionControl
 
             btnRevert.Click += (s, e) => StartRevertFlow();
             btnClearHistory.Click += (s, e) => ClearHistoryWithConfirm();
+            btnToggleEnabled.Click += (s, e) => ToggleVersionControlEnabled();
+            btnEnableOptIn.Click += (s, e) => historyService?.SetEnabled(true);
+
+            var optInBtnHost = new Panel { Dock = DockStyle.Fill };
+            optInBtnHost.Controls.Add(btnEnableOptIn);
+            optInBtnHost.Resize += (s, e) =>
+            {
+                var scale = DeviceDpi / 96.0;
+                var bh = Math.Max(30, (int)Math.Round(32 * scale));
+                var bw = Math.Max(180, btnEnableOptIn.PreferredWidth() + 16);
+                btnEnableOptIn.SetBounds((optInBtnHost.Width - bw) / 2, Math.Max(4, (optInBtnHost.Height - bh) / 2), bw, bh);
+            };
+            optInCard.Controls.Add(optInBtnHost);
+            optInCard.Controls.Add(lblOptInDesc);
+            optInCard.Controls.Add(lblOptInTitle);
+            optInPanel.Controls.Add(optInCard);
+            optInPanel.Resize += (s, e) => CenterOptInCard();
 
             headerBar.Controls.AddRange(new Control[]
             {
-                lblPeriod, cmbPeriod, lblFrom, dtpFrom, lblTo, dtpTo, txtSearch, btnRevert, btnClearHistory, summaryLabel
+                lblPeriod, cmbPeriod, lblFrom, dtpFrom, lblTo, dtpTo, txtSearch, btnRevert, btnClearHistory, btnToggleEnabled, summaryLabel
             });
             headerBar.Resize += (s, e) => LayoutHeaderBar();
 
@@ -216,6 +257,7 @@ namespace TabularEditor.UI.VersionControl
 
             Controls.Add(contentHost);
             Controls.Add(emptyStateLabel);
+            Controls.Add(optInPanel);
             Controls.Add(localNoticeBanner);
             Controls.Add(headerBar);
             Controls.Add(statusBanner);
@@ -228,6 +270,7 @@ namespace TabularEditor.UI.VersionControl
                 if (this.historyService != null)
                     this.historyService.HistoryChanged -= OnHistoryChanged;
                 sectionFont?.Dispose();
+                optInTitleFont?.Dispose();
                 diffFont?.Dispose();
                 diffBoldFont?.Dispose();
                 versionsHeaderFont?.Dispose();
@@ -317,6 +360,34 @@ namespace TabularEditor.UI.VersionControl
             var warning = historyService?.LastWarning;
             statusBanner.Text = warning ?? string.Empty;
             statusBanner.Visible = !string.IsNullOrWhiteSpace(warning);
+
+            var enabled = historyService == null || historyService.IsEnabled;
+            btnToggleEnabled.Text = enabled ? "Disable" : "Enable";
+            cmbPeriod.Enabled = enabled;
+            dtpFrom.Enabled = enabled;
+            dtpTo.Enabled = enabled;
+            txtSearch.Enabled = enabled;
+
+            if (!enabled)
+            {
+                checkedVersionIds.Clear();
+                versionsGrid.Rows.Clear();
+                changesGrid.Rows.Clear();
+                ClearDiffPanels();
+                contentHost.Visible = false;
+                emptyStateLabel.Visible = false;
+                localNoticeBanner.Visible = false;
+                optInPanel.Visible = true;
+                CenterOptInCard();
+                btnRevert.Enabled = false;
+                btnClearHistory.Enabled = false;
+                summaryLabel.Text = "Disabled";
+                LayoutHeaderBar();
+                return;
+            }
+
+            optInPanel.Visible = false;
+            localNoticeBanner.Visible = true;
 
             if (historyService == null || !historyService.HasModel)
             {
@@ -816,6 +887,25 @@ namespace TabularEditor.UI.VersionControl
             }
         }
 
+        private void CenterOptInCard()
+        {
+            if (optInPanel.Width <= 0 || optInPanel.Height <= 0) return;
+            var scale = DeviceDpi / 96.0;
+            var cardW = Math.Min(Math.Max(360, optInPanel.Width - 40), (int)Math.Round(540 * scale));
+            var cardH = (int)Math.Round(220 * scale);
+            optInCard.SetBounds(
+                Math.Max(12, (optInPanel.Width - cardW) / 2),
+                Math.Max(12, (optInPanel.Height - cardH) / 2),
+                cardW,
+                cardH);
+        }
+
+        private void ToggleVersionControlEnabled()
+        {
+            if (historyService == null) return;
+            historyService.SetEnabled(!historyService.IsEnabled);
+        }
+
         private void ClearHistoryWithConfirm()
         {
             if (historyService == null || string.IsNullOrWhiteSpace(historyService.CurrentModelKey)) return;
@@ -845,6 +935,13 @@ namespace TabularEditor.UI.VersionControl
 
             emptyStateLabel.BackColor = BackColor;
             emptyStateLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            optInPanel.BackColor = BackColor;
+            optInCard.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            lblOptInTitle.BackColor = optInCard.BackColor;
+            lblOptInTitle.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblOptInDesc.BackColor = optInCard.BackColor;
+            lblOptInDesc.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            btnEnableOptIn.ApplyTheme();
             lblChangesTitle.BackColor = BackColor;
             lblChangesTitle.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
             lblDiffTitle.BackColor = BackColor;
@@ -873,6 +970,7 @@ namespace TabularEditor.UI.VersionControl
             txtSearch.ApplyTheme();
             btnRevert.ApplyTheme();
             btnClearHistory.ApplyTheme();
+            btnToggleEnabled.ApplyTheme();
 
             var barBg = headerBar.BackColor;
             var mutedFg = dark ? AppTheme.Muted : AppTheme.LightMuted;
@@ -932,6 +1030,9 @@ namespace TabularEditor.UI.VersionControl
 
             btnClearHistory.SetBounds(x, y, btnClearHistory.PreferredWidth(), h);
             x = btnClearHistory.Right + gap;
+
+            btnToggleEnabled.SetBounds(x, y, btnToggleEnabled.PreferredWidth(), h);
+            x = btnToggleEnabled.Right + gap;
 
             var sumSize = summaryLabel.PreferredSize;
             summaryLabel.Location = new Point(

@@ -155,6 +155,7 @@ namespace TabularEditor.UIServices
         public List<string> WorkspaceTabOrder = new List<string>();
         public List<string> HiddenWorkspaceTabs = new List<string>();
         public string PowerBiUserDisplayName = string.Empty;
+        public bool VersionControlEnabled = false;
         #endregion
 
         #region Serialization functionality

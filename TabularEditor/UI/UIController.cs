@@ -30,7 +30,14 @@ namespace TabularEditor.UI
         public readonly MarkAsDateTableForm MarkAsDateTableDialog = new MarkAsDateTableForm();
 
         public event EventHandler ModelLoaded;
-        internal VersionHistoryService VersionHistory { get; } = new VersionHistoryService();
+        internal VersionHistoryService VersionHistory { get; } = new VersionHistoryService(
+            store: null,
+            isEnabledProvider: () => Preferences.Current.VersionControlEnabled,
+            setEnabledCallback: enabled =>
+            {
+                Preferences.Current.VersionControlEnabled = enabled;
+                Preferences.Current.Save();
+            });
 
         public TabularModelHandler Handler { get; private set; }
         public TabularUITree TreeModel { get; private set; }

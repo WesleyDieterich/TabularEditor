@@ -467,6 +467,43 @@ namespace TabularEditor
             }
         }
 
+        [TestMethod]
+        public void VersionControlIsOptInAndWritesNothingLocallyWhenDisabled()
+        {
+            Assert.IsFalse(Preferences.Default.VersionControlEnabled, "Version Control must be opt-in (disabled by default).");
+
+            var optInDir = Path.Combine(tempDir, "optin_store");
+            var enabled = false;
+            var store = new VersionHistoryStore(optInDir);
+            var service = new VersionHistoryService(store, () => enabled, v => enabled = v);
+
+            var handler = new TabularModelHandler(1500);
+            var sales = handler.Model.AddTable("Sales");
+            sales.AddDataColumn("Amt");
+            var filePath = Path.Combine(tempDir, "OptIn.bim");
+
+            service.OnModelLoaded(handler, null, filePath);
+            sales.AddMeasure("M1", "1");
+            Assert.IsNull(service.RecordSave(handler, null, filePath, "File"), "Disabled service must not record saves.");
+            Assert.IsFalse(Directory.Exists(optInDir), "Disabled service must not create local history directory or files.");
+
+            // Enable -> captures baseline of current model (with M1) and records subsequent changes
+            service.SetEnabled(true);
+            Assert.IsTrue(service.IsEnabled);
+            sales.AddMeasure("M2", "2");
+            var recorded = service.RecordSave(handler, null, filePath, "File");
+            Assert.IsNotNull(recorded);
+            Assert.AreEqual(1, service.Entries.Count);
+            Assert.IsTrue(Directory.Exists(optInDir));
+
+            // Disable again -> stops recording new saves locally
+            service.SetEnabled(false);
+            Assert.IsFalse(service.IsEnabled);
+            sales.AddMeasure("M3", "3");
+            Assert.IsNull(service.RecordSave(handler, null, filePath, "File"));
+            Assert.AreEqual(1, store.Load(service.CurrentModelKey).Entries.Count, "Disabling must stop writing new local snapshots.");
+        }
+
         private static void SetGovernanceMode(TabularModelHandler handler, TOMWrapper.PowerBI.PowerBIGovernanceMode mode, bool updateFromAnnotations)
         {
             var govProp = typeof(TabularModelHandler).GetProperty("PowerBIGovernance",
