@@ -414,8 +414,23 @@ namespace TabularEditor.UI
             }
         }
 
+        private ModelSnapshot baseModelSnapshot;
+
+        internal void CaptureBaseModelSnapshot()
+        {
+            try
+            {
+                baseModelSnapshot = Handler?.Model != null ? ModelSnapshot.Capture(Handler.Model) : null;
+            }
+            catch
+            {
+                baseModelSnapshot = null;
+            }
+        }
+
         protected void OnModelLoaded()
         {
+            CaptureBaseModelSnapshot();
             VersionHistory.OnModelLoaded(Handler, LocalInstance, File_Current);
             ModelLoaded?.Invoke(this, new EventArgs());
         }
@@ -434,6 +449,7 @@ namespace TabularEditor.UI
             UI.TreeView.Model = null;
             RefreshInfoColumnsVisibility();
             VersionHistory.OnModelClosed();
+            baseModelSnapshot = null;
             UI.TreeView.Refresh();
             TreeView_SelectionChanged(null, new EventArgs());
             UI.PropertyGrid.Refresh();

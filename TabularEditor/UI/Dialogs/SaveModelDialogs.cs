@@ -21,9 +21,200 @@ namespace TabularEditor.UI.Dialogs
     internal enum SaveConflictChoice
     {
         Cancel,
+        SaveAndSync,
         Overwrite,
         SaveLocalCopy,
         ReloadFromService
+    }
+
+    internal enum SaveConflictKind
+    {
+        NoMetadataChanges,
+        ExternalChangesNoConflict,
+        RealConflict
+    }
+
+    internal sealed class SaveConflictAnalysis
+    {
+        public SaveConflictKind Kind { get; set; }
+        public List<VersionObjectChange> ServiceChanges { get; set; } = new List<VersionObjectChange>();
+        public List<VersionObjectChange> LocalChanges { get; set; } = new List<VersionObjectChange>();
+        public List<VersionObjectChange> ConflictingServiceChanges { get; set; } = new List<VersionObjectChange>();
+        public List<VersionObjectChange> ServiceVsLocalDiffs { get; set; } = new List<VersionObjectChange>();
+        public HashSet<string> ConflictingObjectKeys { get; set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal static class SaveConflictAnalyzer
+    {
+        public static SaveConflictAnalysis Analyze(
+            ModelSnapshot baseSnapshot,
+            ModelSnapshot serviceSnapshot,
+            ModelSnapshot localSnapshot)
+        {
+            var serviceVsLocal = ModelSnapshotDiffer.Diff(serviceSnapshot, localSnapshot);
+
+            if (baseSnapshot == null)
+            {
+                if (serviceVsLocal.Count == 0)
+                {
+                    return new SaveConflictAnalysis
+                    {
+                        Kind = SaveConflictKind.NoMetadataChanges,
+                        ServiceVsLocalDiffs = serviceVsLocal
+                    };
+                }
+
+                return new SaveConflictAnalysis
+                {
+                    Kind = SaveConflictKind.RealConflict,
+                    ServiceChanges = serviceVsLocal,
+                    ConflictingServiceChanges = serviceVsLocal,
+                    ServiceVsLocalDiffs = serviceVsLocal,
+                    ConflictingObjectKeys = new HashSet<string>(
+                        serviceVsLocal.Select(c => c.ObjectKey).Where(k => !string.IsNullOrEmpty(k)),
+                        StringComparer.OrdinalIgnoreCase)
+                };
+            }
+
+            var serviceChanges = ModelSnapshotDiffer.Diff(baseSnapshot, serviceSnapshot);
+            var localChanges = ModelSnapshotDiffer.Diff(baseSnapshot, localSnapshot);
+
+            if (serviceChanges.Count == 0)
+            {
+                return new SaveConflictAnalysis
+                {
+                    Kind = SaveConflictKind.NoMetadataChanges,
+                    ServiceChanges = serviceChanges,
+                    LocalChanges = localChanges,
+                    ServiceVsLocalDiffs = serviceVsLocal
+                };
+            }
+
+            var localKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var localTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var localTouchedTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var localDeletedOrRenamedTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var lc in localChanges)
+            {
+                AddObjectIdentifiers(lc, localKeys, localTags);
+                AddTouchedTables(lc, localTouchedTables);
+                if (IsTableDeletedOrRenamed(lc))
+                    AddTouchedTables(lc, localDeletedOrRenamedTables);
+            }
+
+            var serviceDeletedOrRenamedTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var sc in serviceChanges)
+            {
+                if (IsTableDeletedOrRenamed(sc))
+                    AddTouchedTables(sc, serviceDeletedOrRenamedTables);
+            }
+
+            var conflictingService = new List<VersionObjectChange>();
+            var conflictingKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var sc in serviceChanges)
+            {
+                var isConflict = HasIdentifierOverlap(sc, localKeys, localTags);
+
+                // Structural conflict: service deleted/renamed a table where local changed any object
+                if (!isConflict && IsTableDeletedOrRenamed(sc) && HasTableOverlap(sc, localTouchedTables))
+                    isConflict = true;
+
+                // Structural conflict: local deleted/renamed a table where service changed any object
+                if (!isConflict && localDeletedOrRenamedTables.Count > 0 && HasTableOverlap(sc, localDeletedOrRenamedTables))
+                    isConflict = true;
+
+                // Structural conflict: service changed an object inside a table that service also deleted/renamed and local touched
+                if (!isConflict && serviceDeletedOrRenamedTables.Count > 0 && HasTableOverlap(sc, localTouchedTables) && HasTableOverlap(sc, serviceDeletedOrRenamedTables))
+                    isConflict = true;
+
+                if (isConflict)
+                {
+                    conflictingService.Add(sc);
+                    if (!string.IsNullOrEmpty(sc.ObjectKey))
+                        conflictingKeys.Add(sc.ObjectKey);
+                }
+            }
+
+            return new SaveConflictAnalysis
+            {
+                Kind = conflictingService.Count > 0
+                    ? SaveConflictKind.RealConflict
+                    : SaveConflictKind.ExternalChangesNoConflict,
+                ServiceChanges = serviceChanges,
+                LocalChanges = localChanges,
+                ConflictingServiceChanges = conflictingService,
+                ServiceVsLocalDiffs = serviceVsLocal,
+                ConflictingObjectKeys = conflictingKeys
+            };
+        }
+
+        private static bool IsTableObject(VersionObjectChange c)
+        {
+            if (c == null) return false;
+            return (c.ObjectKey != null && c.ObjectKey.StartsWith("table:", StringComparison.OrdinalIgnoreCase))
+                || (c.Before?.ObjectKey != null && c.Before.ObjectKey.StartsWith("table:", StringComparison.OrdinalIgnoreCase))
+                || (c.After?.ObjectKey != null && c.After.ObjectKey.StartsWith("table:", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool IsTableDeletedOrRenamed(VersionObjectChange c)
+        {
+            return IsTableObject(c) && (c.ChangeKind == VersionChangeKind.Deleted || c.ChangeKind == VersionChangeKind.Renamed);
+        }
+
+        private static void AddObjectIdentifiers(VersionObjectChange c, HashSet<string> keys, HashSet<string> tags)
+        {
+            if (c == null) return;
+            if (!string.IsNullOrEmpty(c.ObjectKey)) keys.Add(c.ObjectKey);
+            if (!string.IsNullOrEmpty(c.Before?.ObjectKey)) keys.Add(c.Before.ObjectKey);
+            if (!string.IsNullOrEmpty(c.After?.ObjectKey)) keys.Add(c.After.ObjectKey);
+
+            if (!string.IsNullOrEmpty(c.LineageTag)) tags.Add(c.LineageTag);
+            if (!string.IsNullOrEmpty(c.Before?.LineageTag)) tags.Add(c.Before.LineageTag);
+            if (!string.IsNullOrEmpty(c.After?.LineageTag)) tags.Add(c.After.LineageTag);
+        }
+
+        private static bool HasIdentifierOverlap(VersionObjectChange c, HashSet<string> keys, HashSet<string> tags)
+        {
+            if (c == null) return false;
+            if (!string.IsNullOrEmpty(c.ObjectKey) && keys.Contains(c.ObjectKey)) return true;
+            if (!string.IsNullOrEmpty(c.Before?.ObjectKey) && keys.Contains(c.Before.ObjectKey)) return true;
+            if (!string.IsNullOrEmpty(c.After?.ObjectKey) && keys.Contains(c.After.ObjectKey)) return true;
+
+            if (!string.IsNullOrEmpty(c.LineageTag) && tags.Contains(c.LineageTag)) return true;
+            if (!string.IsNullOrEmpty(c.Before?.LineageTag) && tags.Contains(c.Before.LineageTag)) return true;
+            if (!string.IsNullOrEmpty(c.After?.LineageTag) && tags.Contains(c.After.LineageTag)) return true;
+
+            return false;
+        }
+
+        private static void AddTouchedTables(VersionObjectChange c, HashSet<string> tables)
+        {
+            if (c == null) return;
+            if (!string.IsNullOrEmpty(c.TableName)) tables.Add(c.TableName);
+            if (!string.IsNullOrEmpty(c.Before?.TableName)) tables.Add(c.Before.TableName);
+            if (!string.IsNullOrEmpty(c.After?.TableName)) tables.Add(c.After.TableName);
+            if (IsTableObject(c))
+            {
+                if (!string.IsNullOrEmpty(c.ObjectName)) tables.Add(c.ObjectName);
+                if (!string.IsNullOrEmpty(c.OldObjectName)) tables.Add(c.OldObjectName);
+            }
+        }
+
+        private static bool HasTableOverlap(VersionObjectChange c, HashSet<string> tables)
+        {
+            if (c == null || tables.Count == 0) return false;
+            if (!string.IsNullOrEmpty(c.TableName) && tables.Contains(c.TableName)) return true;
+            if (!string.IsNullOrEmpty(c.Before?.TableName) && tables.Contains(c.Before.TableName)) return true;
+            if (!string.IsNullOrEmpty(c.After?.TableName) && tables.Contains(c.After.TableName)) return true;
+            if (IsTableObject(c))
+            {
+                if (!string.IsNullOrEmpty(c.ObjectName) && tables.Contains(c.ObjectName)) return true;
+                if (!string.IsNullOrEmpty(c.OldObjectName) && tables.Contains(c.OldObjectName)) return true;
+            }
+            return false;
+        }
     }
 
     internal sealed class PendingChangeDisplayRow
@@ -36,6 +227,8 @@ namespace TabularEditor.UI.Dialogs
         public string Details { get; set; }
         public string OldValue { get; set; }
         public string NewValue { get; set; }
+        public PendingChangeEntry SourceEntry { get; set; }
+        public bool CanSelectiveUndo => !IsDraft && SourceEntry?.CanSelectiveUndo == true;
         public bool HasDiffValues => OldValue != null || NewValue != null;
     }
 
@@ -61,7 +254,8 @@ namespace TabularEditor.UI.Dialogs
                         PropertyName = propName,
                         Details = details,
                         OldValue = entry.OldValue,
-                        NewValue = entry.NewValue
+                        NewValue = entry.NewValue,
+                        SourceEntry = entry
                     });
                 }
             }
@@ -105,6 +299,12 @@ namespace TabularEditor.UI.Dialogs
 
             if (!string.IsNullOrEmpty(objName) && !string.IsNullOrEmpty(propName))
             {
+                if (string.Equals(propName, "Object", StringComparison.OrdinalIgnoreCase))
+                {
+                    action = HumanizeOperation(rawOp);
+                    details = !string.IsNullOrEmpty(rawSummary) ? rawSummary : $"{entry.ObjectType} · {action}";
+                    return;
+                }
                 action = string.Equals(propName, "Expression", StringComparison.OrdinalIgnoreCase)
                     ? "Edited Expression"
                     : (string.Equals(propName, "Name", StringComparison.OrdinalIgnoreCase) ? "Renamed" : "Edited Property");
@@ -112,7 +312,7 @@ namespace TabularEditor.UI.Dialogs
                 if (string.Equals(propName, "Name", StringComparison.OrdinalIgnoreCase))
                     details = $"{typePrefix}{entry.OldValue} → {entry.NewValue}";
                 else
-                    details = $"{typePrefix}Updated {propName} (select row to inspect full code below)";
+                    details = $"{typePrefix}Updated {propName}";
                 return;
             }
 
@@ -154,12 +354,12 @@ namespace TabularEditor.UI.Dialogs
             return op;
         }
 
-        public static DataGridView CreatePendingGrid()
+        public static DataGridView CreatePendingGrid(bool includeCheckColumn = false)
         {
             var grid = new QueryResultGrid
             {
                 Dock = DockStyle.Fill,
-                ReadOnly = true,
+                ReadOnly = !includeCheckColumn,
                 AllowUserToAddRows = false,
                 AllowUserToDeleteRows = false,
                 AllowUserToResizeRows = false,
@@ -172,26 +372,47 @@ namespace TabularEditor.UI.Dialogs
                 ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single
             };
 
+            if (includeCheckColumn)
+            {
+                grid.Columns.Add(new DataGridViewCheckBoxColumn
+                {
+                    Name = "Select",
+                    HeaderText = "",
+                    Width = 32,
+                    Resizable = DataGridViewTriState.False,
+                    SortMode = DataGridViewColumnSortMode.NotSortable
+                });
+            }
+
             grid.Columns.Add("Status", "Status");
             grid.Columns.Add("Action", "Action");
             grid.Columns.Add("Object", "Object");
             grid.Columns.Add("Property", "Property");
             grid.Columns.Add("Details", "Details");
-            foreach (DataGridViewColumn col in grid.Columns)
-                col.SortMode = DataGridViewColumnSortMode.NotSortable;
+            for (var i = includeCheckColumn ? 1 : 0; i < grid.Columns.Count; i++)
+            {
+                grid.Columns[i].ReadOnly = true;
+                grid.Columns[i].SortMode = DataGridViewColumnSortMode.NotSortable;
+            }
 
             grid.CellFormatting += FormatStatusAndActionCell;
             return grid;
         }
 
-        public static void PopulateGrid(DataGridView grid, IReadOnlyList<PendingChangeDisplayRow> rows)
+        public static void PopulateGrid(DataGridView grid, IReadOnlyList<PendingChangeDisplayRow> rows, bool includeCheckColumn = false)
         {
             grid.Rows.Clear();
             if (rows == null) return;
             foreach (var r in rows)
             {
-                var idx = grid.Rows.Add(r.Status, r.Action, r.ObjectName, r.PropertyName ?? string.Empty, r.Details);
+                int idx;
+                if (includeCheckColumn)
+                    idx = grid.Rows.Add(false, r.Status, r.Action, r.ObjectName, r.PropertyName ?? string.Empty, r.Details);
+                else
+                    idx = grid.Rows.Add(r.Status, r.Action, r.ObjectName, r.PropertyName ?? string.Empty, r.Details);
                 grid.Rows[idx].Tag = r;
+                if (includeCheckColumn && !r.CanSelectiveUndo)
+                    grid.Rows[idx].Cells[0].ReadOnly = true;
             }
         }
 
@@ -202,14 +423,15 @@ namespace TabularEditor.UI.Dialogs
             var row = grid?.Rows[e.RowIndex].Tag as PendingChangeDisplayRow;
             if (row == null) return;
             var dark = AppTheme.IsDark;
+            var offset = grid.Columns.Count > 0 && grid.Columns[0] is DataGridViewCheckBoxColumn ? 1 : 0;
 
-            if (e.ColumnIndex == 0)
+            if (e.ColumnIndex == offset)
             {
                 e.CellStyle.ForeColor = row.IsDraft
                     ? (dark ? Color.FromArgb(245, 195, 85) : Color.FromArgb(170, 95, 0))
                     : (dark ? Color.FromArgb(106, 209, 134) : Color.FromArgb(16, 124, 65));
             }
-            else if (e.ColumnIndex == 1)
+            else if (e.ColumnIndex == offset + 1)
             {
                 switch (row.Action)
                 {
@@ -243,6 +465,11 @@ namespace TabularEditor.UI.Dialogs
 
             for (var c = 0; c < grid.Columns.Count; c++)
             {
+                if (grid.Columns[c] is DataGridViewCheckBoxColumn)
+                {
+                    widths[c] = Math.Max(30, (int)Math.Round(32 * dpiScale));
+                    continue;
+                }
                 var best = TextRenderer.MeasureText(grid.Columns[c].HeaderText ?? "", headerFont, Size.Empty, TextFormatFlags.NoPrefix).Width + padding;
                 for (var r = 0; r < Math.Min(grid.Rows.Count, 300); r++)
                 {
@@ -267,15 +494,18 @@ namespace TabularEditor.UI.Dialogs
 
     internal sealed class PendingChangesInspector : UserControl
     {
+        private readonly bool allowSelection;
         private readonly SplitContainer split = new SplitContainer
         {
             Dock = DockStyle.Fill,
             Orientation = Orientation.Horizontal,
             SplitterWidth = 5
         };
-        private readonly DataGridView grid = PendingChangeRowFormatter.CreatePendingGrid();
+        private readonly DataGridView grid;
+        public event EventHandler SelectionCountChanged;
         private readonly Panel diffHeaderBar = new Panel { Dock = DockStyle.Top, Height = 28 };
         private readonly Label lblDiffTitle = new Label { Text = "Code / Value Details (Before vs After)", AutoSize = true, TextAlign = ContentAlignment.MiddleLeft };
+        private readonly ModernButton btnWrapDiff = new ModernButton("Wrap", primary: false);
         private readonly ModernButton btnExpandDiff = new ModernButton("Expand Diff ⤢", primary: false);
         private readonly TableLayoutPanel diffColumns = new TableLayoutPanel
         {
@@ -307,8 +537,10 @@ namespace TabularEditor.UI.Dialogs
         [DllImport("user32.dll")]
         private static extern int SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
-        public PendingChangesInspector()
+        public PendingChangesInspector(bool allowSelection = false)
         {
+            this.allowSelection = allowSelection;
+            grid = PendingChangeRowFormatter.CreatePendingGrid(allowSelection);
             Dock = DockStyle.Fill;
 
             sectionFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.0f);
@@ -338,13 +570,28 @@ namespace TabularEditor.UI.Dialogs
             diffColumns.Controls.Add(beforeHost, 0, 1);
             diffColumns.Controls.Add(afterHost, 1, 1);
 
+            btnWrapDiff.Click += (s, e) => ToggleWordWrap();
             btnExpandDiff.Click += (s, e) => ToggleExpandDiff();
             diffHeaderBar.Controls.Add(lblDiffTitle);
+            diffHeaderBar.Controls.Add(btnWrapDiff);
             diffHeaderBar.Controls.Add(btnExpandDiff);
             diffHeaderBar.Resize += (s, e) => LayoutDiffHeader();
 
             grid.SelectionChanged += (s, e) => ShowSelectedRowDetails();
             grid.SizeChanged += (s, e) => PendingChangeRowFormatter.AutoSizeColumns(grid, DeviceDpi / 96.0);
+            if (allowSelection)
+            {
+                grid.CurrentCellDirtyStateChanged += (s, e) =>
+                {
+                    if (grid.IsCurrentCellDirty && grid.CurrentCell?.ColumnIndex == 0)
+                        grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+                };
+                grid.CellValueChanged += (s, e) =>
+                {
+                    if (e.ColumnIndex == 0 && e.RowIndex >= 0)
+                        SelectionCountChanged?.Invoke(this, EventArgs.Empty);
+                };
+            }
 
             var gridBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
             gridBorder.Controls.Add(grid);
@@ -377,12 +624,26 @@ namespace TabularEditor.UI.Dialogs
 
         public void SetRows(IReadOnlyList<PendingChangeDisplayRow> rows)
         {
-            PendingChangeRowFormatter.PopulateGrid(grid, rows);
+            PendingChangeRowFormatter.PopulateGrid(grid, rows, allowSelection);
             PendingChangeRowFormatter.AutoSizeColumns(grid, DeviceDpi / 96.0);
             if (grid.Rows.Count > 0)
                 grid.Rows[0].Selected = true;
             ShowSelectedRowDetails();
             EnsureSplitterInitialized();
+            if (allowSelection)
+                SelectionCountChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public List<PendingChangeEntry> GetSelectedEntries()
+        {
+            var selected = new List<PendingChangeEntry>();
+            if (!allowSelection) return selected;
+            foreach (DataGridViewRow r in grid.Rows)
+            {
+                if (r.Tag is PendingChangeDisplayRow row && row.CanSelectiveUndo && r.Cells[0].Value is bool b && b)
+                    selected.Add(row.SourceEntry);
+            }
+            return selected;
         }
 
         public void RefreshLayout()
@@ -430,12 +691,25 @@ namespace TabularEditor.UI.Dialogs
             catch { }
         }
 
+        private void ToggleWordWrap()
+        {
+            var wrap = !beforeBox.WordWrap;
+            beforeBox.WordWrap = wrap;
+            afterBox.WordWrap = wrap;
+            btnWrapDiff.Text = wrap ? "No Wrap" : "Wrap";
+            LayoutDiffHeader();
+            ShowSelectedRowDetails();
+        }
+
         private void LayoutDiffHeader()
         {
             var scale = DeviceDpi / 96.0;
             var bh = Math.Max(22, (int)Math.Round(24 * scale));
+            var gap = Math.Max(6, (int)Math.Round(6 * scale));
             var bw = btnExpandDiff.PreferredWidth();
             btnExpandDiff.SetBounds(Math.Max(0, diffHeaderBar.Width - bw), (diffHeaderBar.Height - bh) / 2, bw, bh);
+            var ww = btnWrapDiff.PreferredWidth();
+            btnWrapDiff.SetBounds(Math.Max(0, btnExpandDiff.Left - gap - ww), (diffHeaderBar.Height - bh) / 2, ww, bh);
             lblDiffTitle.Location = new Point(0, (diffHeaderBar.Height - lblDiffTitle.Height) / 2);
         }
 
@@ -491,31 +765,71 @@ namespace TabularEditor.UI.Dialogs
                     AppendLine(beforeBox, row.Details ?? "(No code diff available for this action)", mutedFg, defaultBg);
                     AppendLine(afterBox, row.Details ?? "(No code diff available for this action)", mutedFg, defaultBg);
                 }
+                else if (string.Equals(row.Action, "Deleted", StringComparison.OrdinalIgnoreCase))
+                {
+                    var leftLines = SplitLines(string.IsNullOrEmpty(row.OldValue) ? "(empty)" : row.OldValue);
+                    var numWidth = Math.Max(2, leftLines.Length.ToString().Length);
+                    var padTarget = beforeBox.WordWrap ? 0 : Math.Max(78, leftLines.Max(l => l.Length) + numWidth + 8);
+                    for (var i = 0; i < leftLines.Length; i++)
+                    {
+                        AppendLine(beforeBox, FormatNumberedLine(i + 1, numWidth, '-', leftLines[i], padTarget), removedFg, removedBg);
+                        var rightText = i == 0 ? FormatPadWithLabel(numWidth, "(deleted)", padTarget) : FormatPadLine(numWidth, padTarget);
+                        AppendLine(afterBox, rightText, mutedFg, padBg);
+                    }
+                }
+                else if (string.Equals(row.Action, "Added", StringComparison.OrdinalIgnoreCase))
+                {
+                    var rightLines = SplitLines(string.IsNullOrEmpty(row.NewValue) ? "(empty)" : row.NewValue);
+                    var numWidth = Math.Max(2, rightLines.Length.ToString().Length);
+                    var padTarget = beforeBox.WordWrap ? 0 : Math.Max(78, rightLines.Max(l => l.Length) + numWidth + 8);
+                    for (var i = 0; i < rightLines.Length; i++)
+                    {
+                        var leftText = i == 0 ? FormatPadWithLabel(numWidth, "(new object)", padTarget) : FormatPadLine(numWidth, padTarget);
+                        AppendLine(beforeBox, leftText, mutedFg, padBg);
+                        AppendLine(afterBox, FormatNumberedLine(i + 1, numWidth, '+', rightLines[i], padTarget), addedFg, addedBg);
+                    }
+                }
                 else
                 {
                     var leftLines = SplitLines(string.IsNullOrEmpty(row.OldValue) ? "(empty)" : row.OldValue);
                     var rightLines = SplitLines(string.IsNullOrEmpty(row.NewValue) ? "(empty)" : row.NewValue);
-                    foreach (var diffRow in AlignLines(leftLines, rightLines))
+                    var aligned = AlignLines(leftLines, rightLines);
+                    var numWidth = Math.Max(2, Math.Max(leftLines.Length, rightLines.Length).ToString().Length);
+                    var padTarget = beforeBox.WordWrap
+                        ? 0
+                        : Math.Max(78, aligned.Max(r => Math.Max(r.Left.Length, r.Right.Length)) + numWidth + 8);
+
+                    var leftNum = 1;
+                    var rightNum = 1;
+                    foreach (var diffRow in aligned)
                     {
                         if (diffRow.Kind == 0)
                         {
-                            AppendLine(beforeBox, "  " + diffRow.Left, defaultFg, defaultBg);
-                            AppendLine(afterBox, "  " + diffRow.Right, defaultFg, defaultBg);
+                            var lText = FormatNumberedLine(leftNum++, numWidth, ' ', diffRow.Left, padTarget);
+                            var rText = FormatNumberedLine(rightNum++, numWidth, ' ', diffRow.Right, padTarget);
+                            AppendLine(beforeBox, lText, defaultFg, defaultBg);
+                            AppendLine(afterBox, rText, defaultFg, defaultBg);
                         }
                         else if (diffRow.Kind == 1)
                         {
-                            AppendLine(beforeBox, "- " + diffRow.Left, removedFg, removedBg);
-                            AppendLine(afterBox, "+ " + diffRow.Right, addedFg, addedBg);
+                            var lText = FormatNumberedLine(leftNum++, numWidth, '-', diffRow.Left, padTarget);
+                            var rText = FormatNumberedLine(rightNum++, numWidth, '+', diffRow.Right, padTarget);
+                            AppendLine(beforeBox, lText, removedFg, removedBg);
+                            AppendLine(afterBox, rText, addedFg, addedBg);
                         }
                         else if (diffRow.Kind == 2)
                         {
-                            AppendLine(beforeBox, "- " + diffRow.Left, removedFg, removedBg);
-                            AppendLine(afterBox, string.Empty, mutedFg, padBg);
+                            var lText = FormatNumberedLine(leftNum++, numWidth, '-', diffRow.Left, padTarget);
+                            var rText = FormatPadLine(numWidth, padTarget);
+                            AppendLine(beforeBox, lText, removedFg, removedBg);
+                            AppendLine(afterBox, rText, mutedFg, padBg);
                         }
                         else
                         {
-                            AppendLine(beforeBox, string.Empty, mutedFg, padBg);
-                            AppendLine(afterBox, "+ " + diffRow.Right, addedFg, addedBg);
+                            var lText = FormatPadLine(numWidth, padTarget);
+                            var rText = FormatNumberedLine(rightNum++, numWidth, '+', diffRow.Right, padTarget);
+                            AppendLine(beforeBox, lText, mutedFg, padBg);
+                            AppendLine(afterBox, rText, addedFg, addedBg);
                         }
                     }
                 }
@@ -533,6 +847,24 @@ namespace TabularEditor.UI.Dialogs
         }
 
         private static string[] SplitLines(string text) => (text ?? string.Empty).Replace("\r\n", "\n").Split('\n');
+
+        private static string FormatNumberedLine(int lineNo, int numWidth, char marker, string content, int padTarget)
+        {
+            var line = $" {lineNo.ToString().PadLeft(numWidth)} │ {marker} {content}";
+            return padTarget > line.Length ? line.PadRight(padTarget) : line;
+        }
+
+        private static string FormatPadLine(int numWidth, int padTarget)
+        {
+            var line = $" {new string(' ', numWidth)} │   ";
+            return padTarget > line.Length ? line.PadRight(padTarget) : line;
+        }
+
+        private static string FormatPadWithLabel(int numWidth, string label, int padTarget)
+        {
+            var line = $" {new string(' ', numWidth)} │   {label}";
+            return padTarget > line.Length ? line.PadRight(padTarget) : line;
+        }
 
         private void AppendLine(RichTextBox box, string text, Color fg, Color bg)
         {
@@ -616,6 +948,7 @@ namespace TabularEditor.UI.Dialogs
             diffHeaderBar.BackColor = BackColor;
             lblDiffTitle.BackColor = BackColor;
             lblDiffTitle.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            btnWrapDiff.ApplyTheme();
             btnExpandDiff.ApplyTheme();
             diffColumns.BackColor = BackColor;
             lblBeforeHeader.BackColor = dark ? Color.FromArgb(52, 32, 36) : Color.FromArgb(252, 236, 236);
@@ -635,9 +968,9 @@ namespace TabularEditor.UI.Dialogs
 
     internal sealed class SaveModelConfirmDialog : Form
     {
-        private readonly Label lblHeader = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(16, 12, 16, 6) };
-        private readonly Label lblLegend = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(16, 0, 16, 8) };
-        private readonly Label lblDraftWarning = new Label { Dock = DockStyle.Top, AutoSize = false, Height = 42, Padding = new Padding(16, 6, 16, 6), Visible = false };
+        private readonly Label lblHeader = new Label { Dock = DockStyle.Top, AutoSize = true, UseMnemonic = false, Padding = new Padding(16, 12, 16, 6) };
+        private readonly Label lblLegend = new Label { Dock = DockStyle.Top, AutoSize = true, UseMnemonic = false, Padding = new Padding(16, 0, 16, 8) };
+        private readonly Label lblDraftWarning = new Label { Dock = DockStyle.Top, AutoSize = false, UseMnemonic = false, Height = 42, Padding = new Padding(16, 6, 16, 6), Visible = false };
         private readonly PendingChangesInspector inspector = new PendingChangesInspector();
         private readonly Panel inspectorHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 4, 16, 10) };
         private readonly Panel bottomBar = new Panel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(16, 10, 16, 10) };
@@ -771,14 +1104,40 @@ namespace TabularEditor.UI.Dialogs
 
     internal sealed class SaveConflictDialog : Form
     {
+        private readonly SaveConflictAnalysis analysis;
         private readonly Func<Task<List<VersionObjectChange>>> loadDifferencesAsync;
-        private readonly Label lblMessage = new Label { Dock = DockStyle.Fill, Padding = new Padding(16, 14, 16, 10) };
+        private readonly bool isRealConflict;
+
+        private readonly Label lblTitle = new Label { Dock = DockStyle.Top, AutoSize = true, UseMnemonic = false, Padding = new Padding(16, 12, 16, 4) };
+        private readonly Label lblSubtitle = new Label { Dock = DockStyle.Top, AutoSize = true, UseMnemonic = false, Padding = new Padding(16, 0, 16, 8) };
+        private readonly Label lblListHeader = new Label { Dock = DockStyle.Top, AutoSize = true, UseMnemonic = false, Padding = new Padding(16, 2, 16, 6) };
+        private readonly Panel gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 0, 16, 10) };
+        private readonly Panel gridBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
+        private readonly DataGridView changesGrid = new QueryResultGrid
+        {
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            AllowUserToAddRows = false,
+            AllowUserToDeleteRows = false,
+            MultiSelect = false,
+            SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+            RowHeadersVisible = false,
+            AllowUserToResizeRows = false,
+            CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+            ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None,
+            BorderStyle = BorderStyle.None
+        };
         private readonly Panel bottomBar = new Panel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(14, 10, 14, 10) };
         private readonly ModernButton btnCompare = new ModernButton("Compare Differences…", primary: false);
-        private readonly ModernButton btnOverwrite = new ModernButton("Overwrite Service", primary: true);
+        private readonly ModernButton btnPrimary = new ModernButton("Overwrite Service", primary: true);
         private readonly ModernButton btnSaveLocal = new ModernButton("Save Local Copy (.bim)…", primary: false);
         private readonly ModernButton btnReload = new ModernButton("Reload from Service", primary: false);
         private readonly ModernButton btnCancel = new ModernButton("Cancel", primary: false);
+
+        private Font titleFont;
+        private Font sectionFont;
+        private Font gridHeaderFont;
 
         public SaveConflictChoice Choice { get; private set; } = SaveConflictChoice.Cancel;
 
@@ -786,36 +1145,98 @@ namespace TabularEditor.UI.Dialogs
             long serviceVersion,
             DateTime serviceLastUpdate,
             long loadedVersion,
-            Func<Task<List<VersionObjectChange>>> loadDifferencesAsync = null)
+            Func<Task<List<VersionObjectChange>>> loadDifferencesAsync = null,
+            SaveConflictAnalysis analysis = null)
         {
+            this.analysis = analysis;
             this.loadDifferencesAsync = loadDifferencesAsync;
+            isRealConflict = analysis == null || analysis.Kind == SaveConflictKind.RealConflict;
 
-            Text = "Change Conflict";
+            Text = isRealConflict ? "Change Conflict" : "External Changes on Service (No Conflict)";
             StartPosition = FormStartPosition.CenterParent;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
-            MinimizeBox = false;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MinimumSize = new Size(740, 380);
+            Size = new Size(880, 500);
             ShowIcon = false;
             ShowInTaskbar = false;
-            Size = new Size(760, 250);
 
-            lblMessage.Text =
-                "The semantic model on the service changed after you opened it in Tabular Editor.\n\n" +
-                $"• Service version: {serviceVersion} (updated {serviceLastUpdate.ToLocalTime():G})\n" +
-                $"• Version opened in Tabular Editor: {loadedVersion}\n\n" +
-                "You can compare the exact object differences between the service and your local model before deciding how to proceed.";
+            titleFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.75f);
+            sectionFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.0f);
+            lblTitle.Font = titleFont;
+            lblListHeader.Font = sectionFont;
 
-            btnCompare.Visible = loadDifferencesAsync != null;
+            var serviceChanges = analysis?.ServiceChanges ?? new List<VersionObjectChange>();
+            var conflictCount = analysis?.ConflictingServiceChanges?.Count ?? 0;
+
+            if (!isRealConflict)
+            {
+                lblTitle.Text =
+                    $"The semantic model on the service was updated externally ({serviceChanges.Count:N0} object{(serviceChanges.Count == 1 ? "" : "s")}), but none conflict with your local changes.";
+                lblSubtitle.Text =
+                    $"Service version: {serviceVersion} (updated {serviceLastUpdate.ToLocalTime():G})   ·   Opened version: {loadedVersion}\n" +
+                    "Choose \"Save & Sync\" to save your changes without overwriting external edits and sync the service updates into Tabular Editor.";
+                lblListHeader.Text = "Objects changed on the destination (service):";
+                btnPrimary.Text = "Save & Sync";
+            }
+            else if (conflictCount > 0)
+            {
+                lblTitle.Text =
+                    $"Real conflict detected: {conflictCount:N0} object{(conflictCount == 1 ? "" : "s")} were modified both on the service and locally.";
+                lblSubtitle.Text =
+                    $"Service version: {serviceVersion} (updated {serviceLastUpdate.ToLocalTime():G})   ·   Opened version: {loadedVersion}\n" +
+                    "Inspect the differences before overwriting, or save a local copy / reload from the service.";
+                lblListHeader.Text = $"Objects changed on the destination ({conflictCount:N0} conflicting, {Math.Max(0, serviceChanges.Count - conflictCount):N0} non-conflicting):";
+                btnPrimary.Text = "Overwrite Service";
+            }
+            else
+            {
+                lblTitle.Text = "The semantic model on the service changed after you opened it in Tabular Editor.";
+                lblSubtitle.Text =
+                    $"Service version: {serviceVersion} (updated {serviceLastUpdate.ToLocalTime():G})   ·   Opened version: {loadedVersion}\n" +
+                    "You can compare the exact object differences between the service and your local model before deciding how to proceed.";
+                lblListHeader.Text = "Objects changed on the destination (service):";
+                btnPrimary.Text = "Overwrite Service";
+            }
+
+            changesGrid.Columns.Add("Status", "Status");
+            changesGrid.Columns.Add("Change", "Change");
+            changesGrid.Columns.Add("Object", "Object");
+            changesGrid.Columns.Add("Type", "Type");
+            changesGrid.Columns.Add("Table", "Table");
+            changesGrid.Columns.Add("Properties", "Changed Properties");
+            foreach (DataGridViewColumn col in changesGrid.Columns)
+                col.SortMode = DataGridViewColumnSortMode.NotSortable;
+            changesGrid.CellFormatting += FormatGridCell;
+            changesGrid.SizeChanged += (s, e) => PendingChangeRowFormatter.AutoSizeColumns(changesGrid, DeviceDpi / 96.0);
+            changesGrid.CellDoubleClick += async (s, e) =>
+            {
+                if (e.RowIndex >= 0) await OpenCompareDialogAsync();
+            };
+
+            PopulateDestinationGrid(serviceChanges);
+
+            gridBorder.Controls.Add(changesGrid);
+            gridHost.Controls.Add(gridBorder);
+
+            btnCompare.Visible = loadDifferencesAsync != null || analysis != null;
             btnCompare.Click += async (s, e) => await OpenCompareDialogAsync();
-            btnOverwrite.Click += (s, e) => { Choice = SaveConflictChoice.Overwrite; DialogResult = DialogResult.OK; Close(); };
+            btnPrimary.Click += (s, e) =>
+            {
+                Choice = isRealConflict ? SaveConflictChoice.Overwrite : SaveConflictChoice.SaveAndSync;
+                DialogResult = DialogResult.OK;
+                Close();
+            };
             btnSaveLocal.Click += (s, e) => { Choice = SaveConflictChoice.SaveLocalCopy; DialogResult = DialogResult.OK; Close(); };
             btnReload.Click += (s, e) => { Choice = SaveConflictChoice.ReloadFromService; DialogResult = DialogResult.OK; Close(); };
             btnCancel.Click += (s, e) => { Choice = SaveConflictChoice.Cancel; DialogResult = DialogResult.Cancel; Close(); };
 
-            bottomBar.Controls.AddRange(new Control[] { btnCompare, btnReload, btnSaveLocal, btnCancel, btnOverwrite });
+            bottomBar.Controls.AddRange(new Control[] { btnCompare, btnReload, btnSaveLocal, btnCancel, btnPrimary });
             bottomBar.Resize += (s, e) => LayoutBottomBar();
 
-            Controls.Add(lblMessage);
+            Controls.Add(gridHost);
+            Controls.Add(lblListHeader);
+            Controls.Add(lblSubtitle);
+            Controls.Add(lblTitle);
             Controls.Add(bottomBar);
 
             KeyPreview = true;
@@ -829,25 +1250,117 @@ namespace TabularEditor.UI.Dialogs
                 }
             };
 
-            Shown += (s, e) => LayoutBottomBar();
+            Disposed += (s, e) =>
+            {
+                titleFont?.Dispose();
+                sectionFont?.Dispose();
+                gridHeaderFont?.Dispose();
+            };
+
+            Shown += (s, e) =>
+            {
+                LayoutBottomBar();
+                PendingChangeRowFormatter.AutoSizeColumns(changesGrid, DeviceDpi / 96.0);
+            };
             ApplyTheme();
+        }
+
+        private void PopulateDestinationGrid(List<VersionObjectChange> serviceChanges)
+        {
+            changesGrid.Rows.Clear();
+            var conflictKeys = analysis?.ConflictingObjectKeys ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            var ordered = serviceChanges
+                .OrderByDescending(c => !string.IsNullOrEmpty(c.ObjectKey) && conflictKeys.Contains(c.ObjectKey))
+                .ThenBy(c => c.TableName ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(c => c.ObjectName ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            foreach (var c in ordered)
+            {
+                var isItemConflict = !string.IsNullOrEmpty(c.ObjectKey) && conflictKeys.Contains(c.ObjectKey);
+                var status = isItemConflict ? "Conflict" : "External";
+                var objName = c.ChangeKind == VersionChangeKind.Renamed && !string.IsNullOrWhiteSpace(c.OldObjectName)
+                    ? $"{c.OldObjectName} → {c.ObjectName}"
+                    : c.ObjectName;
+                var props = c.PropertyDiffs != null && c.PropertyDiffs.Count > 0
+                    ? string.Join(", ", c.PropertyDiffs.Select(p => p.Property))
+                    : string.Empty;
+                var idx = changesGrid.Rows.Add(status, c.ChangeKind.ToString(), objName ?? string.Empty, c.ObjectKind ?? string.Empty, c.TableName ?? string.Empty, props);
+                changesGrid.Rows[idx].Tag = c;
+            }
+        }
+
+        private void FormatGridCell(object sender, DataGridViewCellFormattingEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.Value == null) return;
+            var dark = AppTheme.IsDark;
+            var text = e.Value.ToString();
+
+            if (e.ColumnIndex == 0)
+            {
+                if (string.Equals(text, "Conflict", StringComparison.OrdinalIgnoreCase))
+                    e.CellStyle.ForeColor = dark ? Color.FromArgb(245, 118, 118) : Color.FromArgb(196, 43, 28);
+                else
+                    e.CellStyle.ForeColor = AppTheme.AccentColor;
+            }
+            else if (e.ColumnIndex == 1)
+            {
+                switch (text)
+                {
+                    case "Added":
+                        e.CellStyle.ForeColor = dark ? Color.FromArgb(118, 212, 132) : Color.FromArgb(16, 124, 16);
+                        break;
+                    case "Deleted":
+                        e.CellStyle.ForeColor = dark ? Color.FromArgb(236, 108, 108) : Color.FromArgb(196, 43, 28);
+                        break;
+                    case "Renamed":
+                        e.CellStyle.ForeColor = dark ? Color.FromArgb(182, 149, 248) : Color.FromArgb(116, 77, 169);
+                        break;
+                    default:
+                        e.CellStyle.ForeColor = AppTheme.AccentColor;
+                        break;
+                }
+            }
         }
 
         private async Task OpenCompareDialogAsync()
         {
-            if (loadDifferencesAsync == null) return;
+            if (analysis == null && loadDifferencesAsync == null) return;
             var origText = btnCompare.Text;
             btnCompare.Enabled = false;
             btnCompare.Text = "Loading diff…";
             LayoutBottomBar();
             try
             {
-                var diffs = await loadDifferencesAsync();
-                using (var diffDlg = new ModelDiffDialog(
-                    "Compare Service vs Local Model",
-                    "Service (Current)",
-                    "Local (Your Changes)",
-                    diffs))
+                List<VersionObjectChange> diffs;
+                string dialogTitle;
+                string leftHeader;
+                string rightHeader;
+
+                if (analysis != null && !isRealConflict)
+                {
+                    diffs = analysis.ServiceChanges;
+                    dialogTitle = "External Changes on Service";
+                    leftHeader = "Opened Version (Base)";
+                    rightHeader = "Service (Current)";
+                }
+                else if (analysis != null && analysis.ServiceVsLocalDiffs != null)
+                {
+                    diffs = analysis.ServiceVsLocalDiffs;
+                    dialogTitle = "Compare Service vs Local Model";
+                    leftHeader = "Service (Current)";
+                    rightHeader = "Local (Your Changes)";
+                }
+                else
+                {
+                    diffs = await loadDifferencesAsync();
+                    dialogTitle = "Compare Service vs Local Model";
+                    leftHeader = "Service (Current)";
+                    rightHeader = "Local (Your Changes)";
+                }
+
+                using (var diffDlg = new ModelDiffDialog(dialogTitle, leftHeader, rightHeader, diffs))
                 {
                     diffDlg.ShowDialog(this);
                 }
@@ -869,11 +1382,20 @@ namespace TabularEditor.UI.Dialogs
             AppTheme.Apply(this);
             var dark = AppTheme.IsDark;
             BackColor = dark ? AppTheme.Window : SystemColors.Window;
-            lblMessage.BackColor = BackColor;
-            lblMessage.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblTitle.BackColor = BackColor;
+            lblTitle.ForeColor = isRealConflict
+                ? (dark ? Color.FromArgb(245, 195, 85) : Color.FromArgb(156, 72, 0))
+                : (dark ? AppTheme.Text : SystemColors.ControlText);
+            lblSubtitle.BackColor = BackColor;
+            lblSubtitle.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblListHeader.BackColor = BackColor;
+            lblListHeader.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            gridHost.BackColor = BackColor;
+            gridBorder.BackColor = AppTheme.DividerColor;
+            ModernUi.StyleGrid(changesGrid, ref gridHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
             bottomBar.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
             btnCompare.ApplyTheme();
-            btnOverwrite.ApplyTheme();
+            btnPrimary.ApplyTheme();
             btnSaveLocal.ApplyTheme();
             btnReload.ApplyTheme();
             btnCancel.ApplyTheme();
@@ -901,9 +1423,9 @@ namespace TabularEditor.UI.Dialogs
             btnSaveLocal.SetBounds(x, y, localW, h);
 
             var rightX = bottomBar.Width - bottomBar.Padding.Right;
-            var overwriteW = btnOverwrite.PreferredWidth();
-            btnOverwrite.SetBounds(rightX - overwriteW, y, overwriteW, h);
-            rightX = btnOverwrite.Left - gap;
+            var primaryW = btnPrimary.PreferredWidth();
+            btnPrimary.SetBounds(rightX - primaryW, y, primaryW, h);
+            rightX = btnPrimary.Left - gap;
 
             var cancelW = btnCancel.PreferredWidth();
             btnCancel.SetBounds(rightX - cancelW, y, cancelW, h);
@@ -1233,6 +1755,24 @@ namespace TabularEditor.UI.Dialogs
         }
 
         private static string[] SplitLines(string text) => (text ?? string.Empty).Replace("\r\n", "\n").Split('\n');
+
+        private static string FormatNumberedLine(int lineNo, int numWidth, char marker, string content, int padTarget)
+        {
+            var line = $" {lineNo.ToString().PadLeft(numWidth)} │ {marker} {content}";
+            return padTarget > line.Length ? line.PadRight(padTarget) : line;
+        }
+
+        private static string FormatPadLine(int numWidth, int padTarget)
+        {
+            var line = $" {new string(' ', numWidth)} │   ";
+            return padTarget > line.Length ? line.PadRight(padTarget) : line;
+        }
+
+        private static string FormatPadWithLabel(int numWidth, string label, int padTarget)
+        {
+            var line = $" {new string(' ', numWidth)} │   {label}";
+            return padTarget > line.Length ? line.PadRight(padTarget) : line;
+        }
 
         private void AppendLine(RichTextBox box, string text, Color fg, Color bg, bool bold)
         {

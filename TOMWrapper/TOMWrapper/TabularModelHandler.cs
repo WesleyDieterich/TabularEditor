@@ -288,7 +288,7 @@ namespace TabularEditor.TOMWrapper
                 server = new TOM.Server();
                 if (accessTokenProvider != null)
                 {
-                    progress?.Invoke("Authenticating…");
+                    progress?.Invoke("Authenticating… 15%");
                     var initial = accessTokenProvider();
                     server.AccessToken = new Microsoft.AnalysisServices.AccessToken(initial.Token, initial.ExpiresOn);
                     server.OnAccessTokenExpired = _ =>
@@ -299,12 +299,12 @@ namespace TabularEditor.TOMWrapper
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                progress?.Invoke("Connecting to server…");
+                progress?.Invoke("Connecting to server… 40%");
                 var connectionString = TabularConnection.GetConnectionString(serverName, applicationName, databaseName);
                 server.Connect(connectionString);
 
                 cancellationToken.ThrowIfCancellationRequested();
-                progress?.Invoke("Downloading model metadata…");
+                progress?.Invoke("Downloading model metadata… 70%");
                 if (string.IsNullOrEmpty(databaseName))
                 {
                     if (server.Databases.Count >= 1) database = server.Databases[0];
@@ -324,6 +324,7 @@ namespace TabularEditor.TOMWrapper
 
                 Status = "Connected successfully.";
                 Version = database.Version;
+                progress?.Invoke("Building model metadata… 85%");
                 Init();
                 Model.MetadataSource = new ModelMetadataSourceInfo(Source, SourceType);
 

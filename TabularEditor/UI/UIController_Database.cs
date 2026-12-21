@@ -245,7 +245,7 @@ namespace TabularEditor.UI
                 {
                     using (var cts = new CancellationTokenSource())
                     {
-                        UI.FormMain.BeginModelLoading($"Connecting to {label}…", () => cts.Cancel());
+                        UI.FormMain.BeginModelLoading($"Connecting to {label}… 5%", () => cts.Cancel());
                         TabularModelHandler newHandler;
                         try
                         {
@@ -313,7 +313,7 @@ namespace TabularEditor.UI
                             return;
                         }
 
-                        UI.FormMain.UpdateModelLoadingStatus($"Loading UI ({newHandler.Model?.Name ?? label})…");
+                        UI.FormMain.UpdateModelLoadingStatus($"Loading UI ({newHandler.Model?.Name ?? label})… 95%");
 
                         // Only replace the active model AFTER the new connection succeeded:
                         if (oldHandler != null)
@@ -377,6 +377,7 @@ namespace TabularEditor.UI
                 }
                 Handler.RefreshTom();
                 ReloadOpenExpressionTabsFromModel();
+                CaptureBaseModelSnapshot();
                 VersionHistory.OnExternalRefresh(Handler);
                 UpdateUIText();
             }));
@@ -411,6 +412,7 @@ namespace TabularEditor.UI
                 UI.StatusLabel.Text = "Reloading model from service...";
                 await Task.Run(() => Handler.RefreshTom());
                 ReloadOpenExpressionTabsFromModel();
+                CaptureBaseModelSnapshot();
                 VersionHistory.OnExternalRefresh(Handler);
                 UI.TreeView.Refresh();
                 UI.PropertyGrid.Refresh();
@@ -440,6 +442,17 @@ namespace TabularEditor.UI
             });
         }
 
+        private Task<SaveConflictAnalysis> AnalyzeServiceConflictAsync()
+        {
+            var localSnapshot = ModelSnapshot.Capture(Handler.Model);
+            var baseSnapshot = baseModelSnapshot;
+            return Task.Run(() =>
+            {
+                var serviceSnapshot = Handler.InspectServiceDatabase(db => ModelSnapshot.CaptureFromTom(db.Model));
+                return SaveConflictAnalyzer.Analyze(baseSnapshot, serviceSnapshot, localSnapshot);
+            });
+        }
+
         private async Task Database_SaveAsync()
         {
             if (isSavingModel || Handler == null) return;
@@ -463,43 +476,68 @@ namespace TabularEditor.UI
                     return;
                 }
 
+                var syncAfterSave = false;
                 if (conflictInfo.Conflict)
                 {
-                    SaveConflictChoice choice;
-                    using (var dlg = new SaveConflictDialog(
-                        conflictInfo.DatabaseVersion,
-                        conflictInfo.DatabaseLastUpdate,
-                        conflictInfo.LoadedVersion,
-                        CompareServiceWithLocalAsync))
+                    UI.StatusLabel.Text = "Comparing service metadata for conflicts...";
+                    SaveConflictAnalysis analysis = null;
+                    try
                     {
-                        choice = dlg.ShowDialog(UI.FormMain) == DialogResult.OK ? dlg.Choice : SaveConflictChoice.Cancel;
+                        analysis = await AnalyzeServiceConflictAsync();
+                    }
+                    catch
+                    {
+                        analysis = null;
                     }
 
-                    if (choice == SaveConflictChoice.Cancel)
+                    if (analysis != null && analysis.Kind == SaveConflictKind.NoMetadataChanges)
                     {
-                        UI.StatusLabel.Text = "Save cancelled.";
-                        return;
+                        UI.StatusLabel.Text = "No metadata changes on service (data refresh only). Saving...";
                     }
-                    if (choice == SaveConflictChoice.SaveLocalCopy)
+                    else
                     {
-                        isSavingModel = false;
-                        File_SaveAs();
-                        return;
-                    }
-                    if (choice == SaveConflictChoice.ReloadFromService)
-                    {
-                        var confirmReload = AppMessageBox.Show(UI.FormMain,
-                            "Reloading from the service will discard all unsaved local changes in Tabular Editor. Continue?",
-                            "Reload from Service", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-                        if (confirmReload == DialogResult.Yes)
+                        SaveConflictChoice choice;
+                        using (var dlg = new SaveConflictDialog(
+                            conflictInfo.DatabaseVersion,
+                            conflictInfo.DatabaseLastUpdate,
+                            conflictInfo.LoadedVersion,
+                            CompareServiceWithLocalAsync,
+                            analysis))
                         {
-                            Handler.RefreshTom();
-                            ReloadOpenExpressionTabsFromModel();
-                            VersionHistory.OnExternalRefresh(Handler);
-                            UpdateUIText();
-                            UI.StatusLabel.Text = "Reloaded model from service.";
+                            choice = dlg.ShowDialog(UI.FormMain) == DialogResult.OK ? dlg.Choice : SaveConflictChoice.Cancel;
                         }
-                        return;
+
+                        if (choice == SaveConflictChoice.Cancel)
+                        {
+                            UI.StatusLabel.Text = "Save cancelled.";
+                            return;
+                        }
+                        if (choice == SaveConflictChoice.SaveLocalCopy)
+                        {
+                            isSavingModel = false;
+                            File_SaveAs();
+                            return;
+                        }
+                        if (choice == SaveConflictChoice.ReloadFromService)
+                        {
+                            var confirmReload = AppMessageBox.Show(UI.FormMain,
+                                "Reloading from the service will discard all unsaved local changes in Tabular Editor. Continue?",
+                                "Reload from Service", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                            if (confirmReload == DialogResult.Yes)
+                            {
+                                Handler.RefreshTom();
+                                ReloadOpenExpressionTabsFromModel();
+                                CaptureBaseModelSnapshot();
+                                VersionHistory.OnExternalRefresh(Handler);
+                                UpdateUIText();
+                                UI.StatusLabel.Text = "Reloaded model from service.";
+                            }
+                            return;
+                        }
+                        if (choice == SaveConflictChoice.SaveAndSync)
+                        {
+                            syncAfterSave = true;
+                        }
                     }
                 }
 
@@ -526,6 +564,14 @@ namespace TabularEditor.UI
                     Handler.Model.UpdateDeploymentMetadata(DeploymentModeMetadata.SaveUI);
                     await Task.Run(() => Handler.SaveDB());
                     VersionHistory.RecordSave(Handler, LocalInstance, File_Current, "Database");
+                    if (syncAfterSave)
+                    {
+                        UI.StatusLabel.Text = "Syncing external changes from service...";
+                        await Task.Run(() => Handler.RefreshTom());
+                        ReloadOpenExpressionTabsFromModel();
+                        VersionHistory.OnExternalRefresh(Handler);
+                    }
+                    CaptureBaseModelSnapshot();
                 }
                 catch (Exception e)
                 {

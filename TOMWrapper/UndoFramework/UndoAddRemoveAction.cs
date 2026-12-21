@@ -18,6 +18,10 @@ namespace TabularEditor.TOMWrapper.Undo
         string _json;
         Type _tomObjectType;
 
+        internal TabularObject TargetObject => _obj;
+        internal UndoAddRemoveActionType ActionType => _actionType;
+        internal string SerializedJson => _json;
+
         public UndoAddRemoveAction(ITabularObjectCollection collection, TabularObject obj, UndoAddRemoveActionType actionType)
         {
             _tomObjectType = obj.MetadataObject.GetType();

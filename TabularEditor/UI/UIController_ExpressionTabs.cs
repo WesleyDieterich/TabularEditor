@@ -335,7 +335,7 @@ namespace TabularEditor.UI
         private void CloseExpressionTab(ExpressionTab tab)
         {
             if (tab == activeExpressionTab) FlushActiveExpressionDraft();
-            if (tab.IsDirty && MessageBox.Show(UI.FormMain, $"Close “{tab.Name}” without saving?",
+            if (tab.IsDirty && AppMessageBox.Show(UI.FormMain, $"Close “{tab.Name}” without saving?",
                 "Close expression", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 return;
             var index = expressionTabs.IndexOf(tab);
@@ -350,7 +350,7 @@ namespace TabularEditor.UI
             FlushActiveExpressionDraft();
             if (closing.Length == 0) return;
             if (closing.Any(tab => tab.IsDirty)) prompt += "\r\n\r\nUnsaved changes will be lost.";
-            if (MessageBox.Show(UI.FormMain, prompt, "Close expressions", MessageBoxButtons.YesNo,
+            if (AppMessageBox.Show(UI.FormMain, prompt, "Close expressions", MessageBoxButtons.YesNo,
                 MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
                 RemoveExpressionTabs(closing, keep);
         }
@@ -379,7 +379,7 @@ namespace TabularEditor.UI
         {
             FlushActiveExpressionDraft();
             return expressionTabs.Any(tab => tab.IsDirty) &&
-                MessageBox.Show(UI.FormMain, "Continue without saving the changes in your expression tabs?",
+                AppMessageBox.Show(UI.FormMain, "Continue without saving the changes in your expression tabs?",
                     "Unsaved expressions", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning,
                     MessageBoxDefaultButton.Button2) == DialogResult.Cancel;
         }

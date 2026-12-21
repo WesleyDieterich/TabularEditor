@@ -53,7 +53,6 @@ namespace TabularEditor
         private ToolStripButton btnSignOut;
         private ToolStripButton btnPendingChanges;
         private ToolStripButton btnReloadFromService;
-        private ToolStripProgressBar prgModelLoading;
         private ToolStripButton btnCancelModelLoad;
         private System.Action cancelModelLoadAction;
         private readonly HashSet<TabPage> pendingModelResetTabs = new HashSet<TabPage>();
@@ -412,14 +411,6 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private void InitModelLoadingStatusControls()
         {
-            prgModelLoading = new ToolStripProgressBar
-            {
-                Name = "prgModelLoading",
-                Style = ProgressBarStyle.Marquee,
-                MarqueeAnimationSpeed = 28,
-                Width = 110,
-                Visible = false
-            };
             btnCancelModelLoad = new ToolStripButton
             {
                 Name = "btnCancelModelLoad",
@@ -436,15 +427,9 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
             var statusIdx = statusStrip1.Items.IndexOf(lblStatus);
             if (statusIdx >= 0)
-            {
-                statusStrip1.Items.Insert(statusIdx + 1, prgModelLoading);
-                statusStrip1.Items.Insert(statusIdx + 2, btnCancelModelLoad);
-            }
+                statusStrip1.Items.Insert(statusIdx + 1, btnCancelModelLoad);
             else
-            {
-                statusStrip1.Items.Add(prgModelLoading);
                 statusStrip1.Items.Add(btnCancelModelLoad);
-            }
         }
 
         internal void BeginModelLoading(string statusText, System.Action onCancel)
@@ -452,7 +437,6 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             if (IsDisposed) return;
             cancelModelLoadAction = onCancel;
             lblStatus.Text = statusText;
-            if (prgModelLoading != null) prgModelLoading.Visible = true;
             if (btnCancelModelLoad != null)
             {
                 btnCancelModelLoad.Enabled = onCancel != null;
@@ -470,7 +454,6 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
         {
             if (IsDisposed) return;
             cancelModelLoadAction = null;
-            if (prgModelLoading != null) prgModelLoading.Visible = false;
             if (btnCancelModelLoad != null) btnCancelModelLoad.Visible = false;
         }
 
@@ -1283,12 +1266,12 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 if(UI.Handler.IsConnected)
                 {
                     // Handle undeployed changes to connected model:
-                    var res = MessageBox.Show("You have made changes to the currently connected model, which have not yet been saved. Are you sure you want to quit?", "Unsaved changes in the model", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
+                    var res = AppMessageBox.Show(this, "You have made changes to the currently connected model, which have not yet been saved. Are you sure you want to quit?", "Unsaved changes in the model", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
                     if (res == DialogResult.Cancel) e.Cancel = true;
                 } else
                 {
                     // Handle unsaved changes to file:
-                    var res = MessageBox.Show("You have made changes to the currently loaded Model.bim file, which have not yet been saved. Are you sure you want to quit?", "Unsaved changes in the model", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
+                    var res = AppMessageBox.Show(this, "You have made changes to the currently loaded Model.bim file, which have not yet been saved. Are you sure you want to quit?", "Unsaved changes in the model", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
                     if (res == DialogResult.Cancel) e.Cancel = true;
                 }
                 if (e.Cancel) return;
@@ -1407,7 +1390,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                                 UI.File_Open(f);
                             } else
                             {
-                                MessageBox.Show("This file seems to have been moved or deleted.", "Could not open file", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                                AppMessageBox.Show(this, "This file seems to have been moved or deleted.", "Could not open file", MessageBoxButtons.OK, MessageBoxIcon.Information);
                                 var tsi = s as ToolStripMenuItem;
                                 tsi.GetCurrentParent().Items.Remove(tsi);
                                 RecentFiles.Current.RecentHistory.Remove(f);
@@ -1630,7 +1613,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             if (CurrentMacro == null)
                 return;
 
-            var dialogResult = MessageBox.Show($"Are you sure you want to delete the macro [{ CurrentMacro.Name }] ?", "Confirm delete macro", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            var dialogResult = AppMessageBox.Show(this, $"Are you sure you want to delete the macro [{ CurrentMacro.Name }] ?", "Confirm delete macro", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (dialogResult != DialogResult.Yes)
                 return;
 
@@ -1721,7 +1704,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 // If IsLoaded is false, it means that this is the first time Tabular Editor is started (or that the Preferences.json file has been deleted)
                 // In this case, let's ask the user if he wants to enable automatic updates.
 
-                var res = MessageBox.Show("Do you want Tabular Editor to automatically check GitHub for updates on every startup?\n\nThis can be changed under File > Preferences.", "Enable automatic update check?", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                var res = AppMessageBox.Show(this, "Do you want Tabular Editor to automatically check GitHub for updates on every startup?\n\nThis can be changed under File > Preferences.", "Enable automatic update check?", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
                 Preferences.Current.CheckForUpdates = res == DialogResult.Yes;
                 Preferences.Current.Save();
             }
@@ -1730,7 +1713,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             {
                 if(UpdateService.Check(false).UpdateAvailable(Preferences.Current.SkipPatchUpdates))
                 {
-                    var res = MessageBox.Show("A new version of Tabular Editor is available. Would you like to open the download page now?\n\nYou can disable this check under File > Preferences.", "Tabular Editor update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                    var res = AppMessageBox.Show(this, "A new version of Tabular Editor is available. Would you like to open the download page now?\n\nYou can disable this check under File > Preferences.", "Tabular Editor update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
                     if (res == DialogResult.Yes) UpdateService.OpenDownloadPage();
                 }
             }

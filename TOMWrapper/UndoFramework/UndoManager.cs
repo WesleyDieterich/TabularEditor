@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Newtonsoft.Json.Linq;
 using TabularEditor.TOMWrapper;
 using TabularEditor.TOMWrapper.Utils;
 
@@ -27,6 +28,8 @@ namespace TabularEditor.TOMWrapper.Undo
         public string PropertyName { get; }
         public string OldValue { get; }
         public string NewValue { get; }
+        internal IUndoAction RevertSourceAction { get; }
+        public bool CanSelectiveUndo => RevertSourceAction != null;
 
         public PendingChangeEntry(
             int index,
@@ -38,6 +41,21 @@ namespace TabularEditor.TOMWrapper.Undo
             string propertyName = null,
             string oldValue = null,
             string newValue = null)
+            : this(index, operation, summary, isUndone, objectName, objectType, propertyName, oldValue, newValue, null)
+        {
+        }
+
+        internal PendingChangeEntry(
+            int index,
+            string operation,
+            string summary,
+            bool isUndone,
+            string objectName,
+            string objectType,
+            string propertyName,
+            string oldValue,
+            string newValue,
+            IUndoAction revertSourceAction)
         {
             Index = index;
             Operation = operation ?? string.Empty;
@@ -48,6 +66,7 @@ namespace TabularEditor.TOMWrapper.Undo
             PropertyName = propertyName;
             OldValue = oldValue;
             NewValue = newValue;
+            RevertSourceAction = revertSourceAction;
         }
     }
 
@@ -117,8 +136,8 @@ namespace TabularEditor.TOMWrapper.Undo
         /// </summary>
         public List<PendingChangeEntry> GetPendingChanges()
         {
-            var entries = new List<PendingChangeEntry>();
-            if (AtCheckpoint) return entries;
+            var rawItems = new List<(PendingChangeEntry Entry, TabularObject TargetObject, UndoAddRemoveActionType? AddRemoveKind)>();
+            if (AtCheckpoint) return new List<PendingChangeEntry>();
 
             var seq = 1;
             if (_UndoStack.Count > checkPointCount)
@@ -142,7 +161,7 @@ namespace TabularEditor.TOMWrapper.Undo
                     var op = batchNames.Count > 0 && !string.IsNullOrWhiteSpace(batchNames.Peek())
                         ? batchNames.Peek()
                         : act.ActionName;
-                    entries.Add(BuildPendingEntry(seq++, op, act, isUndone: false));
+                    rawItems.Add(BuildPendingItem(seq++, op, act, isUndone: false));
                 }
             }
             else if (_UndoStack.Count < checkPointCount)
@@ -151,45 +170,365 @@ namespace TabularEditor.TOMWrapper.Undo
                 foreach (var act in _RedoStack.Take(undoneCount))
                 {
                     if (act is UndoBatchAction) continue;
-                    entries.Add(BuildPendingEntry(seq++, "Undone: " + act.ActionName, act, isUndone: true));
+                    rawItems.Add(BuildPendingItem(seq++, "Undone: " + act.ActionName, act, isUndone: true));
                 }
             }
 
-            if (entries.Count == 0 && !AtCheckpoint)
+            if (rawItems.Count == 0 && !AtCheckpoint)
             {
-                entries.Add(new PendingChangeEntry(seq++, "Metadata change", "Model has unsaved metadata or annotation changes.", isUndone: false));
+                return new List<PendingChangeEntry>
+                {
+                    new PendingChangeEntry(1, "Metadata change", "Model has unsaved metadata or annotation changes.", isUndone: false)
+                };
             }
 
-            return entries;
+            return CollapsePendingItems(rawItems);
         }
 
-        private static PendingChangeEntry BuildPendingEntry(int index, string operation, IUndoAction act, bool isUndone)
+        private static string FormatObjectDisplayName(TabularObject target)
         {
+            if (target is TabularNamedObject named)
+            {
+                var tblName = (target as ITabularTableObject)?.Table?.Name;
+                return !string.IsNullOrEmpty(tblName) && !string.Equals(tblName, named.Name, StringComparison.OrdinalIgnoreCase)
+                    ? $"{tblName}[{named.Name}]"
+                    : named.Name;
+            }
+            return target?.GetType().Name ?? string.Empty;
+        }
+
+        private static string FormatLiveObjectDetails(TabularObject target)
+        {
+            if (target == null) return string.Empty;
+            var sb = new StringBuilder();
+            if (target is IExpressionObject exprObj && !string.IsNullOrEmpty(exprObj.Expression))
+            {
+                sb.AppendLine(exprObj.Expression);
+            }
+
+            var meta = new List<string>();
+            if (target is Measure mObj && !string.IsNullOrEmpty(mObj.FormatString))
+                meta.Add($"FormatString: {mObj.FormatString}");
+            else if (target is Column cObj && !string.IsNullOrEmpty(cObj.FormatString))
+                meta.Add($"FormatString: {cObj.FormatString}");
+            if (target is IFolderObject fo && !string.IsNullOrEmpty(fo.DisplayFolder))
+                meta.Add($"DisplayFolder: {fo.DisplayFolder}");
+            if (target is IHideableObject ho && ho.IsHidden)
+                meta.Add("IsHidden: true");
+            if (target is IDescriptionObject desc && !string.IsNullOrEmpty(desc.Description))
+                meta.Add($"Description: {desc.Description}");
+
+            if (meta.Count > 0)
+            {
+                if (sb.Length > 0) sb.AppendLine();
+                foreach (var line in meta) sb.AppendLine("// " + line);
+            }
+
+            if (sb.Length == 0)
+                return target is TabularNamedObject n ? $"{n.ObjectTypeName}: {n.Name}" : target.GetType().Name;
+            return sb.ToString().TrimEnd();
+        }
+
+        private static string FormatDeletedJsonDetails(string json, TabularObject fallbackObj)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                return FormatLiveObjectDetails(fallbackObj);
+
+            try
+            {
+                var jo = JObject.Parse(json);
+                var sb = new StringBuilder();
+
+                var exprToken = jo["expression"];
+                if (exprToken != null)
+                {
+                    var exprText = exprToken.Type == JTokenType.Array
+                        ? string.Join("\n", exprToken.Select(t => t.ToString()))
+                        : exprToken.ToString();
+                    if (!string.IsNullOrEmpty(exprText))
+                        sb.AppendLine(exprText);
+                }
+
+                var meta = new List<string>();
+                void AddMeta(string jsonKey, string label)
+                {
+                    var tok = jo[jsonKey];
+                    if (tok != null && !string.IsNullOrEmpty(tok.ToString()))
+                        meta.Add($"{label}: {tok}");
+                }
+                AddMeta("formatString", "FormatString");
+                AddMeta("displayFolder", "DisplayFolder");
+                AddMeta("isHidden", "IsHidden");
+                AddMeta("description", "Description");
+                AddMeta("dataType", "DataType");
+                AddMeta("sourceColumn", "SourceColumn");
+                AddMeta("fromTable", "FromTable");
+                AddMeta("fromColumn", "FromColumn");
+                AddMeta("toTable", "ToTable");
+                AddMeta("toColumn", "ToColumn");
+                AddMeta("filterExpression", "FilterExpression");
+
+                if (meta.Count > 0)
+                {
+                    if (sb.Length > 0) sb.AppendLine();
+                    foreach (var line in meta) sb.AppendLine("// " + line);
+                }
+
+                if (sb.Length > 0)
+                    return sb.ToString().TrimEnd();
+
+                return jo.ToString(Newtonsoft.Json.Formatting.Indented);
+            }
+            catch
+            {
+                return json;
+            }
+        }
+
+        private static (PendingChangeEntry Entry, TabularObject TargetObject, UndoAddRemoveActionType? AddRemoveKind) BuildPendingItem(
+            int index,
+            string operation,
+            IUndoAction act,
+            bool isUndone)
+        {
+            if (act is UndoAddRemoveAction addRemove)
+            {
+                var target = addRemove.TargetObject;
+                var effectiveKind = isUndone
+                    ? (addRemove.ActionType == UndoAddRemoveActionType.Add ? UndoAddRemoveActionType.Remove : UndoAddRemoveActionType.Add)
+                    : addRemove.ActionType;
+                var objName = FormatObjectDisplayName(target);
+                var objType = (target as TabularNamedObject)?.ObjectTypeName ?? target?.ObjectTypeName ?? target?.GetType().Name;
+
+                if (effectiveKind == UndoAddRemoveActionType.Add)
+                {
+                    var newText = target != null && !target.IsRemoved
+                        ? FormatLiveObjectDetails(target)
+                        : FormatDeletedJsonDetails(addRemove.SerializedJson, target);
+                    var entry = new PendingChangeEntry(
+                        index,
+                        "Added",
+                        $"{objType} · Created",
+                        isUndone,
+                        objName,
+                        objType,
+                        "Object",
+                        oldValue: string.Empty,
+                        newValue: newText,
+                        revertSourceAction: addRemove);
+                    return (entry, target, UndoAddRemoveActionType.Add);
+                }
+                else
+                {
+                    var oldText = FormatDeletedJsonDetails(addRemove.SerializedJson, target);
+                    var entry = new PendingChangeEntry(
+                        index,
+                        "Deleted",
+                        $"{objType} · Deleted",
+                        isUndone,
+                        objName,
+                        objType,
+                        "Object",
+                        oldValue: oldText,
+                        newValue: string.Empty,
+                        revertSourceAction: addRemove);
+                    return (entry, target, UndoAddRemoveActionType.Remove);
+                }
+            }
+
             if (act is UndoPropertyChangedAction propAct)
             {
                 var target = propAct.TargetObject;
-                string objName = null;
-                string objType = null;
-                if (target is TabularNamedObject named)
-                {
-                    objType = named.ObjectTypeName;
-                    var tblName = (target as ITabularTableObject)?.Table?.Name;
-                    objName = !string.IsNullOrEmpty(tblName) && !string.Equals(tblName, named.Name, StringComparison.OrdinalIgnoreCase)
-                        ? $"{tblName}[{named.Name}]"
-                        : named.Name;
-                }
-                else if (target != null)
-                {
-                    objName = target.GetType().Name;
-                    objType = target.GetType().Name;
-                }
-
+                var objName = FormatObjectDisplayName(target);
+                var objType = (target as TabularNamedObject)?.ObjectTypeName ?? target?.GetType().Name;
                 var before = isUndone ? propAct.NewValueText : propAct.OldValueText;
                 var after = isUndone ? propAct.OldValueText : propAct.NewValueText;
-                return new PendingChangeEntry(index, operation, act.GetSummary(), isUndone, objName, objType, propAct.PropertyName, before, after);
+                var entry = new PendingChangeEntry(index, operation, act.GetSummary(), isUndone, objName, objType, propAct.PropertyName, before, after, propAct);
+                return (entry, target, null);
             }
 
-            return new PendingChangeEntry(index, operation, act.GetSummary(), isUndone);
+            return (new PendingChangeEntry(index, operation, act.GetSummary(), isUndone), null, null);
+        }
+
+        private static List<PendingChangeEntry> CollapsePendingItems(
+            List<(PendingChangeEntry Entry, TabularObject TargetObject, UndoAddRemoveActionType? AddRemoveKind)> rawItems)
+        {
+            var result = new List<(PendingChangeEntry Entry, TabularObject TargetObject, bool IsAdded)>();
+            var addedIndexByTarget = new Dictionary<TabularObject, int>();
+            var removedIndexByTarget = new Dictionary<TabularObject, int>();
+            var propIndexByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var item in rawItems)
+            {
+                var target = item.TargetObject;
+
+                // 1a. Object Re-Added (e.g. Undeleted via selective undo) after being Removed in this session -> net no-op.
+                if (item.AddRemoveKind == UndoAddRemoveActionType.Add && target != null && removedIndexByTarget.TryGetValue(target, out var remIdx))
+                {
+                    result[remIdx] = (null, null, false);
+                    removedIndexByTarget.Remove(target);
+                    continue;
+                }
+
+                // 1b. Object Added in this session: track it so subsequent property edits (Rename, DisplayFolder, Expression, etc.)
+                //     collapse into the single "Added" entry instead of cluttering the list.
+                if (item.AddRemoveKind == UndoAddRemoveActionType.Add && target != null)
+                {
+                    if (!addedIndexByTarget.ContainsKey(target))
+                    {
+                        addedIndexByTarget[target] = result.Count;
+                        result.Add((item.Entry, target, true));
+                    }
+                    continue;
+                }
+
+                // 2a. Object Deleted after being Added in this same session -> net no-op (cancel out).
+                if (item.AddRemoveKind == UndoAddRemoveActionType.Remove && target != null && addedIndexByTarget.TryGetValue(target, out var addedIdx))
+                {
+                    result[addedIdx] = (null, null, false);
+                    addedIndexByTarget.Remove(target);
+                    continue;
+                }
+
+                // 2b. Track existing object Removed in this session (so a later Undelete cancels it out).
+                if (item.AddRemoveKind == UndoAddRemoveActionType.Remove && target != null)
+                {
+                    if (!removedIndexByTarget.ContainsKey(target))
+                    {
+                        removedIndexByTarget[target] = result.Count;
+                        result.Add((item.Entry, target, false));
+                    }
+                    continue;
+                }
+
+                // 3. Property edit on an object that was Added in this session -> absorb into the Added entry
+                //    (the Added entry already captures the object's latest Name and live Expression/properties).
+                if (item.AddRemoveKind == null && target != null && addedIndexByTarget.TryGetValue(target, out var existingAddedIdx))
+                {
+                    var cur = result[existingAddedIdx].Entry;
+                    if (cur != null && !target.IsRemoved)
+                    {
+                        result[existingAddedIdx] = (new PendingChangeEntry(
+                            cur.Index,
+                            cur.Operation,
+                            cur.Summary,
+                            cur.IsUndone,
+                            FormatObjectDisplayName(target),
+                            cur.ObjectType,
+                            cur.PropertyName,
+                            string.Empty,
+                            FormatLiveObjectDetails(target),
+                            cur.RevertSourceAction), target, true);
+                    }
+                    continue;
+                }
+
+                // 4. Repeated property edits on an existing object -> collapse to initial OldValue -> final NewValue,
+                //    keeping the first RevertSourceAction (which holds the initial OldValue).
+                var entry = item.Entry;
+                if (item.AddRemoveKind == null && !string.IsNullOrEmpty(entry.ObjectName) && !string.IsNullOrEmpty(entry.PropertyName))
+                {
+                    var key = $"{entry.ObjectType}|{entry.ObjectName}|{entry.PropertyName}";
+                    if (propIndexByKey.TryGetValue(key, out var existingIdx) && result[existingIdx].Entry != null)
+                    {
+                        var first = result[existingIdx].Entry;
+                        result[existingIdx] = (new PendingChangeEntry(
+                            first.Index,
+                            entry.Operation,
+                            entry.Summary,
+                            entry.IsUndone,
+                            first.ObjectName,
+                            first.ObjectType,
+                            first.PropertyName,
+                            first.OldValue,
+                            entry.NewValue,
+                            first.RevertSourceAction), target, false);
+                        continue;
+                    }
+
+                    propIndexByKey[key] = result.Count;
+                }
+
+                result.Add((entry, target, false));
+            }
+
+            // Drop cancelled entries and net no-ops (OldValue == NewValue on property edits), then re-sequence Index:
+            var final = new List<PendingChangeEntry>(result.Count);
+            var seq = 1;
+            foreach (var r in result)
+            {
+                var item = r.Entry;
+                if (item == null) continue;
+                if (!r.IsAdded &&
+                    !string.Equals(item.Operation, "Deleted", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrEmpty(item.ObjectName) &&
+                    !string.IsNullOrEmpty(item.PropertyName) &&
+                    string.Equals(item.OldValue ?? string.Empty, item.NewValue ?? string.Empty, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                final.Add(new PendingChangeEntry(
+                    seq++,
+                    item.Operation,
+                    item.Summary,
+                    item.IsUndone,
+                    item.ObjectName,
+                    item.ObjectType,
+                    item.PropertyName,
+                    item.OldValue,
+                    item.NewValue,
+                    item.RevertSourceAction));
+            }
+
+            return final;
+        }
+
+        /// <summary>
+        /// Selectively reverts only the specified pending changes inside a single undoable transaction,
+        /// leaving all other pending changes untouched.
+        /// </summary>
+        public int UndoSelectedPendingChanges(IEnumerable<PendingChangeEntry> selectedEntries)
+        {
+            if (selectedEntries == null) return 0;
+            var targets = selectedEntries.Where(e => e?.RevertSourceAction != null).ToList();
+            if (targets.Count == 0) return 0;
+
+            var applied = 0;
+            _handler.BeginUpdate("Undo selected pending changes");
+            try
+            {
+                foreach (var entry in targets)
+                {
+                    var act = entry.RevertSourceAction;
+                    if (act is UndoAddRemoveAction addRemove)
+                    {
+                        if (entry.IsUndone)
+                            addRemove.Redo();
+                        else
+                            addRemove.Undo();
+                        applied++;
+                    }
+                    else if (act is UndoPropertyChangedAction propAct)
+                    {
+                        if (propAct.TargetObject != null && !propAct.TargetObject.IsRemoved)
+                        {
+                            if (entry.IsUndone)
+                                propAct.Redo();
+                            else
+                                propAct.Undo();
+                            applied++;
+                        }
+                    }
+                }
+                _handler.EndUpdate();
+            }
+            catch
+            {
+                _handler.EndUpdate(rollback: true);
+                throw;
+            }
+
+            return applied;
         }
 
         /// <summary>

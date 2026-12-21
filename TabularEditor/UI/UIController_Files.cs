@@ -30,7 +30,7 @@ namespace TabularEditor.UI
             var cts = new System.Threading.CancellationTokenSource();
             var displayName = Path.GetFileName(fileName);
 
-            UI.FormMain.BeginModelLoading($"Opening \"{displayName}\"…", () => cts.Cancel());
+            UI.FormMain.BeginModelLoading($"Opening \"{displayName}\"… 25%", () => cts.Cancel());
             try
             {
                 TabularModelHandler newHandler;
@@ -91,7 +91,7 @@ namespace TabularEditor.UI
                     return;
                 }
 
-                UI.FormMain.UpdateModelLoadingStatus("Loading UI…");
+                UI.FormMain.UpdateModelLoadingStatus("Loading UI… 90%");
                 if (oldHandler != null)
                     DetachHandlerEvents(oldHandler);
 
@@ -160,7 +160,7 @@ namespace TabularEditor.UI
             if (CancelDiscardingExpressionDrafts()) return true;
             if (Handler != null && Handler.HasUnsavedChanges)
             {
-                if (MessageBox.Show("You have made changes to the model which have not yet been saved. Continue without saving changes?", "Unsaved changes", MessageBoxButtons.OKCancel, MessageBoxIcon.Question)
+                if (AppMessageBox.Show(UI.FormMain, "You have made changes to the model which have not yet been saved. Continue without saving changes?", "Unsaved changes", MessageBoxButtons.OKCancel, MessageBoxIcon.Question)
                     == DialogResult.Cancel) return true;
             }
             return false;

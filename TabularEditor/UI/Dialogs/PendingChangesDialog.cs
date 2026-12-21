@@ -11,9 +11,10 @@ namespace TabularEditor.UI.Dialogs
     {
         private readonly TabularModelHandler handler;
         private readonly IReadOnlyList<UIController.PendingDraftInfo> drafts;
-        private readonly PendingChangesInspector inspector = new PendingChangesInspector();
+        private readonly PendingChangesInspector inspector = new PendingChangesInspector(allowSelection: true);
         private readonly Label lblHeader;
         private readonly Label lblLegend;
+        private readonly ModernButton btnUndoSelected;
         private readonly ModernButton btnRollback;
         private readonly ModernButton btnClose;
         private readonly Panel footerPanel;
@@ -49,8 +50,37 @@ namespace TabularEditor.UI.Dialogs
                 Text = "Status:  Accepted = applied to model in memory (ready to save)   ·   Draft = edited in Expression Editor only (not yet applied)"
             };
 
+            btnUndoSelected = new ModernButton("Undo Selected (0)", primary: false) { Enabled = false };
             btnRollback = new ModernButton("Undo All Accepted Changes", primary: false);
             btnClose = new ModernButton("Close", primary: true);
+
+            inspector.SelectionCountChanged += (s, e) => UpdateUndoSelectedButton();
+
+            btnUndoSelected.Click += (s, e) =>
+            {
+                if (this.handler == null) return;
+                var selected = inspector.GetSelectedEntries();
+                if (selected.Count == 0) return;
+
+                var confirm = AppMessageBox.Show(
+                    this,
+                    $"Undo the {selected.Count} selected pending change{(selected.Count == 1 ? "" : "s")}?\n\nAll other pending changes will remain intact.",
+                    "Undo Selected Changes",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2);
+                if (confirm != DialogResult.Yes) return;
+
+                try
+                {
+                    this.handler.UndoManager.UndoSelectedPendingChanges(selected);
+                    Populate();
+                }
+                catch (Exception ex)
+                {
+                    AppMessageBox.Show(this, "Could not undo selected changes:\n\n" + ex.Message, "Undo Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            };
 
             btnRollback.Click += (s, e) =>
             {
@@ -77,6 +107,7 @@ namespace TabularEditor.UI.Dialogs
                 Height = 44,
                 Padding = new Padding(0, 8, 0, 0)
             };
+            footerPanel.Controls.Add(btnUndoSelected);
             footerPanel.Controls.Add(btnRollback);
             footerPanel.Controls.Add(btnClose);
             footerPanel.Resize += (s, e) => LayoutFooter();
@@ -101,6 +132,7 @@ namespace TabularEditor.UI.Dialogs
             lblLegend.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
             inspector.ApplyTheme();
             footerPanel.BackColor = BackColor;
+            btnUndoSelected.ApplyTheme();
             btnRollback.ApplyTheme();
             btnClose.ApplyTheme();
 
@@ -128,6 +160,15 @@ namespace TabularEditor.UI.Dialogs
             }
 
             btnRollback.Enabled = handler?.HasUnsavedChanges == true;
+            UpdateUndoSelectedButton();
+            LayoutFooter();
+        }
+
+        private void UpdateUndoSelectedButton()
+        {
+            var count = inspector.GetSelectedEntries().Count;
+            btnUndoSelected.Text = $"Undo Selected ({count})";
+            btnUndoSelected.Enabled = count > 0;
             LayoutFooter();
         }
 
@@ -136,10 +177,13 @@ namespace TabularEditor.UI.Dialogs
             var scale = DeviceDpi / 96.0;
             var h = Math.Max(28, (int)Math.Round(30 * scale));
             var y = Math.Max(4, (footerPanel.Height - h) / 2 + 2);
+            var gap = Math.Max(6, (int)Math.Round(8 * scale));
+            var undoSelW = btnUndoSelected.PreferredWidth();
             var rollbackW = btnRollback.PreferredWidth();
             var closeW = btnClose.PreferredWidth();
 
-            btnRollback.SetBounds(0, y, rollbackW, h);
+            btnUndoSelected.SetBounds(0, y, undoSelW, h);
+            btnRollback.SetBounds(btnUndoSelected.Right + gap, y, rollbackW, h);
             btnClose.SetBounds(footerPanel.Width - closeW, y, closeW, h);
         }
     }
