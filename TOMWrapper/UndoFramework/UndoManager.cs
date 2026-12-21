@@ -22,13 +22,32 @@ namespace TabularEditor.TOMWrapper.Undo
         public string Operation { get; }
         public string Summary { get; }
         public bool IsUndone { get; }
+        public string ObjectName { get; }
+        public string ObjectType { get; }
+        public string PropertyName { get; }
+        public string OldValue { get; }
+        public string NewValue { get; }
 
-        public PendingChangeEntry(int index, string operation, string summary, bool isUndone)
+        public PendingChangeEntry(
+            int index,
+            string operation,
+            string summary,
+            bool isUndone,
+            string objectName = null,
+            string objectType = null,
+            string propertyName = null,
+            string oldValue = null,
+            string newValue = null)
         {
             Index = index;
             Operation = operation ?? string.Empty;
             Summary = summary ?? string.Empty;
             IsUndone = isUndone;
+            ObjectName = objectName;
+            ObjectType = objectType;
+            PropertyName = propertyName;
+            OldValue = oldValue;
+            NewValue = newValue;
         }
     }
 
@@ -123,7 +142,7 @@ namespace TabularEditor.TOMWrapper.Undo
                     var op = batchNames.Count > 0 && !string.IsNullOrWhiteSpace(batchNames.Peek())
                         ? batchNames.Peek()
                         : act.ActionName;
-                    entries.Add(new PendingChangeEntry(seq++, op, act.GetSummary(), isUndone: false));
+                    entries.Add(BuildPendingEntry(seq++, op, act, isUndone: false));
                 }
             }
             else if (_UndoStack.Count < checkPointCount)
@@ -132,7 +151,7 @@ namespace TabularEditor.TOMWrapper.Undo
                 foreach (var act in _RedoStack.Take(undoneCount))
                 {
                     if (act is UndoBatchAction) continue;
-                    entries.Add(new PendingChangeEntry(seq++, "Undone: " + act.ActionName, act.GetSummary(), isUndone: true));
+                    entries.Add(BuildPendingEntry(seq++, "Undone: " + act.ActionName, act, isUndone: true));
                 }
             }
 
@@ -142,6 +161,35 @@ namespace TabularEditor.TOMWrapper.Undo
             }
 
             return entries;
+        }
+
+        private static PendingChangeEntry BuildPendingEntry(int index, string operation, IUndoAction act, bool isUndone)
+        {
+            if (act is UndoPropertyChangedAction propAct)
+            {
+                var target = propAct.TargetObject;
+                string objName = null;
+                string objType = null;
+                if (target is TabularNamedObject named)
+                {
+                    objType = named.ObjectTypeName;
+                    var tblName = (target as ITabularTableObject)?.Table?.Name;
+                    objName = !string.IsNullOrEmpty(tblName) && !string.Equals(tblName, named.Name, StringComparison.OrdinalIgnoreCase)
+                        ? $"{tblName}[{named.Name}]"
+                        : named.Name;
+                }
+                else if (target != null)
+                {
+                    objName = target.GetType().Name;
+                    objType = target.GetType().Name;
+                }
+
+                var before = isUndone ? propAct.NewValueText : propAct.OldValueText;
+                var after = isUndone ? propAct.OldValueText : propAct.NewValueText;
+                return new PendingChangeEntry(index, operation, act.GetSummary(), isUndone, objName, objType, propAct.PropertyName, before, after);
+            }
+
+            return new PendingChangeEntry(index, operation, act.GetSummary(), isUndone);
         }
 
         /// <summary>

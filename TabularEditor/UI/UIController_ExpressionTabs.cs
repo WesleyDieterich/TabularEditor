@@ -243,6 +243,9 @@ namespace TabularEditor.UI
             public string ObjectName { get; set; }
             public string ObjectType { get; set; }
             public string TableName { get; set; }
+            public string PropertyName { get; set; }
+            public string OldValue { get; set; }
+            public string NewValue { get; set; }
             public string Details { get; set; }
         }
 
@@ -257,13 +260,47 @@ namespace TabularEditor.UI
                 var objName = !string.IsNullOrEmpty(tblName) && !string.Equals(tblName, tab.Name, StringComparison.OrdinalIgnoreCase)
                     ? $"{tblName}[{tab.Name}]"
                     : tab.Name;
-                list.Add(new PendingDraftInfo
+                var objType = (tab.Object as TabularNamedObject)?.ObjectTypeName ?? tab.Object.GetType().Name;
+
+                if (tab.Drafts.Count > 0)
                 {
-                    ObjectName = objName,
-                    ObjectType = (tab.Object as TabularNamedObject)?.ObjectTypeName ?? tab.Object.GetType().Name,
-                    TableName = tblName ?? string.Empty,
-                    Details = "Unapplied edit in Expression Editor tab (not yet accepted into model)"
-                });
+                    foreach (var kv in tab.Drafts)
+                    {
+                        var propName = kv.Key.ToString();
+                        string currentVal = string.Empty;
+                        try
+                        {
+                            currentVal = (tab.Object as IDaxDependantObject)?.GetDAX(kv.Key) ?? tab.Object.Expression ?? string.Empty;
+                        }
+                        catch { currentVal = tab.Object.Expression ?? string.Empty; }
+
+                        list.Add(new PendingDraftInfo
+                        {
+                            ObjectName = objName,
+                            ObjectType = objType,
+                            TableName = tblName ?? string.Empty,
+                            PropertyName = propName,
+                            OldValue = currentVal,
+                            NewValue = kv.Value ?? string.Empty,
+                            Details = $"Unapplied {propName} edit in Expression Editor tab"
+                        });
+                    }
+                }
+                else
+                {
+                    list.Add(new PendingDraftInfo
+                    {
+                        ObjectName = objName,
+                        ObjectType = objType,
+                        TableName = tblName ?? string.Empty,
+                        PropertyName = tab.NewName != null ? "Name" : tab.Property.ToString(),
+                        OldValue = tab.NewName != null ? tab.Object.Name : (tab.Object.Expression ?? string.Empty),
+                        NewValue = tab.NewName ?? (tab.Object.Expression ?? string.Empty),
+                        Details = tab.NewName != null
+                            ? $"Pending rename in Expression Editor tab ({tab.Object.Name} → {tab.NewName})"
+                            : "Unapplied edit in Expression Editor tab"
+                    });
+                }
             }
             return list;
         }

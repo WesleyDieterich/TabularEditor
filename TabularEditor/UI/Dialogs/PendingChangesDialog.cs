@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
 using System.Windows.Forms;
 using TabularEditor.TOMWrapper;
 using TabularEditor.TOMWrapper.Undo;
@@ -12,13 +11,12 @@ namespace TabularEditor.UI.Dialogs
     {
         private readonly TabularModelHandler handler;
         private readonly IReadOnlyList<UIController.PendingDraftInfo> drafts;
-        private readonly DataGridView grid;
+        private readonly PendingChangesInspector inspector = new PendingChangesInspector();
         private readonly Label lblHeader;
         private readonly Label lblLegend;
         private readonly ModernButton btnRollback;
         private readonly ModernButton btnClose;
         private readonly Panel footerPanel;
-        private Font gridHeaderFont;
 
         public PendingChangesDialog(TabularModelHandler handler, IReadOnlyList<UIController.PendingDraftInfo> unappliedDrafts = null)
         {
@@ -27,8 +25,8 @@ namespace TabularEditor.UI.Dialogs
 
             Text = "Pending Changes (Not Yet Saved)";
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(860, 480);
-            MinimumSize = new Size(640, 360);
+            ClientSize = new Size(980, 620);
+            MinimumSize = new Size(760, 480);
             MaximizeBox = true;
             MinimizeBox = false;
             ShowInTaskbar = false;
@@ -50,9 +48,6 @@ namespace TabularEditor.UI.Dialogs
                 Padding = new Padding(0, 0, 0, 10),
                 Text = "Status:  Accepted = applied to model in memory (ready to save)   ·   Draft = edited in Expression Editor only (not yet applied)"
             };
-
-            grid = PendingChangeRowFormatter.CreatePendingGrid();
-            grid.SizeChanged += (s, e) => PendingChangeRowFormatter.AutoSizeColumns(grid, DeviceDpi / 96.0);
 
             btnRollback = new ModernButton("Undo All Accepted Changes", primary: false);
             btnClose = new ModernButton("Close", primary: true);
@@ -86,10 +81,7 @@ namespace TabularEditor.UI.Dialogs
             footerPanel.Controls.Add(btnClose);
             footerPanel.Resize += (s, e) => LayoutFooter();
 
-            var gridBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
-            gridBorder.Controls.Add(grid);
-
-            Controls.Add(gridBorder);
+            Controls.Add(inspector);
             Controls.Add(lblLegend);
             Controls.Add(lblHeader);
             Controls.Add(footerPanel);
@@ -107,23 +99,21 @@ namespace TabularEditor.UI.Dialogs
             lblHeader.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
             lblLegend.BackColor = BackColor;
             lblLegend.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            gridBorder.BackColor = AppTheme.DividerColor;
+            inspector.ApplyTheme();
             footerPanel.BackColor = BackColor;
             btnRollback.ApplyTheme();
             btnClose.ApplyTheme();
-            ModernUi.StyleGrid(grid, ref gridHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
 
             Populate();
             LayoutFooter();
-            Shown += (s, e) => PendingChangeRowFormatter.AutoSizeColumns(grid, DeviceDpi / 96.0);
-            Disposed += (s, e) => gridHeaderFont?.Dispose();
+            Shown += (s, e) => inspector.RefreshLayout();
         }
 
         private void Populate()
         {
             var accepted = handler?.UndoManager?.GetPendingChanges() ?? new List<PendingChangeEntry>();
             var rows = PendingChangeRowFormatter.BuildRows(accepted, drafts);
-            PendingChangeRowFormatter.PopulateGrid(grid, rows);
+            inspector.SetRows(rows);
 
             if (accepted.Count == 0 && drafts.Count == 0)
             {
@@ -138,7 +128,6 @@ namespace TabularEditor.UI.Dialogs
             }
 
             btnRollback.Enabled = handler?.HasUnsavedChanges == true;
-            PendingChangeRowFormatter.AutoSizeColumns(grid, DeviceDpi / 96.0);
             LayoutFooter();
         }
 

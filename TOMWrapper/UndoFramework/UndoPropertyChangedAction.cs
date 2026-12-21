@@ -14,6 +14,11 @@ namespace TabularEditor.TOMWrapper.Undo
         private readonly PropertyInfo prop;
         private readonly string index;
 
+        internal TabularObject TargetObject => tabularObject;
+        internal string PropertyName => prop?.Name;
+        internal string OldValueText => oldValue?.ToString();
+        internal string NewValueText => newValue?.ToString();
+
         public string GetSummary()
         {
             var name = tabularObject.GetObjectPath();

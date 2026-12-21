@@ -32,7 +32,11 @@ namespace TabularEditor.UI.Dialogs
         public bool IsDraft { get; set; }
         public string Action { get; set; }
         public string ObjectName { get; set; }
+        public string PropertyName { get; set; }
         public string Details { get; set; }
+        public string OldValue { get; set; }
+        public string NewValue { get; set; }
+        public bool HasDiffValues => OldValue != null || NewValue != null;
     }
 
     internal static class PendingChangeRowFormatter
@@ -47,14 +51,17 @@ namespace TabularEditor.UI.Dialogs
             {
                 foreach (var entry in acceptedChanges)
                 {
-                    ParseEntry(entry, out var action, out var objName, out var details);
+                    ParseEntry(entry, out var action, out var objName, out var propName, out var details);
                     rows.Add(new PendingChangeDisplayRow
                     {
                         Status = "Accepted",
                         IsDraft = false,
                         Action = action,
                         ObjectName = objName,
-                        Details = details
+                        PropertyName = propName,
+                        Details = details,
+                        OldValue = entry.OldValue,
+                        NewValue = entry.NewValue
                     });
                 }
             }
@@ -69,9 +76,12 @@ namespace TabularEditor.UI.Dialogs
                         IsDraft = true,
                         Action = "Unapplied Edit",
                         ObjectName = draft.ObjectName ?? string.Empty,
+                        PropertyName = draft.PropertyName ?? string.Empty,
                         Details = string.IsNullOrWhiteSpace(draft.ObjectType)
                             ? draft.Details
-                            : $"{draft.ObjectType} — {draft.Details}"
+                            : $"{draft.ObjectType} — {draft.Details}",
+                        OldValue = draft.OldValue,
+                        NewValue = draft.NewValue
                     });
                 }
             }
@@ -79,43 +89,37 @@ namespace TabularEditor.UI.Dialogs
             return rows;
         }
 
-        private static void ParseEntry(PendingChangeEntry entry, out string action, out string objName, out string details)
+        private static void ParseEntry(
+            PendingChangeEntry entry,
+            out string action,
+            out string objName,
+            out string propName,
+            out string details)
         {
             var rawOp = (entry?.Operation ?? "Change").Trim();
             var rawSummary = (entry?.Summary ?? string.Empty).Trim();
 
             action = HumanizeOperation(rawOp);
-            objName = string.Empty;
-            details = rawSummary;
+            objName = entry?.ObjectName ?? string.Empty;
+            propName = entry?.PropertyName ?? string.Empty;
 
+            if (!string.IsNullOrEmpty(objName) && !string.IsNullOrEmpty(propName))
+            {
+                action = string.Equals(propName, "Expression", StringComparison.OrdinalIgnoreCase)
+                    ? "Edited Expression"
+                    : (string.Equals(propName, "Name", StringComparison.OrdinalIgnoreCase) ? "Renamed" : "Edited Property");
+                var typePrefix = string.IsNullOrWhiteSpace(entry.ObjectType) ? string.Empty : $"{entry.ObjectType} · ";
+                if (string.Equals(propName, "Name", StringComparison.OrdinalIgnoreCase))
+                    details = $"{typePrefix}{entry.OldValue} → {entry.NewValue}";
+                else
+                    details = $"{typePrefix}Updated {propName} (select row to inspect full code below)";
+                return;
+            }
+
+            details = rawSummary;
             if (string.IsNullOrEmpty(rawSummary))
             {
                 details = "Accepted in Model Explorer (ready to save)";
-                return;
-            }
-
-            // Common TOMWrapper summary patterns:
-            //   "Set 'Expression' on Measure 'Total'"
-            //   "Add Measure 'Margin' to Table 'Sales'"
-            //   "Delete Measure 'Old' from Table 'Sales'"
-            //   "Total (Expression)" or "Table 'Sales': ..."
-            var onIdx = rawSummary.IndexOf(" on ", StringComparison.OrdinalIgnoreCase);
-            if (onIdx > 0 && rawSummary.StartsWith("Set ", StringComparison.OrdinalIgnoreCase))
-            {
-                var propPart = rawSummary.Substring(4, onIdx - 4).Trim('\'', '"', ' ');
-                objName = rawSummary.Substring(onIdx + 4).Trim();
-                action = string.Equals(propPart, "Expression", StringComparison.OrdinalIgnoreCase)
-                    ? "Edited Expression"
-                    : (string.Equals(propPart, "Name", StringComparison.OrdinalIgnoreCase) ? "Renamed" : "Edited Property");
-                details = $"Updated {propPart} (accepted in model)";
-                return;
-            }
-
-            var colonIdx = rawSummary.IndexOf(':');
-            if (colonIdx > 0 && colonIdx < 60)
-            {
-                objName = rawSummary.Substring(0, colonIdx).Trim();
-                details = rawSummary.Substring(colonIdx + 1).Trim();
                 return;
             }
 
@@ -125,14 +129,14 @@ namespace TabularEditor.UI.Dialogs
                 var quoteEnd = rawSummary.IndexOf('\'', quoteStart + 1);
                 if (quoteEnd > quoteStart + 1)
                 {
-                    objName = rawSummary.Substring(quoteStart + 1, quoteEnd - quoteStart - 1);
-                    details = rawSummary;
+                    if (string.IsNullOrEmpty(objName))
+                        objName = rawSummary.Substring(quoteStart + 1, quoteEnd - quoteStart - 1);
                     return;
                 }
             }
 
-            objName = rawOp;
-            details = rawSummary;
+            if (string.IsNullOrEmpty(objName))
+                objName = rawOp;
         }
 
         private static string HumanizeOperation(string op)
@@ -171,6 +175,7 @@ namespace TabularEditor.UI.Dialogs
             grid.Columns.Add("Status", "Status");
             grid.Columns.Add("Action", "Action");
             grid.Columns.Add("Object", "Object");
+            grid.Columns.Add("Property", "Property");
             grid.Columns.Add("Details", "Details");
             foreach (DataGridViewColumn col in grid.Columns)
                 col.SortMode = DataGridViewColumnSortMode.NotSortable;
@@ -185,7 +190,7 @@ namespace TabularEditor.UI.Dialogs
             if (rows == null) return;
             foreach (var r in rows)
             {
-                var idx = grid.Rows.Add(r.Status, r.Action, r.ObjectName, r.Details);
+                var idx = grid.Rows.Add(r.Status, r.Action, r.ObjectName, r.PropertyName ?? string.Empty, r.Details);
                 grid.Rows[idx].Tag = r;
             }
         }
@@ -260,19 +265,385 @@ namespace TabularEditor.UI.Dialogs
         }
     }
 
+    internal sealed class PendingChangesInspector : UserControl
+    {
+        private readonly SplitContainer split = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            SplitterWidth = 5
+        };
+        private readonly DataGridView grid = PendingChangeRowFormatter.CreatePendingGrid();
+        private readonly Panel diffHeaderBar = new Panel { Dock = DockStyle.Top, Height = 28 };
+        private readonly Label lblDiffTitle = new Label { Text = "Code / Value Details (Before vs After)", AutoSize = true, TextAlign = ContentAlignment.MiddleLeft };
+        private readonly ModernButton btnExpandDiff = new ModernButton("Expand Diff ⤢", primary: false);
+        private readonly TableLayoutPanel diffColumns = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        private readonly Label lblBeforeHeader = new Label { Text = "Before", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 6, 0) };
+        private readonly Label lblAfterHeader = new Label { Text = "After", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 6, 0) };
+        private readonly Panel beforeHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1), Margin = new Padding(0, 0, 4, 0) };
+        private readonly Panel afterHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1), Margin = new Padding(4, 0, 0, 0) };
+        private readonly RichTextBox beforeBox = CreateDiffBox();
+        private readonly RichTextBox afterBox = CreateDiffBox();
+
+        private Font sectionFont;
+        private Font diffFont;
+        private Font diffBoldFont;
+        private Font gridHeaderFont;
+        private bool splitInitialized;
+        private bool diffExpanded;
+        private int savedSplitterDistance;
+        private bool syncingScroll;
+
+        private const int EM_GETFIRSTVISIBLELINE = 0x00CE;
+        private const int EM_LINESCROLL = 0x00B6;
+
+        [DllImport("user32.dll")]
+        private static extern int SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        public PendingChangesInspector()
+        {
+            Dock = DockStyle.Fill;
+
+            sectionFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.0f);
+            diffFont = FormMain.CreateWorkspaceFont("Cascadia Mono", "Consolas", 9.25f);
+            diffBoldFont = new Font(diffFont, FontStyle.Bold);
+
+            lblDiffTitle.Font = sectionFont;
+            lblBeforeHeader.Font = sectionFont;
+            lblAfterHeader.Font = sectionFont;
+            beforeBox.Font = diffFont;
+            afterBox.Font = diffFont;
+            beforeBox.HandleCreated += (s, e) => AppTheme.ApplyScrollBarTheme(beforeBox);
+            afterBox.HandleCreated += (s, e) => AppTheme.ApplyScrollBarTheme(afterBox);
+            beforeBox.VScroll += (s, e) => SyncScroll(beforeBox, afterBox);
+            afterBox.VScroll += (s, e) => SyncScroll(afterBox, beforeBox);
+
+            diffColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            diffColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            diffColumns.RowStyles.Add(new RowStyle(SizeType.Absolute, 24f));
+            diffColumns.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            lblBeforeHeader.Margin = new Padding(0, 0, 4, 2);
+            lblAfterHeader.Margin = new Padding(4, 0, 0, 2);
+            beforeHost.Controls.Add(beforeBox);
+            afterHost.Controls.Add(afterBox);
+            diffColumns.Controls.Add(lblBeforeHeader, 0, 0);
+            diffColumns.Controls.Add(lblAfterHeader, 1, 0);
+            diffColumns.Controls.Add(beforeHost, 0, 1);
+            diffColumns.Controls.Add(afterHost, 1, 1);
+
+            btnExpandDiff.Click += (s, e) => ToggleExpandDiff();
+            diffHeaderBar.Controls.Add(lblDiffTitle);
+            diffHeaderBar.Controls.Add(btnExpandDiff);
+            diffHeaderBar.Resize += (s, e) => LayoutDiffHeader();
+
+            grid.SelectionChanged += (s, e) => ShowSelectedRowDetails();
+            grid.SizeChanged += (s, e) => PendingChangeRowFormatter.AutoSizeColumns(grid, DeviceDpi / 96.0);
+
+            var gridBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
+            gridBorder.Controls.Add(grid);
+            split.Panel1.Controls.Add(gridBorder);
+            split.Panel2.Controls.Add(diffColumns);
+            split.Panel2.Controls.Add(diffHeaderBar);
+            Controls.Add(split);
+
+            SizeChanged += (s, e) => EnsureSplitterInitialized();
+            Disposed += (s, e) =>
+            {
+                sectionFont?.Dispose();
+                diffFont?.Dispose();
+                diffBoldFont?.Dispose();
+                gridHeaderFont?.Dispose();
+            };
+
+            ApplyTheme();
+        }
+
+        private static RichTextBox CreateDiffBox() => new RichTextBox
+        {
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            WordWrap = false,
+            DetectUrls = false,
+            ScrollBars = RichTextBoxScrollBars.Both,
+            BorderStyle = BorderStyle.None
+        };
+
+        public void SetRows(IReadOnlyList<PendingChangeDisplayRow> rows)
+        {
+            PendingChangeRowFormatter.PopulateGrid(grid, rows);
+            PendingChangeRowFormatter.AutoSizeColumns(grid, DeviceDpi / 96.0);
+            if (grid.Rows.Count > 0)
+                grid.Rows[0].Selected = true;
+            ShowSelectedRowDetails();
+            EnsureSplitterInitialized();
+        }
+
+        public void RefreshLayout()
+        {
+            EnsureSplitterInitialized();
+            LayoutDiffHeader();
+            PendingChangeRowFormatter.AutoSizeColumns(grid, DeviceDpi / 96.0);
+        }
+
+        private void EnsureSplitterInitialized()
+        {
+            if (splitInitialized || split.Height < 220) return;
+            splitInitialized = true;
+            try
+            {
+                split.Panel1MinSize = 80;
+                split.Panel2MinSize = 110;
+                split.SplitterDistance = Math.Max(90, split.Height * 42 / 100);
+            }
+            catch { }
+        }
+
+        private void ToggleExpandDiff()
+        {
+            if (split.Height < 200) return;
+            try
+            {
+                if (!diffExpanded)
+                {
+                    savedSplitterDistance = split.SplitterDistance;
+                    split.Panel1Collapsed = true;
+                    diffExpanded = true;
+                    btnExpandDiff.Text = "Show List ⤡";
+                }
+                else
+                {
+                    split.Panel1Collapsed = false;
+                    if (savedSplitterDistance >= split.Panel1MinSize && savedSplitterDistance <= split.Height - split.Panel2MinSize)
+                        split.SplitterDistance = savedSplitterDistance;
+                    diffExpanded = false;
+                    btnExpandDiff.Text = "Expand Diff ⤢";
+                }
+                LayoutDiffHeader();
+            }
+            catch { }
+        }
+
+        private void LayoutDiffHeader()
+        {
+            var scale = DeviceDpi / 96.0;
+            var bh = Math.Max(22, (int)Math.Round(24 * scale));
+            var bw = btnExpandDiff.PreferredWidth();
+            btnExpandDiff.SetBounds(Math.Max(0, diffHeaderBar.Width - bw), (diffHeaderBar.Height - bh) / 2, bw, bh);
+            lblDiffTitle.Location = new Point(0, (diffHeaderBar.Height - lblDiffTitle.Height) / 2);
+        }
+
+        private void SyncScroll(RichTextBox source, RichTextBox target)
+        {
+            if (syncingScroll || !source.IsHandleCreated || !target.IsHandleCreated) return;
+            syncingScroll = true;
+            try
+            {
+                var delta = SendMessage(source.Handle, EM_GETFIRSTVISIBLELINE, IntPtr.Zero, IntPtr.Zero)
+                          - SendMessage(target.Handle, EM_GETFIRSTVISIBLELINE, IntPtr.Zero, IntPtr.Zero);
+                if (delta != 0)
+                    SendMessage(target.Handle, EM_LINESCROLL, IntPtr.Zero, (IntPtr)delta);
+            }
+            finally { syncingScroll = false; }
+        }
+
+        private void ShowSelectedRowDetails()
+        {
+            var row = grid.CurrentRow?.Tag as PendingChangeDisplayRow
+                ?? (grid.SelectedRows.Count > 0 ? grid.SelectedRows[0].Tag as PendingChangeDisplayRow : null);
+
+            var dark = AppTheme.IsDark;
+            var defaultBg = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            var defaultFg = dark ? AppTheme.Text : SystemColors.WindowText;
+            var mutedFg = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            var removedBg = dark ? Color.FromArgb(74, 30, 34) : Color.FromArgb(255, 226, 226);
+            var removedFg = dark ? Color.FromArgb(255, 174, 174) : Color.FromArgb(148, 22, 22);
+            var addedBg = dark ? Color.FromArgb(26, 66, 40) : Color.FromArgb(220, 248, 226);
+            var addedFg = dark ? Color.FromArgb(142, 235, 168) : Color.FromArgb(14, 112, 46);
+            var padBg = dark ? Color.FromArgb(34, 37, 43) : Color.FromArgb(245, 246, 248);
+
+            beforeBox.SuspendLayout();
+            afterBox.SuspendLayout();
+            try
+            {
+                beforeBox.Clear();
+                afterBox.Clear();
+
+                if (row == null)
+                {
+                    lblDiffTitle.Text = "Code / Value Details (Before vs After)";
+                    return;
+                }
+
+                var propPart = string.IsNullOrWhiteSpace(row.PropertyName) ? string.Empty : $" · {row.PropertyName}";
+                lblDiffTitle.Text = $"[{row.Status}] {row.ObjectName}{propPart}";
+                lblBeforeHeader.Text = row.IsDraft ? "Current in Model (Accepted)" : "Before";
+                lblAfterHeader.Text = row.IsDraft ? "Draft in Expression Editor (Not Yet Applied)" : "After";
+
+                if (!row.HasDiffValues)
+                {
+                    AppendLine(beforeBox, row.Details ?? "(No code diff available for this action)", mutedFg, defaultBg);
+                    AppendLine(afterBox, row.Details ?? "(No code diff available for this action)", mutedFg, defaultBg);
+                }
+                else
+                {
+                    var leftLines = SplitLines(string.IsNullOrEmpty(row.OldValue) ? "(empty)" : row.OldValue);
+                    var rightLines = SplitLines(string.IsNullOrEmpty(row.NewValue) ? "(empty)" : row.NewValue);
+                    foreach (var diffRow in AlignLines(leftLines, rightLines))
+                    {
+                        if (diffRow.Kind == 0)
+                        {
+                            AppendLine(beforeBox, "  " + diffRow.Left, defaultFg, defaultBg);
+                            AppendLine(afterBox, "  " + diffRow.Right, defaultFg, defaultBg);
+                        }
+                        else if (diffRow.Kind == 1)
+                        {
+                            AppendLine(beforeBox, "- " + diffRow.Left, removedFg, removedBg);
+                            AppendLine(afterBox, "+ " + diffRow.Right, addedFg, addedBg);
+                        }
+                        else if (diffRow.Kind == 2)
+                        {
+                            AppendLine(beforeBox, "- " + diffRow.Left, removedFg, removedBg);
+                            AppendLine(afterBox, string.Empty, mutedFg, padBg);
+                        }
+                        else
+                        {
+                            AppendLine(beforeBox, string.Empty, mutedFg, padBg);
+                            AppendLine(afterBox, "+ " + diffRow.Right, addedFg, addedBg);
+                        }
+                    }
+                }
+
+                beforeBox.SelectionStart = 0;
+                beforeBox.SelectionLength = 0;
+                afterBox.SelectionStart = 0;
+                afterBox.SelectionLength = 0;
+            }
+            finally
+            {
+                beforeBox.ResumeLayout();
+                afterBox.ResumeLayout();
+            }
+        }
+
+        private static string[] SplitLines(string text) => (text ?? string.Empty).Replace("\r\n", "\n").Split('\n');
+
+        private void AppendLine(RichTextBox box, string text, Color fg, Color bg)
+        {
+            if (box.TextLength > 0)
+            {
+                box.SelectionStart = box.TextLength;
+                box.SelectionLength = 0;
+                box.SelectionBackColor = box.BackColor;
+                box.AppendText("\n");
+            }
+            box.SelectionStart = box.TextLength;
+            box.SelectionLength = 0;
+            box.SelectionFont = diffFont;
+            box.SelectionColor = fg;
+            box.SelectionBackColor = bg;
+            box.AppendText(string.IsNullOrEmpty(text) ? " " : text);
+        }
+
+        private static List<(int Kind, string Left, string Right)> AlignLines(string[] left, string[] right)
+        {
+            var result = new List<(int, string, string)>();
+            var n = left.Length;
+            var m = right.Length;
+            if (n * m > 120000)
+            {
+                var max = Math.Max(n, m);
+                for (var i = 0; i < max; i++)
+                {
+                    if (i < n && i < m) result.Add((string.Equals(left[i], right[i], StringComparison.Ordinal) ? 0 : 1, left[i], right[i]));
+                    else if (i < n) result.Add((2, left[i], string.Empty));
+                    else result.Add((3, string.Empty, right[i]));
+                }
+                return result;
+            }
+
+            var lcs = new int[n + 1, m + 1];
+            for (var i = n - 1; i >= 0; i--)
+                for (var j = m - 1; j >= 0; j--)
+                    lcs[i, j] = string.Equals(left[i], right[j], StringComparison.Ordinal)
+                        ? lcs[i + 1, j + 1] + 1
+                        : Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
+
+            int li = 0, ri = 0;
+            var rem = new List<string>();
+            var add = new List<string>();
+            void Flush()
+            {
+                var paired = Math.Min(rem.Count, add.Count);
+                for (var k = 0; k < paired; k++) result.Add((1, rem[k], add[k]));
+                for (var k = paired; k < rem.Count; k++) result.Add((2, rem[k], string.Empty));
+                for (var k = paired; k < add.Count; k++) result.Add((3, string.Empty, add[k]));
+                rem.Clear();
+                add.Clear();
+            }
+
+            while (li < n && ri < m)
+            {
+                if (string.Equals(left[li], right[ri], StringComparison.Ordinal))
+                {
+                    Flush();
+                    result.Add((0, left[li++], right[ri++]));
+                }
+                else if (lcs[li + 1, ri] >= lcs[li, ri + 1]) rem.Add(left[li++]);
+                else add.Add(right[ri++]);
+            }
+            while (li < n) rem.Add(left[li++]);
+            while (ri < m) add.Add(right[ri++]);
+            Flush();
+            return result;
+        }
+
+        public void ApplyTheme()
+        {
+            var dark = AppTheme.IsDark;
+            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            split.BackColor = AppTheme.DividerColor;
+            split.Panel1.BackColor = BackColor;
+            split.Panel2.BackColor = BackColor;
+            if (split.Panel1.Controls.Count > 0)
+                split.Panel1.Controls[0].BackColor = AppTheme.DividerColor;
+            diffHeaderBar.BackColor = BackColor;
+            lblDiffTitle.BackColor = BackColor;
+            lblDiffTitle.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            btnExpandDiff.ApplyTheme();
+            diffColumns.BackColor = BackColor;
+            lblBeforeHeader.BackColor = dark ? Color.FromArgb(52, 32, 36) : Color.FromArgb(252, 236, 236);
+            lblBeforeHeader.ForeColor = dark ? Color.FromArgb(244, 152, 152) : Color.FromArgb(164, 34, 34);
+            lblAfterHeader.BackColor = dark ? Color.FromArgb(28, 52, 36) : Color.FromArgb(232, 248, 236);
+            lblAfterHeader.ForeColor = dark ? Color.FromArgb(132, 224, 156) : Color.FromArgb(16, 120, 52);
+            beforeHost.BackColor = AppTheme.DividerColor;
+            afterHost.BackColor = AppTheme.DividerColor;
+            beforeBox.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            beforeBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+            afterBox.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            afterBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+            ModernUi.StyleGrid(grid, ref gridHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
+            ShowSelectedRowDetails();
+        }
+    }
+
     internal sealed class SaveModelConfirmDialog : Form
     {
         private readonly Label lblHeader = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(16, 12, 16, 6) };
         private readonly Label lblLegend = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(16, 0, 16, 8) };
         private readonly Label lblDraftWarning = new Label { Dock = DockStyle.Top, AutoSize = false, Height = 42, Padding = new Padding(16, 6, 16, 6), Visible = false };
-        private readonly DataGridView grid = PendingChangeRowFormatter.CreatePendingGrid();
-        private readonly Panel gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 4, 16, 10) };
-        private readonly Panel gridBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
+        private readonly PendingChangesInspector inspector = new PendingChangesInspector();
+        private readonly Panel inspectorHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 4, 16, 10) };
         private readonly Panel bottomBar = new Panel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(16, 10, 16, 10) };
         private readonly ModernButton btnCancel = new ModernButton("Cancel", primary: false);
         private readonly ModernButton btnSave = new ModernButton("Save", primary: true);
         private readonly ModernButton btnApplyAndSave = new ModernButton("Apply Drafts & Save", primary: true) { Visible = false };
-        private Font headerFont;
         private Font titleFont;
 
         public SaveConfirmChoice Choice { get; private set; } = SaveConfirmChoice.Cancel;
@@ -289,8 +660,8 @@ namespace TabularEditor.UI.Dialogs
             Text = "Save Model";
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.Sizable;
-            MinimumSize = new Size(640, 340);
-            Size = new Size(800, rows.Count > 0 ? 460 : 280);
+            MinimumSize = new Size(760, 480);
+            Size = new Size(980, 620);
             ShowIcon = false;
             ShowInTaskbar = false;
 
@@ -316,8 +687,7 @@ namespace TabularEditor.UI.Dialogs
                 btnSave.Text = "Save Without Drafts";
             }
 
-            PendingChangeRowFormatter.PopulateGrid(grid, rows);
-            grid.SizeChanged += (s, e) => PendingChangeRowFormatter.AutoSizeColumns(grid, DeviceDpi / 96.0);
+            inspector.SetRows(rows);
 
             btnCancel.Click += (s, e) => { Choice = SaveConfirmChoice.Cancel; DialogResult = DialogResult.Cancel; Close(); };
             btnSave.Click += (s, e) => { Choice = SaveConfirmChoice.Save; DialogResult = DialogResult.OK; Close(); };
@@ -326,10 +696,9 @@ namespace TabularEditor.UI.Dialogs
             bottomBar.Controls.AddRange(new Control[] { btnCancel, btnSave, btnApplyAndSave });
             bottomBar.Resize += (s, e) => LayoutBottomBar();
 
-            gridBorder.Controls.Add(grid);
-            gridHost.Controls.Add(gridBorder);
+            inspectorHost.Controls.Add(inspector);
 
-            Controls.Add(gridHost);
+            Controls.Add(inspectorHost);
             Controls.Add(lblDraftWarning);
             Controls.Add(lblLegend);
             Controls.Add(lblHeader);
@@ -346,16 +715,12 @@ namespace TabularEditor.UI.Dialogs
                 }
             };
 
-            Disposed += (s, e) =>
-            {
-                headerFont?.Dispose();
-                titleFont?.Dispose();
-            };
+            Disposed += (s, e) => titleFont?.Dispose();
 
             Shown += (s, e) =>
             {
                 LayoutBottomBar();
-                PendingChangeRowFormatter.AutoSizeColumns(grid, DeviceDpi / 96.0);
+                inspector.RefreshLayout();
             };
 
             ApplyTheme();
@@ -372,13 +737,12 @@ namespace TabularEditor.UI.Dialogs
             lblLegend.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
             lblDraftWarning.BackColor = dark ? Color.FromArgb(62, 48, 22) : Color.FromArgb(255, 244, 206);
             lblDraftWarning.ForeColor = dark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(128, 72, 0);
-            gridHost.BackColor = BackColor;
-            gridBorder.BackColor = AppTheme.DividerColor;
+            inspectorHost.BackColor = BackColor;
+            inspector.ApplyTheme();
             bottomBar.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
             btnCancel.ApplyTheme();
             btnSave.ApplyTheme();
             btnApplyAndSave.ApplyTheme();
-            ModernUi.StyleGrid(grid, ref headerFont, minRowHeight: 26, minHeaderHeight: 28);
         }
 
         private void LayoutBottomBar()
