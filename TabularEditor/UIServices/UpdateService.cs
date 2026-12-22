@@ -391,7 +391,7 @@ namespace TabularEditor.UIServices
             if (isMsi)
             {
                 var uiFlag = needsElevation ? "/qb-!" : "/qn";
-                var allUsersArg = needsElevation ? " ALLUSERS=1" : "";
+                var defaultAllUsersArg = needsElevation ? " ALLUSERS=1" : "";
                 var verbPart = needsElevation ? " -Verb RunAs" : "";
 
                 script = $@"$ErrorActionPreference = 'SilentlyContinue'
@@ -400,8 +400,22 @@ for ($i = 0; $i -lt 60; $i++) {{
     Start-Sleep -Milliseconds 500
 }}
 Start-Sleep -Milliseconds 400
+$allUsersArg = '{defaultAllUsersArg}'
+try {{
+    $wi = New-Object -ComObject WindowsInstaller.Installer
+    $related = $wi.GetType().InvokeMember('RelatedProducts', 'GetProperty', $null, $wi, @('{{7B4E9C21-3A6F-4D82-9E15-8C0B2D7A4F91}}'))
+    $hasPerMachine = $false
+    $hasPerUser = $false
+    foreach ($code in $related) {{
+        $assign = $wi.GetType().InvokeMember('ProductInfo', 'GetProperty', $null, $wi, @($code, 'AssignmentType'))
+        if ($assign -eq '1') {{ $hasPerMachine = $true }}
+        elseif ($assign -eq '0') {{ $hasPerUser = $true }}
+    }}
+    if ($hasPerMachine) {{ $allUsersArg = ' ALLUSERS=1' }}
+    elseif ($hasPerUser) {{ $allUsersArg = ' ALLUSERS=""""' }}
+}} catch {{ }}
 $beforeHash = if (Test-Path '{escExe}') {{ (Get-FileHash -LiteralPath '{escExe}' -Algorithm SHA256).Hash }} else {{ '' }}
-$msiArgs = '/i ""{escPkg}"" TARGETDIR=""{escDir}\""{allUsersArg} {uiFlag} /norestart /l*v ""{escLog}""'
+$msiArgs = '/i ""{escPkg}"" TARGETDIR=""{escDir}\""' + $allUsersArg + ' {uiFlag} /norestart /l*v ""{escLog}""'
 try {{
     $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList $msiArgs{verbPart} -Wait -PassThru
     $code = if ($p) {{ $p.ExitCode }} else {{ -1 }}
