@@ -442,7 +442,7 @@ namespace TabularEditor.UI.Dialogs
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.Name = "DeployForm";
-            this.Text = "Tabular Editor Deployment Wizard";
+            this.Text = "Tabular Editor Next Deployment Wizard";
             this.KeyDown += new System.Windows.Forms.KeyEventHandler(this.DeployForm_KeyDown);
             this.panel1.ResumeLayout(false);
             this.panel1.PerformLayout();

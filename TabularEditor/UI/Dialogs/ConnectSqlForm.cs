@@ -24,7 +24,7 @@ namespace TabularEditor.UI.Dialogs
 
         public object Edit(object instance, string property, object value, out bool cancel)
         {
-            if (!(instance is TOMWrapper.ProviderDataSource)) throw new NotSupportedException("This data source is not supported by Tabular Editor.");
+            if (!(instance is TOMWrapper.ProviderDataSource)) throw new NotSupportedException("This data source is not supported by Tabular Editor Next.");
             cancel = true;
 
             var tabularDs = instance as TOMWrapper.ProviderDataSource;
@@ -44,7 +44,7 @@ namespace TabularEditor.UI.Dialogs
                 else
                 {
                     var mbResult = AppMessageBox.Show(
-                        "The provider and/or connection string used by this data source is not directly recognized by Tabular Editor. Do you want to edit it anyway?",
+                        "The provider and/or connection string used by this data source is not directly recognized by Tabular Editor Next. Do you want to edit it anyway?",
                         "Unknown provider",
                         MessageBoxButtons.OKCancel,
                         MessageBoxIcon.Warning);

@@ -69,7 +69,7 @@ namespace TabularEditor.UI.Dialogs
             if (cmbSerializationMode.SelectedIndex == 1 && !tmdlWarningShown)
             {
                 var result = AppMessageBox.Show(
-                    "TMDL (Tabular Model Definition Language)\n\nUse TMDL as the default Save to Folder format in Tabular Editor?",
+                    "TMDL (Tabular Model Definition Language)\n\nUse TMDL as the default Save to Folder format in Tabular Editor Next?",
                     "TMDL",
                     MessageBoxButtons.OKCancel,
                     MessageBoxIcon.Information);
@@ -144,7 +144,7 @@ namespace TabularEditor.UI.Dialogs
             if (newVersion == VersionCheckResult.Unknown) return;
             if(newVersion == VersionCheckResult.NoNewVersion)
             {
-                MessageBox.Show("You are currently using the latest version of Tabular Editor.", "No updates available", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                AppMessageBox.Show("You are currently using the latest version of Tabular Editor Next.", "No updates available", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             else
             {

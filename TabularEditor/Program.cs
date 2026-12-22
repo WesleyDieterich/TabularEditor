@@ -77,7 +77,7 @@ namespace TabularEditor
                 )
             {
                 MessageBox.Show(
-                    @"This version of Tabular Editor requires the SQL AS AMO library version 15.0.0 (or newer):
+                    @"This version of Tabular Editor Next requires the SQL AS AMO library version 15.0.0 (or newer):
 
 Microsoft.AnalysisServices.Core.dll
 Microsoft.AnalysisServices.Tabular.dll

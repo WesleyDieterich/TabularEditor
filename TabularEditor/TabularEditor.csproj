@@ -865,9 +865,6 @@
       <DependentUpon>Settings.settings</DependentUpon>
       <DesignTimeSharedInput>True</DesignTimeSharedInput>
     </Compile>
-    <None Include="tabulareditor.pbitool.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
     <None Include="tabulareditornext.pbitool.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
@@ -887,7 +884,6 @@
     </BootstrapperPackage>
   </ItemGroup>
   <ItemGroup>
-    <Content Include="CubeBuilderView.ico" />
     <Content Include="TabularEditorNext.ico" />
     <None Include="Resources\icon-dax-formatter-16.png" />
     <None Include="Resources\clipboard-16.png" />

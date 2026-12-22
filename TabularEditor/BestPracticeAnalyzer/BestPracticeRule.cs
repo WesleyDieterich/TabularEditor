@@ -372,7 +372,7 @@ namespace TabularEditor.BestPracticeAnalyzer
     public class BestPracticeCollection: IRuleDefinition, IReadOnlyList<BestPracticeRule>
     {
         internal static readonly string LocalUserRulesFile = TabularEditor.UIServices.AppPaths.CombineLocal("BPARules.json");
-        internal static readonly string LocalMachineRulesFile = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData) + @"\TabularEditor\BPARules.json";
+        internal static readonly string LocalMachineRulesFile = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData) + @"\TabularEditorNext\BPARules.json";
         internal static readonly string BPAAnnotation = "BestPracticeAnalyzer";
         public string FilePath { get; private set; }
 

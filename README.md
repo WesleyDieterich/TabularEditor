@@ -1,12 +1,12 @@
-# Tabular Editor Next 1.5.0
+# Tabular Editor Next 1.5.1
 
 An independent fork of [Tabular Editor 2](https://github.com/TabularEditor/TabularEditor) for editing Power BI and Analysis Services tabular models. This fork adds a modern tabbed workspace for writing DAX, browsing Power BI workspaces, inspecting object lineage, analyzing report usage, tracking local version history, exploring data, building pivot tables, editing relationships in a model diagram, and refreshing connected models.
 
 ## Download
 
-- [Portable ZIP](https://github.com/WesleyDieterich/TabularEditorNext/releases/download/v1.5.0/TabularEditorNext.1.5.0.Portable.zip) — extract the archive and run `TabularEditor.exe`.
-- [Windows installer (MSI)](https://github.com/WesleyDieterich/TabularEditorNext/releases/download/v1.5.0/TabularEditorNext.1.5.0.Installer.msi)
-- [Release notes and SHA-256 checksums](https://github.com/WesleyDieterich/TabularEditorNext/releases/tag/v1.5.0)
+- [Portable ZIP](https://github.com/WesleyDieterich/TabularEditorNext/releases/download/v1.5.1/TabularEditorNext.1.5.1.Portable.zip) — extract the archive and run `TabularEditor.exe`.
+- [Windows installer (MSI)](https://github.com/WesleyDieterich/TabularEditorNext/releases/download/v1.5.1/TabularEditorNext.1.5.1.Installer.msi)
+- [Release notes and SHA-256 checksums](https://github.com/WesleyDieterich/TabularEditorNext/releases/tag/v1.5.1)
 
 The fork's downloads are unsigned. **Tabular Editor Next** installs side-by-side with official Tabular Editor 2 using its own installation folder, Power BI Desktop External Tool entry, and local settings directory (`%LOCALAPPDATA%\TabularEditorNext`).
 

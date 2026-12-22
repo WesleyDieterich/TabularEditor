@@ -122,7 +122,7 @@ $TimestampUrl    = if ($env:TE_SIGN_TIMESTAMP_URL) { $env:TE_SIGN_TIMESTAMP_URL 
 
 # Where the published artefacts are downloaded from. Used to build the download links in
 # the release notes header.
-$DownloadBaseUrl = 'https://cdn.tabulareditor.com/files'
+$DownloadBaseUrl = 'https://github.com/WesleyDieterich/TabularEditorNext/releases/latest/download'
 
 $SolutionFile    = Join-Path $RepoRoot 'TabularEditor.sln'
 $AppProject      = Join-Path $RepoRoot 'TabularEditor\TabularEditor.csproj'
@@ -597,8 +597,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 if ($SkipSigning) {
     # A dry run must not clobber the published archives of a release that may already
     # be out in the wild, so it writes clearly marked names instead.
-    $VersionedZipName = "TabularEditor.$version.UNSIGNED.zip"
-    $PortableZipName  = "TabularEditor.Portable.UNSIGNED.zip"
+    $VersionedZipName = "TabularEditorNext.$version.UNSIGNED.zip"
+    $PortableZipName  = "TabularEditorNext.Portable.UNSIGNED.zip"
     Write-Warn "-SkipSigning: writing $VersionedZipName instead of the published names."
 }
 

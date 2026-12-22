@@ -4,7 +4,7 @@ Guidance for AI coding agents working in this repository.
 
 ## Project Overview
 
-This repository (`WesleyDieterich/TabularEditor`) is an independent fork of **Tabular Editor 2** for editing Power BI and Analysis Services tabular models. It is a **Windows Forms (.NET Framework 4.8)** desktop application written in C#.
+This repository (`WesleyDieterich/TabularEditorNext`) is an independent fork of **Tabular Editor 2** for editing Power BI and Analysis Services tabular models. It is a **Windows Forms (.NET Framework 4.8)** desktop application written in C#.
 
 Compared to upstream Tabular Editor 2, this fork adds a modern tabbed workspace with light/dark theming, tabbed **Expression Editor** and **DAX Query** editors, **Explore Data** table previews with filtering and Excel export, a **Pivot Table** builder, a **Model Diagram** view, **Refresh Data / Refresh History**, **Filter Dump Measure** generation, customizable workspace tabs, and inline hex color previews/picker in DAX.
 
@@ -65,7 +65,7 @@ This is a **.NET Framework 4.8** solution using **legacy (non-SDK) `.csproj` fil
 - **Dark-mode scrollbars on popups & custom controls:** `AppTheme.Apply(form)` only walks controls inside the form's control tree. Any `ListBox`, multiline `TextBox`, or scrollable control hosted inside a `ToolStripDropDown` / custom popup (or created lazily outside `AppTheme.Apply`) will render a bright white Win32 scrollbar in dark mode unless you explicitly call `AppTheme.ApplyScrollBarTheme(control)` on `HandleCreated` and on theme changes (which applies `SetWindowTheme(hwnd, "DarkMode_Explorer", null)`), or wrap standalone `ScrollBar` controls with `DarkScrollBar`.
 
 ### Preferences & Policies
-- User settings are stored in `%LOCALAPPDATA%\TabularEditor\Preferences.json` via `TabularEditor/UIServices/Preferences.cs` (`Newtonsoft.Json` with `ObjectCreationHandling.Replace`).
+- User settings are stored in `%LOCALAPPDATA%\TabularEditorNext\Preferences.json` via `TabularEditor/UIServices/Preferences.cs` (`Newtonsoft.Json` with `ObjectCreationHandling.Replace`).
 - Always handle `null` or missing fields gracefully when loading older `Preferences.json` files.
 - Respect enterprise policies in `Policies.Instance` (`DisableCSharpScripts`, `DisableWebDaxFormatter`, `DisableMacros`, `DisableUpdates`).
 

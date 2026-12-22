@@ -999,7 +999,7 @@ namespace TabularEditor.UI.Dialogs
             this.linkLabel1.Size = new System.Drawing.Size(526, 46);
             this.linkLabel1.TabIndex = 13;
             this.linkLabel1.TabStop = true;
-            this.linkLabel1.Text = "To use new C# language features when scripting, you must configure Tabular Editor" +
+            this.linkLabel1.Text = "To use new C# language features when scripting, you must configure Tabular Editor Next" +
     " to use a different compiler, such as Roslyn. More info.";
             this.linkLabel1.UseCompatibleTextRendering = true;
             this.linkLabel1.LinkClicked += new System.Windows.Forms.LinkLabelLinkClickedEventHandler(this.linkLabel1_LinkClicked);
@@ -1146,7 +1146,7 @@ namespace TabularEditor.UI.Dialogs
             this.groupBox1.Size = new System.Drawing.Size(536, 152);
             this.groupBox1.TabIndex = 2;
             this.groupBox1.TabStop = false;
-            this.groupBox1.Text = "Tabular Editor Updates";
+            this.groupBox1.Text = "Tabular Editor Next Updates";
             // 
             // chkAutoUpdate
             // 
@@ -1830,7 +1830,7 @@ namespace TabularEditor.UI.Dialogs
             this.Name = "PreferencesForm";
             this.ShowIcon = false;
             this.ShowInTaskbar = false;
-            this.Text = "Tabular Editor Preferences";
+            this.Text = "Tabular Editor Next Preferences";
             this.FormClosed += new System.Windows.Forms.FormClosedEventHandler(this.PreferencesForm_FormClosed);
             this.Load += new System.EventHandler(this.PreferencesForm_Load);
             this.Shown += new System.EventHandler(this.PreferencesForm_Shown);

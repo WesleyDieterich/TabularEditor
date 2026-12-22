@@ -121,13 +121,13 @@
     <value>186, 17</value>
   </metadata>
   <data name="chkChangeDetectionLocalServer.ToolTip" xml:space="preserve">
-    <value>Checking this, will automatically update the Tabular Object Model loaded in Tabular Editor, when changes are made to the connected model from another application. Note that this feature currently only supports local instances of Analysis Services, such as the one running behind Power BI Desktop.</value>
+    <value>Checking this, will automatically update the Tabular Object Model loaded in Tabular Editor Next, when changes are made to the connected model from another application. Note that this feature currently only supports local instances of Analysis Services, such as the one running behind Power BI Desktop.</value>
   </data>
   <data name="chkAutoBackup.ToolTip" xml:space="preserve">
-    <value>If this checkbox is enabled, Tabular Editor will backup the model metadata prior to
+    <value>If this checkbox is enabled, Tabular Editor Next will backup the model metadata prior to
 every save or deployment to an existing (workspace) database.
 
-This allows you to rollback unintended metadata changes, even after Tabular Editor
+This allows you to rollback unintended metadata changes, even after Tabular Editor Next
 was closed. The metadata is backed up as a compressed (zipped) Model.bim file,
 using the current date and time as the filename.</value>
   </data>
@@ -135,11 +135,11 @@ using the current date and time as the filename.</value>
     <value>Choose how the DAX Expression Editor should display list and decimal separators. NOTE: This will not affect the content of DAX expressions in the model metadata, which are always stored in the US/UK format.</value>
   </data>
   <data name="chkAnnotateDeploymentMetadata.ToolTip" xml:space="preserve">
-    <value>If you enable this option, Tabular Editor will add an annotations to the model that provides the following information:
+    <value>If you enable this option, Tabular Editor Next will add an annotations to the model that provides the following information:
 - Date and time of deployment
 - Domain and username of the person that performed the deployment
 - Client machine
-- Build # of Tabular Editor</value>
+- Build # of Tabular Editor Next</value>
   </data>
   <data name="chkIgnorePrivacySettings.ToolTip" xml:space="preserve">
     <value>Older versions of Microsoft.AnalysisServices.Deployment do not support the PrivacySetting property. If you plan to deploy your .asdatabase script with Microsoft.AnalysisServices.Deployment, check this to remove the PrivacySetting property when a model is saved to disk.</value>

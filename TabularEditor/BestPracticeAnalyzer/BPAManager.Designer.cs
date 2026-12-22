@@ -389,7 +389,7 @@
             this.lblNoModelWarning.Name = "lblNoModelWarning";
             this.lblNoModelWarning.Size = new System.Drawing.Size(364, 36);
             this.lblNoModelWarning.TabIndex = 3;
-            this.lblNoModelWarning.Text = "NOTE: No model is currently loaded in Tabular Editor. You may still use this UI t" +
+            this.lblNoModelWarning.Text = "NOTE: No model is currently loaded in Tabular Editor Next. You may still use this UI t" +
     "o manage the rules in the collections above.";
             // 
             // BPAManager
