@@ -257,6 +257,30 @@ namespace TabularEditor.TextServices
         {
             tableName = null;
             objectName = null;
+            if (string.IsNullOrEmpty(text) || position < 0 || position > text.Length) return false;
+
+            // Clicking the right half of ']' at EOF yields position == text.Length
+            if (position == text.Length)
+            {
+                if (text[text.Length - 1] == ']')
+                    return TryGetBracketReferenceAtCore(text, text.Length - 1, out tableName, out objectName);
+                return false;
+            }
+
+            if (TryGetBracketReferenceAtCore(text, position, out tableName, out objectName))
+                return true;
+
+            // Clicking the right half of ']' before ',', ')', whitespace, or EOL maps to the char after ']'
+            if (position > 0 && text[position - 1] == ']')
+                return TryGetBracketReferenceAtCore(text, position - 1, out tableName, out objectName);
+
+            return false;
+        }
+
+        private static bool TryGetBracketReferenceAtCore(string text, int position, out string tableName, out string objectName)
+        {
+            tableName = null;
+            objectName = null;
             if (string.IsNullOrEmpty(text) || position < 0 || position >= text.Length) return false;
 
             // Check if position is inside a comment or string literal using DAXCaretContext.
@@ -294,20 +318,52 @@ namespace TabularEditor.TextServices
                 }
             }
 
-            // Case 2: Position is on the table qualifier right before [...], e.g. 'My Table'[Measure] or Table[Measure]
+            // Case 2: Position is on the table qualifier right before [...], e.g. 'My-Table.1'[Measure] or Table[Measure]
             if (openBracket < 0)
             {
+                // First check if we're inside or on a single-quoted table name immediately followed by '['
                 var i = position;
-                while (i < text.Length && text[i] != '\r' && text[i] != '\n' && text[i] != '[')
+                var inQuoted = false;
+                // Walk backward on the same line to see if there's an unclosed single quote before position
+                var back = position;
+                var quoteCount = 0;
+                while (back >= 0 && text[back] != '\r' && text[back] != '\n')
                 {
-                    var ch = text[i];
-                    if (ch == '\'' || char.IsLetterOrDigit(ch) || ch == '_' || ch == ' ')
-                        i++;
-                    else
-                        break;
+                    if (text[back] == '\'') quoteCount++;
+                    back--;
                 }
-                if (i < text.Length && text[i] == '[')
-                    openBracket = i;
+                if (quoteCount % 2 == 1 || text[position] == '\'')
+                    inQuoted = true;
+
+                if (inQuoted)
+                {
+                    var j = text[position] == '\'' ? position + 1 : position;
+                    while (j < text.Length && text[j] != '\r' && text[j] != '\n')
+                    {
+                        if (text[j] == '\'')
+                        {
+                            if (j + 1 < text.Length && text[j + 1] == '\'') { j += 2; continue; }
+                            if (j + 1 < text.Length && text[j + 1] == '[')
+                                openBracket = j + 1;
+                            break;
+                        }
+                        j++;
+                    }
+                }
+
+                if (openBracket < 0)
+                {
+                    while (i < text.Length && text[i] != '\r' && text[i] != '\n' && text[i] != '[')
+                    {
+                        var ch = text[i];
+                        if (ch == '\'' || char.IsLetterOrDigit(ch) || ch == '_' || ch == ' ')
+                            i++;
+                        else
+                            break;
+                    }
+                    if (i < text.Length && text[i] == '[')
+                        openBracket = i;
+                }
             }
 
             if (openBracket < 0) return false;

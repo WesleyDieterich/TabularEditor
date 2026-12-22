@@ -410,7 +410,7 @@ namespace TabularEditor.UI
             UI.ExpressionEditor.Enabled = obj != null;
         }
 
-        internal static Measure ResolveMeasureAt(Model model, string text, int position)
+        internal static ITabularNamedObject ResolveDaxObjectAt(Model model, string text, int position)
         {
             if (model == null || string.IsNullOrEmpty(text) || position < 0) return null;
             if (!ExpressionParser.TryGetBracketReferenceAt(text, position, out var tableName, out var objectName))
@@ -419,23 +419,36 @@ namespace TabularEditor.UI
             if (!string.IsNullOrEmpty(tableName))
             {
                 var table = model.Tables.FirstOrDefault(t => string.Equals(t.Name, tableName, StringComparison.OrdinalIgnoreCase));
-                return table?.Measures.FirstOrDefault(m => string.Equals(m.Name, objectName, StringComparison.OrdinalIgnoreCase));
+                if (table == null) return null;
+                var m = table.Measures.FirstOrDefault(x => string.Equals(x.Name, objectName, StringComparison.OrdinalIgnoreCase));
+                if (m != null) return m;
+                return table.Columns.FirstOrDefault(x => string.Equals(x.Name, objectName, StringComparison.OrdinalIgnoreCase));
             }
 
             return model.AllMeasures.FirstOrDefault(m => string.Equals(m.Name, objectName, StringComparison.OrdinalIgnoreCase));
         }
 
+        internal static Measure ResolveMeasureAt(Model model, string text, int position)
+        {
+            return ResolveDaxObjectAt(model, text, position) as Measure;
+        }
+
         private void ExpressionEditor_ContextMenuOpening(object sender, EditorContextMenuOpeningEventArgs e)
         {
             if (!ExpressionEditor_IsDax || Handler?.Model == null) return;
-            var measure = ResolveMeasureAt(Handler.Model, UI.ExpressionEditor.Text, e.CharPosition);
-            if (measure == null) return;
+            var target = ResolveDaxObjectAt(Handler.Model, UI.ExpressionEditor.Text, e.CharPosition);
+            if (target == null) return;
 
-            e.Menu.Items.Add(new ToolStripMenuItem("Go to Measure", null, (s, args) => ExpressionEditor_Edit(measure)));
-            if (!ReferenceEquals(measure, ExpressionEditor_Current))
+            if (target is Measure measure)
             {
-                e.Menu.Items.Add(new ToolStripMenuItem("Open Measure in Background Tab", null, (s, args) => OpenExpressionTabInBackground(measure)));
+                e.Menu.Items.Add(new ToolStripMenuItem("Go to Measure", null, (s, args) => ExpressionEditor_Edit(measure)));
+                if (!ReferenceEquals(measure, ExpressionEditor_Current))
+                {
+                    e.Menu.Items.Add(new ToolStripMenuItem("Open Measure in Background Tab", null, (s, args) => OpenExpressionTabInBackground(measure)));
+                }
             }
+
+            e.Menu.Items.Add(new ToolStripMenuItem("Go to Lineage", null, (s, args) => UI.FormMain.ShowLineage(target)));
         }
 
         internal void ExpressionEditor_Edit(IExpressionObject obj, bool switchToTab = true)

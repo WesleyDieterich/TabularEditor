@@ -105,9 +105,14 @@ namespace TabularEditor.UI
                 editor.EditorContextMenuOpening += (sender, args) =>
                 {
                     var model = getHandler()?.Model;
-                    var measure = UIController.ResolveMeasureAt(model, editor.Text, args.CharPosition);
-                    if (measure == null) return;
-                    args.Menu.Items.Add(new ToolStripMenuItem("Go to Measure", null, (s, ev) => UIController.Current.ExpressionEditor_Edit(measure)));
+                    var target = UIController.ResolveDaxObjectAt(model, editor.Text, args.CharPosition);
+                    if (target == null) return;
+                    if (target is TOMWrapper.Measure measure)
+                    {
+                        args.Menu.Items.Add(new ToolStripMenuItem("Go to Measure", null, (s, ev) => UIController.Current.ExpressionEditor_Edit(measure)));
+                        args.Menu.Items.Add(new ToolStripMenuItem("Open Measure in Background Tab", null, (s, ev) => UIController.Current.OpenExpressionTabInBackground(measure)));
+                    }
+                    args.Menu.Items.Add(new ToolStripMenuItem("Go to Lineage", null, (s, ev) => FormMain.Singleton?.ShowLineage(target)));
                 };
                 editor.Text = "EVALUATE\r\n";
                 EditorWordWrap.Attach(editor);
@@ -353,6 +358,7 @@ namespace TabularEditor.UI
         public bool CanComment => editor.ContainsFocus && editor.TextLength > 0;
         public void Comment() => editor.InsertLinePrefix("//");
         public void Uncomment() => editor.RemoveLinePrefix("//");
+        public void ToggleComment() => editor.ToggleLineComment("//");
 
         private static readonly System.Text.RegularExpressions.Regex leadingDefine = new System.Text.RegularExpressions.Regex(
             @"\A(?:\s+|//[^\n]*|--[^\n]*|/\*.*?\*/)*DEFINE\b",

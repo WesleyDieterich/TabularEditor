@@ -626,19 +626,16 @@ namespace TabularEditor
             // actComment
             // 
             this.actComment.Image = global::TabularEditor.Resources.CommentCode_16x;
-            this.actComment.ShortcutKeys = System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.OemSemicolon;
             this.actComment.Text = "Comment lines";
-            this.actComment.ToolTipText = "Comment the selected lines (Ctrl+;)";
+            this.actComment.ToolTipText = "Comment the selected lines (Toggle: Ctrl+/ or Ctrl+;)";
             this.actComment.Execute += new System.EventHandler(this.actComment_Execute);
             this.actComment.Update += new System.EventHandler(this.CanComment);
             // 
             // actUncomment
             // 
             this.actUncomment.Image = global::TabularEditor.Resources.UncommentCode_16x;
-            this.actUncomment.ShortcutKeys = ((System.Windows.Forms.Keys)(((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Shift) 
-            | System.Windows.Forms.Keys.U)));
             this.actUncomment.Text = "Uncomment Lines";
-            this.actUncomment.ToolTipText = "Uncomment the selected lines (Ctrl+Shift+U)";
+            this.actUncomment.ToolTipText = "Uncomment the selected lines (Toggle: Ctrl+/ or Ctrl+;)";
             this.actUncomment.Execute += new System.EventHandler(this.actUncomment_Execute);
             this.actUncomment.Update += new System.EventHandler(this.CanComment);
             // 

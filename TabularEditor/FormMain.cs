@@ -1800,6 +1800,26 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             if (daxQueryEditor?.CanComment == true) daxQueryEditor.Uncomment();
         }
 
+        private bool ToggleActiveEditorComment()
+        {
+            if (txtExpression.Focused)
+            {
+                txtExpression.ToggleLineComment("//");
+                return true;
+            }
+            if (txtAdvanced.Focused)
+            {
+                txtAdvanced.ToggleLineComment("//");
+                return true;
+            }
+            if (daxQueryEditor?.EditorContainsFocus == true)
+            {
+                daxQueryEditor.ToggleComment();
+                return true;
+            }
+            return false;
+        }
+
         private void actSaveToFolder_Execute(object sender, EventArgs e)
         {
             UI.File_SaveAs_ToFolder();
@@ -1921,6 +1941,12 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             {
                 EditorWordWrap.Toggle();
                 return true;
+            }
+
+            if (keyData == (Keys.Control | Keys.OemQuestion) || keyData == (Keys.Control | Keys.Divide))
+            {
+                if (ToggleActiveEditorComment())
+                    return true;
             }
 
             if (keyData == Keys.F5 && tabCodeEditors.SelectedTab == pgDaxScript)

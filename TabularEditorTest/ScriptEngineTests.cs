@@ -184,5 +184,32 @@ if (interpolated != ""Count=two"") throw new Exception(""Unexpected result"");
             Assert.IsFalse(TextServices.ExpressionParser.TryGetBracketReferenceAt(dax, dax.IndexOf("Ignored"), out _, out _));
             Assert.IsFalse(TextServices.ExpressionParser.TryGetBracketReferenceAt(dax, dax.IndexOf("Also Ignored"), out _, out _));
         }
+
+        [TestMethod]
+        public void TryGetBracketReferenceAtHandlesTrailingBracketEdgeEofAndSpecialTableNames()
+        {
+            var dax = "DIVIDE([Peso Cancelado], 'f-Notas.2026'[Valor Total])";
+
+            // Clicking right half of ']' before ',' maps to the comma index
+            var commaAfterBracket = dax.IndexOf("],") + 1;
+            Assert.IsTrue(TextServices.ExpressionParser.TryGetBracketReferenceAt(dax, commaAfterBracket, out var t1, out var o1));
+            Assert.IsNull(t1);
+            Assert.AreEqual("Peso Cancelado", o1);
+
+            // Clicking inside quoted table name with '-' and '.'
+            Assert.IsTrue(TextServices.ExpressionParser.TryGetBracketReferenceAt(dax, dax.IndexOf("f-Notas"), out var t2, out var o2));
+            Assert.AreEqual("f-Notas.2026", t2);
+            Assert.AreEqual("Valor Total", o2);
+
+            // Clicking right edge of ']' at EOF (position == text.Length)
+            var eofDax = "SUMX(Sales, [Receita])";
+            var justMeasure = "[Receita]";
+            Assert.IsTrue(TextServices.ExpressionParser.TryGetBracketReferenceAt(justMeasure, justMeasure.Length, out var t3, out var o3));
+            Assert.IsNull(t3);
+            Assert.AreEqual("Receita", o3);
+            Assert.IsTrue(TextServices.ExpressionParser.TryGetBracketReferenceAt(eofDax, eofDax.IndexOf("])") + 1, out var t4, out var o4));
+            Assert.IsNull(t4);
+            Assert.AreEqual("Receita", o4);
+        }
     }
 }

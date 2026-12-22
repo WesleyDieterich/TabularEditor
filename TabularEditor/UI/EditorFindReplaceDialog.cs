@@ -1,117 +1,190 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using ScintillaNET;
+using TabularEditor.UI.Extensions;
 
 namespace TabularEditor.UI
 {
-    internal sealed class EditorFindReplaceDialog : Form
+    internal sealed class EditorFindReplaceDialog : UserControl
     {
         private readonly ScintillaCodeEditor editor;
+        private readonly Panel findBoxHost;
         private readonly TextBox txtFind;
+        private readonly Panel replaceBoxHost;
         private readonly TextBox txtReplace;
-        private readonly Label lblReplace;
-        private readonly CheckBox chkMatchCase;
-        private readonly CheckBox chkWholeWord;
-        private readonly Button btnFindNext;
+        private readonly Button btnMatchCase;
+        private readonly Button btnWholeWord;
+        private readonly Label lblStatus;
         private readonly Button btnFindPrev;
+        private readonly Button btnFindNext;
+        private readonly Button btnClose;
         private readonly Button btnReplace;
         private readonly Button btnReplaceAll;
-        private readonly Label lblStatus;
+        private readonly ToolTip toolTip = new ToolTip();
+
+        private Control attachedParent;
         private bool replaceMode;
+        private bool matchCase;
+        private bool wholeWord;
 
         public EditorFindReplaceDialog(ScintillaCodeEditor editor)
         {
             this.editor = editor;
-            FormBorderStyle = FormBorderStyle.FixedToolWindow;
-            StartPosition = FormStartPosition.Manual;
-            ShowInTaskbar = false;
-            KeyPreview = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Visible = false;
+            TabStop = false;
             Font = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 9f);
 
-            var lblFind = new Label { Text = "Find:", AutoSize = true, Location = new Point(12, 15) };
-            txtFind = new TextBox { Location = new Point(78, 12), Width = 240 };
+            findBoxHost = new Panel { Padding = new Padding(1) };
+            txtFind = new TextBox { BorderStyle = BorderStyle.None };
+            findBoxHost.Controls.Add(txtFind);
 
-            lblReplace = new Label { Text = "Replace:", AutoSize = true, Location = new Point(12, 45) };
-            txtReplace = new TextBox { Location = new Point(78, 42), Width = 240 };
+            replaceBoxHost = new Panel { Padding = new Padding(1), Visible = false };
+            txtReplace = new TextBox { BorderStyle = BorderStyle.None };
+            replaceBoxHost.Controls.Add(txtReplace);
 
-            chkMatchCase = new CheckBox { Text = "Match case", AutoSize = true, Location = new Point(78, 72) };
-            chkWholeWord = new CheckBox { Text = "Whole word", AutoSize = true, Location = new Point(182, 72) };
+            btnMatchCase = CreateIconButton("Aa", "Match case");
+            btnWholeWord = CreateIconButton("W", "Match whole word");
+            lblStatus = new Label
+            {
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleRight
+            };
+            btnFindPrev = CreateIconButton("↑", "Previous match (Shift+Enter / Shift+F3)");
+            btnFindNext = CreateIconButton("↓", "Next match (Enter / F3)");
+            btnClose = CreateIconButton("×", "Close (Esc / Ctrl+F)");
 
-            btnFindNext = new Button { Text = "Find Next", Location = new Point(328, 10), Width = 92, Height = 26 };
-            btnFindPrev = new Button { Text = "Find Prev", Location = new Point(328, 40), Width = 92, Height = 26 };
-            btnReplace = new Button { Text = "Replace", Location = new Point(328, 70), Width = 92, Height = 26 };
-            btnReplaceAll = new Button { Text = "Replace All", Location = new Point(328, 100), Width = 92, Height = 26 };
+            btnReplace = CreateIconButton("Replace", "Replace current match");
+            btnReplace.Visible = false;
+            btnReplaceAll = CreateIconButton("All", "Replace all matches");
+            btnReplaceAll.Visible = false;
 
-            lblStatus = new Label { AutoSize = false, Location = new Point(12, 104), Size = new Size(306, 20) };
-
+            btnMatchCase.Click += (s, e) =>
+            {
+                matchCase = !matchCase;
+                UpdateToggleButtonStyle(btnMatchCase, matchCase);
+                UpdateMatchCount();
+                if (!string.IsNullOrEmpty(txtFind.Text)) Find(forward: true, fromCurrentSelection: true);
+            };
+            btnWholeWord.Click += (s, e) =>
+            {
+                wholeWord = !wholeWord;
+                UpdateToggleButtonStyle(btnWholeWord, wholeWord);
+                UpdateMatchCount();
+                if (!string.IsNullOrEmpty(txtFind.Text)) Find(forward: true, fromCurrentSelection: true);
+            };
             btnFindNext.Click += (s, e) => Find(forward: true);
             btnFindPrev.Click += (s, e) => Find(forward: false);
+            btnClose.Click += (s, e) => HideWidget();
             btnReplace.Click += (s, e) => ReplaceCurrent();
             btnReplaceAll.Click += (s, e) => ReplaceAll();
 
+            txtFind.TextChanged += (s, e) =>
+            {
+                UpdateMatchCount();
+                if (!string.IsNullOrEmpty(txtFind.Text))
+                    Find(forward: true, fromCurrentSelection: true);
+            };
+            txtFind.GotFocus += (s, e) => findBoxHost.Invalidate();
+            txtFind.LostFocus += (s, e) => findBoxHost.Invalidate();
+            txtReplace.GotFocus += (s, e) => replaceBoxHost.Invalidate();
+            txtReplace.LostFocus += (s, e) => replaceBoxHost.Invalidate();
+
+            findBoxHost.Paint += (s, e) => PaintInputBorder(findBoxHost, txtFind, e.Graphics);
+            replaceBoxHost.Paint += (s, e) => PaintInputBorder(replaceBoxHost, txtReplace, e.Graphics);
+            findBoxHost.Click += (s, e) => txtFind.Focus();
+            replaceBoxHost.Click += (s, e) => txtReplace.Focus();
+
             Controls.AddRange(new Control[]
             {
-                lblFind, txtFind, lblReplace, txtReplace,
-                chkMatchCase, chkWholeWord,
-                btnFindNext, btnFindPrev, btnReplace, btnReplaceAll, lblStatus
+                findBoxHost, btnMatchCase, btnWholeWord, lblStatus, btnFindPrev, btnFindNext, btnClose,
+                replaceBoxHost, btnReplace, btnReplaceAll
             });
 
-            AcceptButton = btnFindNext;
-            ClientSize = new Size(432, 136);
+            editor.SizeChanged += OnEditorBoundsChanged;
+            editor.LocationChanged += OnEditorBoundsChanged;
+            editor.ParentChanged += OnEditorParentChanged;
+            editor.VisibleChanged += OnEditorVisibleChanged;
 
-            KeyDown += (s, e) =>
+            Disposed += (s, e) =>
             {
-                if (e.KeyCode == Keys.Escape)
-                {
-                    e.Handled = true;
-                    Hide();
-                    editor.Focus();
-                }
-                else if (e.KeyCode == Keys.F3)
-                {
-                    e.Handled = true;
-                    Find(forward: !e.Shift);
-                }
+                editor.SizeChanged -= OnEditorBoundsChanged;
+                editor.LocationChanged -= OnEditorBoundsChanged;
+                editor.ParentChanged -= OnEditorParentChanged;
+                editor.VisibleChanged -= OnEditorVisibleChanged;
+                toolTip.Dispose();
             };
 
-            FormClosing += (s, e) =>
-            {
-                if (e.CloseReason == CloseReason.UserClosing)
-                {
-                    e.Cancel = true;
-                    Hide();
-                    editor.Focus();
-                }
-            };
-
+            AttachToEditorParent();
+            LayoutControls();
             ApplyTheme();
+        }
+
+        private Button CreateIconButton(string text, string tip)
+        {
+            var btn = new Button
+            {
+                Text = text,
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand,
+                TabStop = false,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Padding = Padding.Empty,
+                Margin = Padding.Empty
+            };
+            btn.FlatAppearance.BorderSize = 0;
+            toolTip.SetToolTip(btn, tip);
+            return btn;
+        }
+
+        private void AttachToEditorParent()
+        {
+            var parent = editor.Parent;
+            if (parent == null || ReferenceEquals(parent, attachedParent)) return;
+            if (attachedParent != null && !attachedParent.IsDisposed)
+                attachedParent.Controls.Remove(this);
+            attachedParent = parent;
+            parent.Controls.Add(this);
+            BringToFront();
+        }
+
+        private void OnEditorParentChanged(object sender, EventArgs e)
+        {
+            AttachToEditorParent();
+            RepositionInEditor();
+        }
+
+        private void OnEditorBoundsChanged(object sender, EventArgs e)
+        {
+            if (Visible) RepositionInEditor();
+        }
+
+        private void OnEditorVisibleChanged(object sender, EventArgs e)
+        {
+            if (!editor.Visible && Visible)
+                Visible = false;
+            else if (editor.Visible && Visible)
+                RepositionInEditor();
         }
 
         public void ShowFor(bool replaceMode)
         {
-            this.replaceMode = replaceMode && !editor.ReadOnly;
-            Text = this.replaceMode ? "Find and Replace" : "Find";
+            AttachToEditorParent();
+            var wantReplace = replaceMode && !editor.ReadOnly;
 
-            lblReplace.Visible = this.replaceMode;
-            txtReplace.Visible = this.replaceMode;
-            btnReplace.Visible = this.replaceMode;
-            btnReplaceAll.Visible = this.replaceMode;
+            // Pressing Ctrl+F while already open in Find mode (or Ctrl+H while open in Replace mode) toggles it closed
+            if (Visible && this.replaceMode == wantReplace)
+            {
+                HideWidget();
+                return;
+            }
 
-            if (this.replaceMode)
-            {
-                chkMatchCase.Location = new Point(78, 72);
-                chkWholeWord.Location = new Point(182, 72);
-                lblStatus.Location = new Point(12, 104);
-                ClientSize = new Size(432, 136);
-            }
-            else
-            {
-                chkMatchCase.Location = new Point(78, 44);
-                chkWholeWord.Location = new Point(182, 44);
-                lblStatus.Location = new Point(12, 74);
-                ClientSize = new Size(432, 102);
-            }
+            this.replaceMode = wantReplace;
+            replaceBoxHost.Visible = wantReplace;
+            btnReplace.Visible = wantReplace;
+            btnReplaceAll.Visible = wantReplace;
 
             if (editor.HasSelection)
             {
@@ -120,38 +193,220 @@ namespace TabularEditor.UI
                     txtFind.Text = sel;
             }
 
-            lblStatus.Text = string.Empty;
+            LayoutControls();
             ApplyTheme();
+            RepositionInEditor();
 
-            var owner = editor.FindForm();
-            if (!Visible)
-            {
-                if (owner != null)
-                {
-                    var topRight = editor.PointToScreen(new Point(editor.Width - Width - 16, 12));
-                    var area = Screen.FromControl(editor).WorkingArea;
-                    Location = new Point(
-                        Math.Max(area.Left, Math.Min(topRight.X, area.Right - Width)),
-                        Math.Max(area.Top, Math.Min(topRight.Y, area.Bottom - Height)));
-                    Show(owner);
-                }
-                else
-                {
-                    Show();
-                }
-            }
-            else
-            {
-                BringToFront();
-            }
-
+            Visible = true;
+            BringToFront();
+            UpdateMatchCount();
             txtFind.SelectAll();
             txtFind.Focus();
         }
 
+        public void HideWidget()
+        {
+            if (!Visible) return;
+            Visible = false;
+            if (!editor.IsDisposed && editor.CanFocus)
+                editor.Focus();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape)
+            {
+                HideWidget();
+                return true;
+            }
+            if (keyData == (Keys.Control | Keys.F))
+            {
+                ShowFor(replaceMode: false);
+                return true;
+            }
+            if (keyData == (Keys.Control | Keys.H))
+            {
+                ShowFor(replaceMode: true);
+                return true;
+            }
+            if (keyData == Keys.F3)
+            {
+                Find(forward: true);
+                return true;
+            }
+            if (keyData == (Keys.Shift | Keys.F3))
+            {
+                Find(forward: false);
+                return true;
+            }
+            if (keyData == Keys.Enter)
+            {
+                if (txtReplace.Focused) ReplaceCurrent();
+                else Find(forward: true);
+                return true;
+            }
+            if (keyData == (Keys.Shift | Keys.Enter))
+            {
+                Find(forward: false);
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void LayoutControls()
+        {
+            var scale = DeviceDpi / 96.0;
+            var pad = Math.Max(6, (int)Math.Round(6 * scale));
+            var gap = Math.Max(3, (int)Math.Round(4 * scale));
+            var rowH = Math.Max(24, (int)Math.Round(24 * scale));
+            var btnSz = rowH;
+            var inputW = Math.Max(160, (int)Math.Round(185 * scale));
+            var statusW = Math.Max(60, (int)Math.Round(68 * scale));
+
+            var x = pad;
+            var y = pad;
+
+            findBoxHost.SetBounds(x, y, inputW, rowH);
+            CenterTextBox(findBoxHost, txtFind);
+            x = findBoxHost.Right + gap;
+
+            var matchCaseW = Math.Max(btnSz + 6, TextRenderer.MeasureText(btnMatchCase.Text, Font).Width + 10);
+            btnMatchCase.SetBounds(x, y, matchCaseW, rowH);
+            x = btnMatchCase.Right + 2;
+
+            var wholeWordW = Math.Max(btnSz, TextRenderer.MeasureText(btnWholeWord.Text, Font).Width + 10);
+            btnWholeWord.SetBounds(x, y, wholeWordW, rowH);
+            x = btnWholeWord.Right + gap;
+
+            lblStatus.SetBounds(x, y, statusW, rowH);
+            x = lblStatus.Right + gap;
+
+            btnFindPrev.SetBounds(x, y, btnSz, rowH);
+            x = btnFindPrev.Right + 2;
+
+            btnFindNext.SetBounds(x, y, btnSz, rowH);
+            x = btnFindNext.Right + 2;
+
+            btnClose.SetBounds(x, y, btnSz, rowH);
+            var totalW = btnClose.Right + pad;
+            var totalH = y + rowH + pad;
+
+            if (replaceMode)
+            {
+                var y2 = y + rowH + Math.Max(5, (int)Math.Round(5 * scale));
+                replaceBoxHost.SetBounds(pad, y2, inputW, rowH);
+                CenterTextBox(replaceBoxHost, txtReplace);
+
+                var rx = replaceBoxHost.Right + gap;
+                var repW = Math.Max(58, (int)Math.Round(62 * scale));
+                var allW = Math.Max(36, (int)Math.Round(40 * scale));
+                btnReplace.SetBounds(rx, y2, repW, rowH);
+                btnReplaceAll.SetBounds(btnReplace.Right + gap, y2, allW, rowH);
+
+                totalH = y2 + rowH + pad;
+            }
+
+            Size = new Size(totalW, totalH);
+        }
+
+        private static void CenterTextBox(Panel host, TextBox box)
+        {
+            var padX = 6;
+            var th = box.PreferredHeight;
+            var ty = Math.Max(2, (host.Height - th) / 2);
+            box.SetBounds(padX, ty, Math.Max(20, host.Width - padX * 2), th);
+        }
+
+        private void RepositionInEditor()
+        {
+            if (editor.IsDisposed || attachedParent == null || attachedParent.IsDisposed) return;
+            var scrollbarMargin = SystemInformation.VerticalScrollBarWidth + 8;
+            var maxLeft = Math.Max(editor.Left + 6, editor.Right - Width - scrollbarMargin);
+            var top = editor.Top + 6;
+            Location = new Point(maxLeft, top);
+            BringToFront();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var dark = AppTheme.IsDark;
+            var bg = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            var border = AppTheme.DividerColor;
+
+            e.Graphics.Clear(bg);
+            using (var pen = new Pen(border))
+                e.Graphics.DrawRectangle(pen, 0, 0, Math.Max(0, Width - 1), Math.Max(0, Height - 1));
+        }
+
+        private void PaintInputBorder(Panel host, TextBox box, Graphics g)
+        {
+            var dark = AppTheme.IsDark;
+            var bg = dark ? AppTheme.Window : SystemColors.Window;
+            var border = box.Focused ? AppTheme.AccentColor : AppTheme.DividerColor;
+            g.Clear(bg);
+            using (var pen = new Pen(border))
+                g.DrawRectangle(pen, 0, 0, Math.Max(0, host.Width - 1), Math.Max(0, host.Height - 1));
+        }
+
         public void ApplyTheme()
         {
-            AppTheme.Apply(this);
+            var dark = AppTheme.IsDark;
+            BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+
+            var inputBg = dark ? AppTheme.Window : SystemColors.Window;
+            var inputFg = dark ? AppTheme.Text : SystemColors.WindowText;
+            findBoxHost.BackColor = inputBg;
+            txtFind.BackColor = inputBg;
+            txtFind.ForeColor = inputFg;
+            replaceBoxHost.BackColor = inputBg;
+            txtReplace.BackColor = inputBg;
+            txtReplace.ForeColor = inputFg;
+
+            txtFind.SetCueBanner("Find...");
+            txtReplace.SetCueBanner("Replace...");
+
+            lblStatus.BackColor = BackColor;
+            lblStatus.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+
+            StyleButton(btnFindPrev);
+            StyleButton(btnFindNext);
+            StyleButton(btnClose);
+            StyleButton(btnReplace);
+            StyleButton(btnReplaceAll);
+            UpdateToggleButtonStyle(btnMatchCase, matchCase);
+            UpdateToggleButtonStyle(btnWholeWord, wholeWord);
+
+            AppTheme.ApplyToolTip(toolTip);
+            Invalidate(true);
+        }
+
+        private void StyleButton(Button btn)
+        {
+            var dark = AppTheme.IsDark;
+            btn.BackColor = BackColor;
+            btn.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            btn.FlatAppearance.MouseOverBackColor = dark ? AppTheme.Raised : AppTheme.LightHover;
+            btn.FlatAppearance.MouseDownBackColor = dark ? AppTheme.Selection : AppTheme.LightSelection;
+            btn.FlatAppearance.BorderSize = 0;
+        }
+
+        private void UpdateToggleButtonStyle(Button btn, bool active)
+        {
+            var dark = AppTheme.IsDark;
+            if (active)
+            {
+                btn.BackColor = dark ? AppTheme.Selection : AppTheme.LightSelection;
+                btn.ForeColor = AppTheme.AccentColor;
+                btn.FlatAppearance.BorderSize = 1;
+                btn.FlatAppearance.BorderColor = AppTheme.AccentColor;
+                btn.FlatAppearance.MouseOverBackColor = btn.BackColor;
+                btn.FlatAppearance.MouseDownBackColor = btn.BackColor;
+            }
+            else
+            {
+                StyleButton(btn);
+            }
         }
 
         private SearchFlags CurrentFlags
@@ -159,13 +414,66 @@ namespace TabularEditor.UI
             get
             {
                 var flags = SearchFlags.None;
-                if (chkMatchCase.Checked) flags |= SearchFlags.MatchCase;
-                if (chkWholeWord.Checked) flags |= SearchFlags.WholeWord;
+                if (matchCase) flags |= SearchFlags.MatchCase;
+                if (wholeWord) flags |= SearchFlags.WholeWord;
                 return flags;
             }
         }
 
-        private bool Find(bool forward)
+        private void UpdateMatchCount(int activeMatchStart = -1)
+        {
+            var term = txtFind.Text;
+            if (string.IsNullOrEmpty(term))
+            {
+                lblStatus.Text = string.Empty;
+                lblStatus.ForeColor = AppTheme.IsDark ? AppTheme.Muted : AppTheme.LightMuted;
+                return;
+            }
+
+            var len = editor.TextLength;
+            if (len == 0)
+            {
+                SetNoMatchesStatus();
+                return;
+            }
+
+            var total = 0;
+            var currentIndex = 0;
+            var selStart = activeMatchStart >= 0 ? activeMatchStart : Math.Min(editor.SelectionStart, editor.SelectionEnd);
+
+            editor.SearchFlags = CurrentFlags;
+            var pos = 0;
+            while (pos <= len)
+            {
+                editor.TargetStart = pos;
+                editor.TargetEnd = len;
+                var found = editor.SearchInTarget(term);
+                if (found < 0) break;
+                total++;
+                if (found == selStart) currentIndex = total;
+                var next = Math.Max(found + 1, editor.TargetEnd);
+                if (next <= pos) break;
+                pos = next;
+            }
+
+            if (total == 0)
+            {
+                SetNoMatchesStatus();
+            }
+            else
+            {
+                lblStatus.ForeColor = AppTheme.IsDark ? AppTheme.Muted : AppTheme.LightMuted;
+                lblStatus.Text = currentIndex > 0 ? $"{currentIndex} of {total}" : $"{total} found";
+            }
+        }
+
+        private void SetNoMatchesStatus()
+        {
+            lblStatus.ForeColor = AppTheme.IsDark ? Color.FromArgb(240, 128, 128) : Color.FromArgb(196, 43, 28);
+            lblStatus.Text = "No results";
+        }
+
+        private bool Find(bool forward, bool fromCurrentSelection = false)
         {
             var term = txtFind.Text;
             if (string.IsNullOrEmpty(term)) return false;
@@ -174,14 +482,16 @@ namespace TabularEditor.UI
             var len = editor.TextLength;
             if (len == 0)
             {
-                lblStatus.Text = "No matches found.";
+                SetNoMatchesStatus();
                 return false;
             }
 
             int pos;
             if (forward)
             {
-                editor.TargetStart = Math.Max(editor.SelectionStart, editor.SelectionEnd);
+                editor.TargetStart = fromCurrentSelection
+                    ? Math.Min(editor.SelectionStart, editor.SelectionEnd)
+                    : Math.Max(editor.SelectionStart, editor.SelectionEnd);
                 editor.TargetEnd = len;
                 pos = editor.SearchInTarget(term);
                 if (pos < 0)
@@ -206,20 +516,21 @@ namespace TabularEditor.UI
 
             if (pos >= 0)
             {
-                editor.SetSelection(editor.TargetEnd, editor.TargetStart);
+                var foundStart = editor.TargetStart;
+                editor.SetSelection(editor.TargetEnd, foundStart);
                 editor.ScrollCaret();
-                lblStatus.Text = string.Empty;
+                UpdateMatchCount(foundStart);
                 return true;
             }
 
-            lblStatus.Text = "No matches found.";
+            SetNoMatchesStatus();
             return false;
         }
 
         private void ReplaceCurrent()
         {
             if (editor.ReadOnly || string.IsNullOrEmpty(txtFind.Text)) return;
-            var comparison = chkMatchCase.Checked ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            var comparison = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
             if (editor.HasSelection && string.Equals(editor.SelectedText, txtFind.Text, comparison))
             {
                 editor.ReplaceSelection(txtReplace.Text);
@@ -255,9 +566,15 @@ namespace TabularEditor.UI
                 editor.EndUndoAction();
             }
 
-            lblStatus.Text = count == 0
-                ? "No matches found."
-                : $"Replaced {count} occurrence{(count == 1 ? "" : "s")}.";
+            if (count == 0)
+            {
+                SetNoMatchesStatus();
+            }
+            else
+            {
+                lblStatus.ForeColor = AppTheme.IsDark ? AppTheme.Muted : AppTheme.LightMuted;
+                lblStatus.Text = $"{count} replaced";
+            }
         }
     }
 }

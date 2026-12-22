@@ -173,7 +173,7 @@ namespace TabularEditor.UI
             {
                 Keys.B, Keys.D, Keys.E, Keys.F, Keys.G, Keys.H, Keys.I, Keys.J, Keys.K,
                 Keys.L, Keys.M, Keys.N, Keys.O, Keys.P, Keys.Q, Keys.R, Keys.S, Keys.T,
-                Keys.U, Keys.W, Keys.Space
+                Keys.U, Keys.W, Keys.Space, Keys.OemQuestion, Keys.Divide
             };
             foreach (var k in keysToClear)
             {
@@ -286,6 +286,43 @@ namespace TabularEditor.UI
             var selected = SelectedText;
             if (!string.IsNullOrEmpty(selected) && ClipboardHelper.TrySetText(selected))
                 ReplaceSelection(string.Empty);
+        }
+
+        public void ToggleLineComment(string prefix = "//")
+        {
+            if (ReadOnly || string.IsNullOrEmpty(prefix)) return;
+            var startLine = LineFromPosition(Math.Min(SelectionStart, SelectionEnd));
+            var endPos = Math.Max(SelectionStart, SelectionEnd);
+            var endLine = LineFromPosition(endPos);
+            if (endLine > startLine && endPos == Lines[endLine].Position)
+                endLine--;
+
+            var hasNonEmptyLine = false;
+            var allNonEmptyCommented = true;
+            for (var i = startLine; i <= endLine; i++)
+            {
+                var lineText = Lines[i].Text;
+                var ws = 0;
+                while (ws < lineText.Length && (lineText[ws] == ' ' || lineText[ws] == '\t')) ws++;
+                var trimmedEnd = lineText.Length;
+                while (trimmedEnd > ws && (lineText[trimmedEnd - 1] == '\r' || lineText[trimmedEnd - 1] == '\n' || lineText[trimmedEnd - 1] == ' ' || lineText[trimmedEnd - 1] == '\t'))
+                    trimmedEnd--;
+
+                if (trimmedEnd == ws) continue;
+                hasNonEmptyLine = true;
+
+                if (ws + prefix.Length > lineText.Length ||
+                    string.Compare(lineText, ws, prefix, 0, prefix.Length, StringComparison.Ordinal) != 0)
+                {
+                    allNonEmptyCommented = false;
+                    break;
+                }
+            }
+
+            if (hasNonEmptyLine && allNonEmptyCommented)
+                RemoveLinePrefix(prefix);
+            else
+                InsertLinePrefix(prefix);
         }
 
         public void InsertLinePrefix(string prefix)
@@ -602,9 +639,27 @@ namespace TabularEditor.UI
             editorContextMenu.Items.Clear();
 
             var clientPoint = PointToClient(Control.MousePosition);
-            var charPos = IsHandleCreated && ClientRectangle.Contains(clientPoint)
-                ? CharPositionFromPointClose(clientPoint.X, clientPoint.Y)
-                : CurrentPosition;
+            int charPos;
+            if (IsHandleCreated && ClientRectangle.Contains(clientPoint))
+            {
+                charPos = CharPositionFromPointClose(clientPoint.X, clientPoint.Y);
+                if (charPos < 0 && TextLength > 0)
+                {
+                    var nearPos = CharPositionFromPoint(clientPoint.X, clientPoint.Y);
+                    if (nearPos >= 0)
+                    {
+                        var px = PointXFromPosition(nearPos);
+                        var py = PointYFromPosition(nearPos);
+                        var lineHeight = Math.Max(16, Lines[LineFromPosition(nearPos)].Height);
+                        if (Math.Abs(clientPoint.X - px) <= 14 && clientPoint.Y >= py && clientPoint.Y <= py + lineHeight)
+                            charPos = nearPos;
+                    }
+                }
+            }
+            else
+            {
+                charPos = CurrentPosition;
+            }
 
             EditorContextMenuOpening?.Invoke(this, new EditorContextMenuOpeningEventArgs(editorContextMenu, clientPoint, charPos));
             if (editorContextMenu.Items.Count > 0)
