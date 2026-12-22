@@ -35,6 +35,16 @@ namespace TabularEditor.UIServices
             return AvailableVersion;
         }
 
+        public static Task<VersionCheckResult> CheckAsync()
+        {
+            return Task.Run(() =>
+            {
+                var result = InternalCheck(displayErrors: false);
+                AvailableVersion = result;
+                return result;
+            });
+        }
+
         private static VersionCheckResult InternalCheck(bool displayErrors)
         {
             try

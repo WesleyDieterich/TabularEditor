@@ -580,11 +580,30 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
         {
             try
             {
-                if (await powerBiService.TryRestoreSessionAsync())
+                if (await System.Threading.Tasks.Task.Run(() => powerBiService.TryRestoreSessionAsync()))
                 {
                     if (IsDisposed) return;
                     UpdatePowerBiAuthUI();
                     await powerBiBrowser.LoadWorkspacesAsync();
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private async System.Threading.Tasks.Task CheckForUpdatesOnStartupAsync()
+        {
+            try
+            {
+                var result = await UpdateService.CheckAsync();
+                if (IsDisposed || !IsHandleCreated) return;
+                if (result.UpdateAvailable(Preferences.Current.SkipPatchUpdates))
+                {
+                    var res = AppMessageBox.Show(this,
+                        "A new version of Tabular Editor is available. Would you like to open the download page now?\n\nYou can disable this check under File > Preferences.",
+                        "Tabular Editor update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                    if (res == DialogResult.Yes) UpdateService.OpenDownloadPage();
                 }
             }
             catch
@@ -1711,13 +1730,9 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 Preferences.Current.Save();
             }
 
-            if(Preferences.Current.CheckForUpdates && !Policies.Instance.DisableUpdates)
+            if (Preferences.Current.CheckForUpdates && !Policies.Instance.DisableUpdates)
             {
-                if(UpdateService.Check(false).UpdateAvailable(Preferences.Current.SkipPatchUpdates))
-                {
-                    var res = AppMessageBox.Show(this, "A new version of Tabular Editor is available. Would you like to open the download page now?\n\nYou can disable this check under File > Preferences.", "Tabular Editor update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
-                    if (res == DialogResult.Yes) UpdateService.OpenDownloadPage();
-                }
+                _ = CheckForUpdatesOnStartupAsync();
             }
 
             // Auto-load the file specified as command line arguments:

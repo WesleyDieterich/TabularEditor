@@ -118,7 +118,8 @@ Download: https://docs.microsoft.com/en-us/azure/analysis-services/analysis-serv
 
             foreach (var dll in Directory.EnumerateFiles(AppDomain.CurrentDomain.BaseDirectory, "*.dll"))
             {
-                if (dependencyNames.Contains(Path.GetFileNameWithoutExtension(dll))) continue;
+                var fileName = Path.GetFileNameWithoutExtension(dll);
+                if (dependencyNames.Contains(fileName) || IsShippedLibraryDll(fileName)) continue;
 
                 try
                 {
@@ -145,6 +146,19 @@ Download: https://docs.microsoft.com/en-us/azure/analysis-services/analysis-serv
             }
 
             return pluginAssemblies;
+        }
+
+        private static bool IsShippedLibraryDll(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return true;
+            return name.StartsWith("System.", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("msalruntime", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("Newtonsoft.", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("Antlr4.", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("netstandard", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ScintillaNET", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("Crad.", StringComparison.OrdinalIgnoreCase);
         }
 
         public static List<ITabularEditorPlugin> Plugins = new List<ITabularEditorPlugin>();
