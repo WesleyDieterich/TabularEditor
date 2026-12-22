@@ -1,25 +1,64 @@
 ﻿using System;
-using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Microsoft.Win32;
+using Newtonsoft.Json.Linq;
 using TabularEditor.UI;
 
 namespace TabularEditor.UIServices
 {
+    public sealed class ReleaseUpdateInfo
+    {
+        public string TagName { get; set; }
+        public string VersionLabel { get; set; }
+        public string HtmlUrl { get; set; }
+        public string MsiDownloadUrl { get; set; }
+        public string MsiFileName { get; set; }
+        public string MsiExpectedSha256 { get; set; }
+        public string ZipDownloadUrl { get; set; }
+        public string ZipFileName { get; set; }
+        public string ZipExpectedSha256 { get; set; }
+
+        public bool HasDownloadablePackage =>
+            !string.IsNullOrEmpty(MsiDownloadUrl) || !string.IsNullOrEmpty(ZipDownloadUrl);
+    }
+
     public static class UpdateService
     {
         public const string VERSION_MANIFEST_URL = "https://raw.githubusercontent.com/WesleyDieterich/TabularEditor/master/TabularEditor/version.txt";
         public const string DOWNLOAD_UPDATE_URL = "https://github.com/WesleyDieterich/TabularEditor/releases/latest";
+        public const string LATEST_RELEASE_API_URL = "https://api.github.com/repos/WesleyDieterich/TabularEditor/releases/latest";
 
         public static Version CurrentBuild { get; } = typeof(UpdateService).Assembly.GetName().Version;
         public static string CurrentVersion { get; } = typeof(UpdateService).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? CurrentBuild.ToString();
         public static Version AvailableBuild { get; private set; } = null;
         public static VersionCheckResult AvailableVersion { get; private set; } = VersionCheckResult.NoNewVersion;
+
+        private static readonly HttpClient UpdateHttp = CreateHttpClient();
+
+        private static HttpClient CreateHttpClient()
+        {
+            var handler = new HttpClientHandler
+            {
+                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+            };
+            var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) };
+            var ver = string.IsNullOrWhiteSpace(CurrentVersion) ? "1.0" : CurrentVersion.Trim();
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("TabularEditor/" + ver);
+            client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+            return client;
+        }
 
         /// <summary>
         /// Checks online to see if an updated version is available.
@@ -56,9 +95,9 @@ namespace TabularEditor.UIServices
 
                 using (var response = wr.GetResponse())
                 {
-                    using (var reader = new System.IO.StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                    using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
                     {
-                        var availableBuildString = reader.ReadToEnd();
+                        var availableBuildString = reader.ReadToEnd().Trim();
                         AvailableBuild = Version.Parse(availableBuildString);
 
                         return CurrentBuild.DetermineUpdate(AvailableBuild);
@@ -67,14 +106,293 @@ namespace TabularEditor.UIServices
             }
             catch (Exception ex)
             {
-                if(displayErrors) AppMessageBox.Show(ex.Message, "Unable to check for updated versions", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (displayErrors) AppMessageBox.Show(ex.Message, "Unable to check for updated versions", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return VersionCheckResult.Unknown;
             }
         }
 
+        public static async Task<ReleaseUpdateInfo> FetchLatestReleaseAsync(CancellationToken ct = default)
+        {
+            using (var resp = await UpdateHttp.GetAsync(LATEST_RELEASE_API_URL, ct).ConfigureAwait(false))
+            {
+                resp.EnsureSuccessStatusCode();
+                var json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                return ParseReleaseJson(json);
+            }
+        }
+
+        internal static ReleaseUpdateInfo ParseReleaseJson(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            var obj = JObject.Parse(json);
+            var tag = obj["tag_name"]?.Value<string>() ?? string.Empty;
+            var body = obj["body"]?.Value<string>() ?? string.Empty;
+            var htmlUrl = obj["html_url"]?.Value<string>() ?? DOWNLOAD_UPDATE_URL;
+
+            var info = new ReleaseUpdateInfo
+            {
+                TagName = tag,
+                VersionLabel = tag.TrimStart('v', 'V'),
+                HtmlUrl = htmlUrl
+            };
+
+            var assets = obj["assets"] as JArray;
+            if (assets != null)
+            {
+                foreach (var asset in assets.OfType<JObject>())
+                {
+                    var name = asset["name"]?.Value<string>() ?? string.Empty;
+                    var url = asset["browser_download_url"]?.Value<string>() ?? string.Empty;
+                    if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(url)) continue;
+
+                    if (name.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (string.IsNullOrEmpty(info.MsiDownloadUrl) || name.IndexOf("Installer", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            info.MsiFileName = name;
+                            info.MsiDownloadUrl = url;
+                            info.MsiExpectedSha256 = ExtractSha256ForAsset(body, name);
+                        }
+                    }
+                    else if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (string.IsNullOrEmpty(info.ZipDownloadUrl) || name.IndexOf("Portable", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            info.ZipFileName = name;
+                            info.ZipDownloadUrl = url;
+                            info.ZipExpectedSha256 = ExtractSha256ForAsset(body, name);
+                        }
+                    }
+                }
+            }
+
+            return info;
+        }
+
+        private static string ExtractSha256ForAsset(string releaseBody, string fileName)
+        {
+            if (string.IsNullOrWhiteSpace(releaseBody) || string.IsNullOrWhiteSpace(fileName))
+                return null;
+
+            var idx = releaseBody.IndexOf(fileName, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return null;
+
+            var window = releaseBody.Substring(idx, Math.Min(releaseBody.Length - idx, 320));
+            var match = Regex.Match(window, @"SHA-?256\s*:\s*`?([0-9A-Fa-f]{64})`?", RegexOptions.IgnoreCase);
+            return match.Success ? match.Groups[1].Value.ToUpperInvariant() : null;
+        }
+
+        public static bool IsMsiInstallation()
+        {
+            try
+            {
+                var currentDir = NormalizePath(AppDomain.CurrentDomain.BaseDirectory);
+                foreach (var root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+                {
+                    foreach (var subPath in new[]
+                    {
+                        @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                        @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
+                    })
+                    {
+                        using (var key = root.OpenSubKey(subPath))
+                        {
+                            if (key == null) continue;
+                            foreach (var name in key.GetSubKeyNames())
+                            {
+                                using (var appKey = key.OpenSubKey(name))
+                                {
+                                    if (appKey == null) continue;
+                                    var displayName = appKey.GetValue("DisplayName") as string;
+                                    if (!string.Equals(displayName, "Tabular Editor", StringComparison.OrdinalIgnoreCase))
+                                        continue;
+                                    var uninstall = appKey.GetValue("UninstallString") as string ?? string.Empty;
+                                    if (uninstall.IndexOf("MsiExec", StringComparison.OrdinalIgnoreCase) < 0)
+                                        continue;
+
+                                    var installLoc = NormalizePath(appKey.GetValue("InstallLocation") as string);
+                                    if (string.IsNullOrEmpty(installLoc) ||
+                                        string.Equals(installLoc, currentDir, StringComparison.OrdinalIgnoreCase))
+                                        return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
+        private static string NormalizePath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return string.Empty;
+            try
+            {
+                return Path.GetFullPath(path).TrimEnd('\\', '/');
+            }
+            catch
+            {
+                return path.Trim().TrimEnd('\\', '/');
+            }
+        }
+
+        public static async Task<(string PackagePath, bool IsMsi)> DownloadUpdateAsync(
+            ReleaseUpdateInfo release,
+            IProgress<int> progress = null,
+            CancellationToken ct = default)
+        {
+            if (release == null || !release.HasDownloadablePackage)
+                throw new InvalidOperationException("No downloadable update package was found in the latest release.");
+
+            var preferMsi = IsMsiInstallation();
+            var useMsi = (preferMsi && !string.IsNullOrEmpty(release.MsiDownloadUrl))
+                || string.IsNullOrEmpty(release.ZipDownloadUrl);
+
+            var downloadUrl = useMsi ? release.MsiDownloadUrl : release.ZipDownloadUrl;
+            var fileName = useMsi ? release.MsiFileName : release.ZipFileName;
+            var expectedHash = useMsi ? release.MsiExpectedSha256 : release.ZipExpectedSha256;
+
+            var updateDir = Path.Combine(Path.GetTempPath(), "TabularEditorUpdate");
+            Directory.CreateDirectory(updateDir);
+            var targetPath = Path.Combine(updateDir, fileName);
+            var tempPath = targetPath + ".download";
+
+            try
+            {
+                using (var resp = await UpdateHttp.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                {
+                    resp.EnsureSuccessStatusCode();
+                    var totalBytes = resp.Content.Headers.ContentLength ?? -1L;
+
+                    using (var src = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    using (var dst = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                    {
+                        var buffer = new byte[81920];
+                        long totalRead = 0;
+                        int lastPct = -1;
+                        int read;
+                        while ((read = await src.ReadAsync(buffer, 0, buffer.Length, ct).ConfigureAwait(false)) > 0)
+                        {
+                            await dst.WriteAsync(buffer, 0, read, ct).ConfigureAwait(false);
+                            totalRead += read;
+                            if (totalBytes > 0)
+                            {
+                                var pct = (int)Math.Min(100, (totalRead * 100L) / totalBytes);
+                                if (pct != lastPct)
+                                {
+                                    lastPct = pct;
+                                    progress?.Report(pct);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(expectedHash))
+                {
+                    var actualHash = ComputeSha256(tempPath);
+                    if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("Downloaded update failed SHA-256 integrity verification.");
+                }
+
+                if (File.Exists(targetPath)) File.Delete(targetPath);
+                File.Move(tempPath, targetPath);
+                progress?.Report(100);
+                return (targetPath, useMsi);
+            }
+            catch
+            {
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                throw;
+            }
+        }
+
+        private static string ComputeSha256(string filePath)
+        {
+            using (var sha = SHA256.Create())
+            using (var stream = File.OpenRead(filePath))
+            {
+                var hash = sha.ComputeHash(stream);
+                var sb = new StringBuilder(hash.Length * 2);
+                foreach (var b in hash) sb.Append(b.ToString("X2"));
+                return sb.ToString();
+            }
+        }
+
+        public static void LaunchSilentUpdater(string packagePath, bool isMsi)
+        {
+            if (string.IsNullOrEmpty(packagePath) || !File.Exists(packagePath))
+                throw new FileNotFoundException("Update package not found.", packagePath);
+
+            var pid = Process.GetCurrentProcess().Id;
+            var exePath = Application.ExecutablePath;
+            var appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
+            var scriptPath = Path.Combine(Path.GetDirectoryName(packagePath), "apply-update.ps1");
+
+            var escPkg = packagePath.Replace("'", "''");
+            var escExe = exePath.Replace("'", "''");
+            var escDir = appDir.Replace("'", "''");
+            var escScript = scriptPath.Replace("'", "''");
+
+            var script = isMsi
+                ? $@"$ErrorActionPreference = 'SilentlyContinue'
+for ($i = 0; $i -lt 60; $i++) {{
+    if (-not (Get-Process -Id {pid} -ErrorAction SilentlyContinue)) {{ break }}
+    Start-Sleep -Milliseconds 500
+}}
+Start-Sleep -Milliseconds 300
+$p = Start-Process -FilePath 'msiexec.exe' -ArgumentList '/i', '{escPkg}', '/qn', '/norestart' -Wait -PassThru
+if (Test-Path '{escExe}') {{
+    Start-Process -FilePath '{escExe}'
+}}
+Remove-Item -LiteralPath '{escPkg}' -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath '{escScript}' -Force -ErrorAction SilentlyContinue
+"
+                : $@"$ErrorActionPreference = 'SilentlyContinue'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+for ($i = 0; $i -lt 60; $i++) {{
+    if (-not (Get-Process -Id {pid} -ErrorAction SilentlyContinue)) {{ break }}
+    Start-Sleep -Milliseconds 500
+}}
+Start-Sleep -Milliseconds 300
+$zip = [System.IO.Compression.ZipFile]::OpenRead('{escPkg}')
+try {{
+    foreach ($entry in $zip.Entries) {{
+        if ([string]::IsNullOrEmpty($entry.Name)) {{ continue }}
+        $dest = Join-Path '{escDir}' $entry.FullName
+        $destDir = Split-Path -Parent $dest
+        if (-not (Test-Path $destDir)) {{ New-Item -ItemType Directory -Path $destDir -Force | Out-Null }}
+        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)
+    }}
+}} finally {{
+    $zip.Dispose()
+}}
+if (Test-Path '{escExe}') {{
+    Start-Process -FilePath '{escExe}'
+}}
+Remove-Item -LiteralPath '{escPkg}' -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath '{escScript}' -Force -ErrorAction SilentlyContinue
+";
+
+            File.WriteAllText(scriptPath, script, Encoding.UTF8);
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+            Process.Start(psi);
+        }
+
         public static void OpenDownloadPage()
         {
-            System.Diagnostics.Process.Start(DOWNLOAD_UPDATE_URL);
+            Process.Start(DOWNLOAD_UPDATE_URL);
         }
     }
 
@@ -91,13 +409,10 @@ namespace TabularEditor.UIServices
     {
         public static bool UpdateAvailable(this VersionCheckResult result, bool skipPatchUpdates = false)
         {
-            switch(result)
+            switch (result)
             {
                 case VersionCheckResult.PatchAvailable:
-                    if (skipPatchUpdates)
-                        return false;
-                    else
-                        return true;
+                    return !skipPatchUpdates;
                 case VersionCheckResult.MinorAvailable:
                 case VersionCheckResult.MajorAvailable:
                     return true;
@@ -105,8 +420,6 @@ namespace TabularEditor.UIServices
                     return false;
             }
         }
-
-
 
         internal static VersionCheckResult DetermineUpdate(this Version current, Version available)
         {

@@ -54,6 +54,7 @@ namespace TabularEditor.UI
         User,
         SignOut,
         Refresh,
+        Update,
         // Model tree icons
         Folder,
         FolderOpen,
@@ -357,6 +358,14 @@ namespace TabularEditor.UI
                     {
                         g.DrawLine(pen, 8f, 3.2f, 8f, 12.8f);
                         g.DrawLine(pen, 3.2f, 8f, 12.8f, 8f);
+                    }
+                    break;
+                case IconKind.Update:
+                    using (var pen = Stroke(p.Green, 1.4f))
+                    {
+                        g.DrawEllipse(pen, 2.2f, 2.2f, 11.6f, 11.6f);
+                        g.DrawLine(pen, 8f, 4.8f, 8f, 10.6f);
+                        g.DrawLines(pen, new[] { new PointF(5.6f, 8.4f), new PointF(8f, 10.9f), new PointF(10.4f, 8.4f) });
                     }
                     break;
                 case IconKind.Filter:

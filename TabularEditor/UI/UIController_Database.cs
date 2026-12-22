@@ -364,6 +364,24 @@ namespace TabularEditor.UI
             }
         }
 
+        private void CompleteModelRefreshOnUI()
+        {
+            Handler.Tree.BeginUpdate();
+            Handler.Tree.RebuildFolderCache();
+            Handler.Tree.EndUpdate();
+            Handler.Tree.OnStructureChanged();
+
+            ReloadOpenExpressionTabsFromModel();
+            CaptureBaseModelSnapshot();
+            VersionHistory.OnExternalRefresh(Handler);
+            UI.FormMain.NotifyModelRefreshed();
+            UI.TreeView.Refresh();
+            UI.PropertyGrid.SelectedObject = null;
+            UI.PropertyGrid.Refresh();
+            UpdateUIText();
+            FormMain.Singleton?.UpdateSaveActionVisual(force: true);
+        }
+
         private void Handler_OnExternalChange(object sender, ExternalChangeEventArgs e)
         {
             if (UI.FormMain.IsDisposed) return;
@@ -375,11 +393,8 @@ namespace TabularEditor.UI
                         MessageBoxButtons.YesNo, MessageBoxIcon.Information);
                     if (result != DialogResult.Yes) return;
                 }
-                Handler.RefreshTom();
-                ReloadOpenExpressionTabsFromModel();
-                CaptureBaseModelSnapshot();
-                VersionHistory.OnExternalRefresh(Handler);
-                UpdateUIText();
+                Handler.RefreshTom(notifyTree: false);
+                CompleteModelRefreshOnUI();
             }));
         }
 
@@ -410,14 +425,8 @@ namespace TabularEditor.UI
             try
             {
                 UI.StatusLabel.Text = "Reloading model from service...";
-                await Task.Run(() => Handler.RefreshTom());
-                ReloadOpenExpressionTabsFromModel();
-                CaptureBaseModelSnapshot();
-                VersionHistory.OnExternalRefresh(Handler);
-                UI.TreeView.Refresh();
-                UI.PropertyGrid.Refresh();
-                UpdateUIText();
-                FormMain.Singleton?.UpdateSaveActionVisual(force: true);
+                await Task.Run(() => Handler.RefreshTom(notifyTree: false));
+                CompleteModelRefreshOnUI();
                 UI.StatusLabel.Text = "Reloaded model from service.";
             }
             catch (Exception ex)
@@ -525,11 +534,9 @@ namespace TabularEditor.UI
                                 "Reload from Service", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
                             if (confirmReload == DialogResult.Yes)
                             {
-                                Handler.RefreshTom();
-                                ReloadOpenExpressionTabsFromModel();
-                                CaptureBaseModelSnapshot();
-                                VersionHistory.OnExternalRefresh(Handler);
-                                UpdateUIText();
+                                UI.StatusLabel.Text = "Reloading model from service...";
+                                await Task.Run(() => Handler.RefreshTom(notifyTree: false));
+                                CompleteModelRefreshOnUI();
                                 UI.StatusLabel.Text = "Reloaded model from service.";
                             }
                             return;
@@ -567,11 +574,13 @@ namespace TabularEditor.UI
                     if (syncAfterSave)
                     {
                         UI.StatusLabel.Text = "Syncing external changes from service...";
-                        await Task.Run(() => Handler.RefreshTom());
-                        ReloadOpenExpressionTabsFromModel();
-                        VersionHistory.OnExternalRefresh(Handler);
+                        await Task.Run(() => Handler.RefreshTom(notifyTree: false));
+                        CompleteModelRefreshOnUI();
                     }
-                    CaptureBaseModelSnapshot();
+                    else
+                    {
+                        CaptureBaseModelSnapshot();
+                    }
                 }
                 catch (Exception e)
                 {

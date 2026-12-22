@@ -51,6 +51,12 @@ namespace TabularEditor
         private ToolStripButton btnSignIn;
         private ToolStripLabel lblSignedInUser;
         private ToolStripButton btnSignOut;
+        private ToolStripButton btnUpdateAvailable;
+        private ReleaseUpdateInfo availableReleaseInfo;
+        private string downloadedUpdatePath;
+        private bool downloadedUpdateIsMsi;
+        private bool isDownloadingUpdate;
+        private bool bypassCloseConfirmForUpdate;
         private ToolStripButton btnPendingChanges;
         private ToolStripButton btnReloadFromService;
         private ToolStripButton btnCancelModelLoad;
@@ -470,6 +476,16 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             ApplyPendingTabReset(tabCodeEditors.SelectedTab);
         }
 
+        internal void NotifyModelRefreshed()
+        {
+            pendingModelResetTabs.Add(pgPivot);
+            pendingModelResetTabs.Add(pgModelDiagram);
+            pendingModelResetTabs.Add(pgLineage);
+            ApplyPendingTabReset(tabCodeEditors.SelectedTab);
+            if (tabCodeEditors.SelectedTab == pgModelOverview)
+                modelOverview.OnTabActivated();
+        }
+
         private void ApplyPendingTabReset(TabPage tab)
         {
             if (tab == null || !pendingModelResetTabs.Remove(tab)) return;
@@ -534,6 +550,11 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             if (btnSignIn != null) btnSignIn.Image = ModernIcons.Get(IconKind.User, iconSize);
             if (lblSignedInUser != null) lblSignedInUser.Image = ModernIcons.Get(IconKind.User, iconSize);
             if (btnSignOut != null) btnSignOut.Image = ModernIcons.Get(IconKind.SignOut, iconSize);
+            if (btnUpdateAvailable != null)
+            {
+                btnUpdateAvailable.Image = ModernIcons.Get(IconKind.Update, iconSize);
+                btnUpdateAvailable.ForeColor = AppTheme.IsDark ? Color.FromArgb(118, 212, 132) : Color.FromArgb(16, 124, 16);
+            }
 
             tvModel.Invalidate();
         }
@@ -565,10 +586,20 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             };
             btnSignIn.Click += async (sender, args) => await SignInPowerBiAsync();
 
+            btnUpdateAvailable = new ToolStripButton("Update available")
+            {
+                Alignment = ToolStripItemAlignment.Right,
+                DisplayStyle = ToolStripItemDisplayStyle.ImageAndText,
+                ToolTipText = "A new version of Tabular Editor is available. Click to download and install.",
+                Visible = false
+            };
+            btnUpdateAvailable.Click += async (sender, args) => await HandleUpdateButtonClickAsync();
+
             toolStrip2.Items.Add(sepAuth);
             toolStrip2.Items.Add(btnSignOut);
             toolStrip2.Items.Add(lblSignedInUser);
             toolStrip2.Items.Add(btnSignIn);
+            toolStrip2.Items.Add(btnUpdateAvailable);
 
             powerBiBrowser.Font = Font;
             splitContainer1.Panel1.Controls.Add(powerBiBrowser);
@@ -598,16 +629,133 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             {
                 var result = await UpdateService.CheckAsync();
                 if (IsDisposed || !IsHandleCreated) return;
-                if (result.UpdateAvailable(Preferences.Current.SkipPatchUpdates))
+                if (!result.UpdateAvailable(Preferences.Current.SkipPatchUpdates)) return;
+
+                ReleaseUpdateInfo release = null;
+                try
                 {
-                    var res = AppMessageBox.Show(this,
-                        "A new version of Tabular Editor is available. Would you like to open the download page now?\n\nYou can disable this check under File > Preferences.",
-                        "Tabular Editor update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
-                    if (res == DialogResult.Yes) UpdateService.OpenDownloadPage();
+                    release = await UpdateService.FetchLatestReleaseAsync();
                 }
+                catch
+                {
+                }
+                if (IsDisposed || !IsHandleCreated) return;
+
+                availableReleaseInfo = release;
+                var label = !string.IsNullOrWhiteSpace(release?.VersionLabel)
+                    ? $"Update v{release.VersionLabel}"
+                    : "Update available";
+                btnUpdateAvailable.Text = label;
+                btnUpdateAvailable.ToolTipText = !string.IsNullOrWhiteSpace(release?.VersionLabel)
+                    ? $"Tabular Editor {release.VersionLabel} is available. Click to download and install silently."
+                    : "A new version of Tabular Editor is available. Click to download and install.";
+                btnUpdateAvailable.Visible = true;
             }
             catch
             {
+            }
+        }
+
+        private async System.Threading.Tasks.Task HandleUpdateButtonClickAsync()
+        {
+            if (isDownloadingUpdate) return;
+
+            if (!string.IsNullOrEmpty(downloadedUpdatePath) && File.Exists(downloadedUpdatePath))
+            {
+                ApplyDownloadedUpdateAndRestart();
+                return;
+            }
+
+            isDownloadingUpdate = true;
+            btnUpdateAvailable.Enabled = false;
+            btnUpdateAvailable.Text = "Downloading update…";
+            try
+            {
+                if (availableReleaseInfo == null)
+                    availableReleaseInfo = await UpdateService.FetchLatestReleaseAsync();
+
+                if (availableReleaseInfo == null || !availableReleaseInfo.HasDownloadablePackage)
+                {
+                    var open = AppMessageBox.Show(this,
+                        "Could not locate an automatic installer package for the latest release. Open the download page instead?",
+                        "Update Tabular Editor", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                    if (open == DialogResult.Yes) UpdateService.OpenDownloadPage();
+                    return;
+                }
+
+                var progress = new Progress<int>(pct =>
+                {
+                    if (!IsDisposed && btnUpdateAvailable != null)
+                        btnUpdateAvailable.Text = $"Downloading… {pct}%";
+                });
+
+                var (pkgPath, isMsi) = await UpdateService.DownloadUpdateAsync(availableReleaseInfo, progress);
+                if (IsDisposed) return;
+
+                downloadedUpdatePath = pkgPath;
+                downloadedUpdateIsMsi = isMsi;
+
+                var verText = !string.IsNullOrWhiteSpace(availableReleaseInfo.VersionLabel)
+                    ? $"v{availableReleaseInfo.VersionLabel}"
+                    : "The new version";
+
+                btnUpdateAvailable.Text = "Restart to Update";
+                btnUpdateAvailable.ToolTipText = $"Tabular Editor {verText} is ready. Click to restart and finish installing.";
+                btnUpdateAvailable.Enabled = true;
+
+                var restart = AppMessageBox.Show(this,
+                    $"Tabular Editor {verText} has been downloaded.\n\nThe update will be installed silently and take effect after restarting the app. Restart now?",
+                    "Update Ready", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                if (restart == DialogResult.Yes)
+                {
+                    ApplyDownloadedUpdateAndRestart();
+                }
+            }
+            catch (Exception ex)
+            {
+                if (IsDisposed) return;
+                var label = !string.IsNullOrWhiteSpace(availableReleaseInfo?.VersionLabel)
+                    ? $"Update v{availableReleaseInfo.VersionLabel}"
+                    : "Update available";
+                btnUpdateAvailable.Text = label;
+                btnUpdateAvailable.Enabled = true;
+                var open = AppMessageBox.Show(this,
+                    $"Could not download the update automatically:\n\n{ex.Message}\n\nWould you like to open the GitHub releases page instead?",
+                    "Update Failed", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (open == DialogResult.Yes) UpdateService.OpenDownloadPage();
+            }
+            finally
+            {
+                isDownloadingUpdate = false;
+                if (!IsDisposed && btnUpdateAvailable != null)
+                    btnUpdateAvailable.Enabled = true;
+            }
+        }
+
+        private void ApplyDownloadedUpdateAndRestart()
+        {
+            if (string.IsNullOrEmpty(downloadedUpdatePath) || !File.Exists(downloadedUpdatePath)) return;
+
+            if (UI.CancelDiscardingExpressionDrafts()) return;
+            if (UI.Handler != null && UI.Handler.HasUnsavedChanges)
+            {
+                var res = AppMessageBox.Show(this,
+                    "You have unsaved changes in the current model. Restart and install the update anyway (unsaved changes will be lost)?",
+                    "Unsaved changes in the model", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (res != DialogResult.Yes) return;
+            }
+
+            try
+            {
+                UpdateService.LaunchSilentUpdater(downloadedUpdatePath, downloadedUpdateIsMsi);
+                bypassCloseConfirmForUpdate = true;
+                Application.Exit();
+            }
+            catch (Exception ex)
+            {
+                bypassCloseConfirmForUpdate = false;
+                AppMessageBox.Show(this, "Could not launch the silent updater:\n\n" + ex.Message,
+                    "Update Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -1275,6 +1423,11 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private void FormMain_FormClosing(object sender, FormClosingEventArgs e)
         {
+            if (bypassCloseConfirmForUpdate)
+            {
+                SaveWindowPlacement();
+                return;
+            }
             if (UI.CancelDiscardingExpressionDrafts())
             {
                 e.Cancel = true;

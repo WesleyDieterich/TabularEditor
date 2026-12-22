@@ -221,20 +221,52 @@ namespace TabularEditor.TOMWrapper
 
         private bool skipEvent = false;
 
-        public void RefreshTom()
+        public void RefreshTom(bool notifyTree = true)
         {
-            database.Model.Sync(new TOM.SyncOptions { DiscardLocalChanges = true });
-            database.Refresh();
+            KeepAlive();
+
+            try
+            {
+                database.Model.Sync(new TOM.SyncOptions { DiscardLocalChanges = true });
+            }
+            catch
+            {
+                // Structural changes on the server can cause incremental Sync to fail; full Refresh below recovers cleanly.
+            }
+            database.Refresh(true);
             Version = database.Version;
 
-            Tree.BeginUpdate();
-            Model.Reinit();
-            Tree.RebuildFolderCache();
-            Tree.EndUpdate();
-            Tree.OnStructureChanged();
+            var prevDisable = _disableUpdates;
+            _disableUpdates = true;
+            UndoManager.Suspend();
+            try
+            {
+                Singleton = this;
+                WrapperLookup.Clear();
+                Model = Model.CreateFromMetadata(database.Model);
+                Model.Database = new Database(Model, database);
+                Model.MetadataSource = new ModelMetadataSourceInfo(Source, SourceType);
+                Model.ClearTabularEditorAnnotations();
+                FormulaFixup.BuildDependencyTree();
+            }
+            finally
+            {
+                UndoManager.Resume();
+                _disableUpdates = prevDisable;
+            }
 
+            PowerBIGovernance.UpdateGovernanceMode();
+            CheckErrors();
             UndoManager.Clear();
-			UndoManager.SetCheckpoint();
+            UndoManager.SetCheckpoint();
+
+            if (notifyTree)
+            {
+                Tree.BeginUpdate();
+                Tree.RebuildFolderCache();
+                Tree.EndUpdate();
+                Tree.OnStructureChanged();
+            }
         }
 
         public static void Log(string additionalMessage, Exception ex)

@@ -309,10 +309,20 @@ namespace TabularEditor.UI
         {
             foreach (var tab in expressionTabs.ToList())
             {
-                if (tab.Object == null || tab.Object.IsRemoved)
+                var oldObj = tab.Object;
+                var freshObj = ResolveFreshExpressionObject(oldObj);
+                if (freshObj == null || freshObj.IsRemoved)
                 {
+                    if (oldObj != null) oldObj.PropertyChanged -= ExpressionEditor_Current_PropertyChanged;
                     expressionTabs.Remove(tab);
+                    tab.Header.Dispose();
                     continue;
+                }
+                if (!ReferenceEquals(oldObj, freshObj))
+                {
+                    if (oldObj != null) oldObj.PropertyChanged -= ExpressionEditor_Current_PropertyChanged;
+                    tab.Object = freshObj;
+                    freshObj.PropertyChanged += ExpressionEditor_Current_PropertyChanged;
                 }
                 tab.NewName = null;
                 tab.HasPendingEdit = false;
@@ -322,9 +332,52 @@ namespace TabularEditor.UI
             }
             if (activeExpressionTab != null && !expressionTabs.Contains(activeExpressionTab))
                 activeExpressionTab = expressionTabs.FirstOrDefault();
+            expressionTabStrip.Visible = expressionTabs.Count != 0;
             ExpressionEditor_IsEditing = false;
-            ExpressionEditor_SetText();
+            LoadExpressionTab(activeExpressionTab);
+            foreach (var tab in expressionTabs) UpdateExpressionTab(tab);
             SizeExpressionTabStrip();
+        }
+
+        private IExpressionObject ResolveFreshExpressionObject(IExpressionObject oldObj)
+        {
+            if (oldObj == null || Handler?.Model == null) return null;
+            var model = Handler.Model;
+
+            if (oldObj is Measure oldM)
+            {
+                var table = model.Tables.FirstOrDefault(t => string.Equals(t.Name, oldM.Table?.Name, StringComparison.OrdinalIgnoreCase));
+                return table?.Measures.FirstOrDefault(m => string.Equals(m.Name, oldM.Name, StringComparison.OrdinalIgnoreCase))
+                    ?? model.AllMeasures.FirstOrDefault(m => string.Equals(m.Name, oldM.Name, StringComparison.OrdinalIgnoreCase));
+            }
+            if (oldObj is CalculatedColumn oldCc)
+            {
+                var table = model.Tables.FirstOrDefault(t => string.Equals(t.Name, oldCc.Table?.Name, StringComparison.OrdinalIgnoreCase));
+                return table?.Columns.OfType<CalculatedColumn>().FirstOrDefault(c => string.Equals(c.Name, oldCc.Name, StringComparison.OrdinalIgnoreCase));
+            }
+            if (oldObj is CalculationItem oldCi)
+            {
+                var cg = model.Tables.OfType<CalculationGroupTable>().FirstOrDefault(t => string.Equals(t.Name, oldCi.CalculationGroupTable?.Name, StringComparison.OrdinalIgnoreCase));
+                return cg?.CalculationItems.FirstOrDefault(i => string.Equals(i.Name, oldCi.Name, StringComparison.OrdinalIgnoreCase));
+            }
+            if (oldObj is Partition oldP)
+            {
+                var table = model.Tables.FirstOrDefault(t => string.Equals(t.Name, oldP.Table?.Name, StringComparison.OrdinalIgnoreCase));
+                return table?.Partitions.FirstOrDefault(p => string.Equals(p.Name, oldP.Name, StringComparison.OrdinalIgnoreCase));
+            }
+            if (oldObj is Table oldT)
+            {
+                return model.Tables.FirstOrDefault(t => string.Equals(t.Name, oldT.Name, StringComparison.OrdinalIgnoreCase)) as IExpressionObject;
+            }
+            if (oldObj is NamedExpression oldExpr)
+            {
+                return model.Expressions.FirstOrDefault(e => string.Equals(e.Name, oldExpr.Name, StringComparison.OrdinalIgnoreCase));
+            }
+            if (oldObj is Function oldFn)
+            {
+                return model.Functions.FirstOrDefault(f => string.Equals(f.Name, oldFn.Name, StringComparison.OrdinalIgnoreCase));
+            }
+            return oldObj.IsRemoved ? null : oldObj;
         }
 
         internal void CloseActiveExpressionTab()
@@ -386,7 +439,7 @@ namespace TabularEditor.UI
 
         private sealed class ExpressionTab
         {
-            public IExpressionObject Object { get; }
+            public IExpressionObject Object { get; set; }
             public FlowLayoutPanel Header { get; } = DaxQueryTabs.CreateTabHeader();
             public Button Title { get; }
             public Label DirtyIndicator { get; } = DaxQueryTabs.CreateDirtyIndicator();
