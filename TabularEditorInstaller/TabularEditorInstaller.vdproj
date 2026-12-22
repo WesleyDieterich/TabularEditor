@@ -2101,8 +2101,8 @@
         {
         "Name" = "8:Microsoft Visual Studio"
         "ProductName" = "8:Tabular Editor"
-        "ProductCode" = "8:{A1D57E4C-6B1F-4E85-B4A7-91C6F3D81400}"
-        "PackageCode" = "8:{8B2F6E74-1D05-4A49-C5C1-07E4B9F21400}"
+        "ProductCode" = "8:{B2E68F5D-7C20-4F96-C5B8-A2D704E91401}"
+        "PackageCode" = "8:{9C307F85-2E16-4B5A-D6D2-18F5C0031401}"
         "UpgradeCode" = "8:{E20734F5-CD2A-4A76-AB20-014819FCDE35}"
         "AspNetVersion" = "8:4.0.30319.0"
         "RestartWWWService" = "11:FALSE"
