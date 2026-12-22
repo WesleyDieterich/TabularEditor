@@ -41,13 +41,32 @@ namespace TabularEditor.UI.ModelDiagram
         public DiagramLayout Find(string name) =>
             Layouts.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.CurrentCultureIgnoreCase));
 
-        /// <summary>Adds a custom layout named "Layout 1", "Layout 2", ... whichever is free.</summary>
-        public DiagramLayout AddLayout()
+        /// <summary>
+        /// Adds a custom layout. When <paramref name="preferredName"/> is provided, uses it if free
+        /// or appends " (2)", " (3)", ...; otherwise uses "Layout 1", "Layout 2", ...
+        /// </summary>
+        public DiagramLayout AddLayout(string preferredName = null)
         {
             _ = AllTablesLayout; // creates it first if missing, so it stays the first layout
-            var n = 1;
-            while (Find("Layout " + n) != null) n++;
-            var layout = new DiagramLayout { Name = "Layout " + n };
+            string name;
+            var trimmed = preferredName?.Trim();
+            if (!string.IsNullOrEmpty(trimmed) && !string.Equals(trimmed, DiagramLayout.AllTables, StringComparison.OrdinalIgnoreCase))
+            {
+                name = trimmed;
+                var n = 2;
+                while (Find(name) != null)
+                {
+                    name = $"{trimmed} ({n})";
+                    n++;
+                }
+            }
+            else
+            {
+                var n = 1;
+                while (Find("Layout " + n) != null) n++;
+                name = "Layout " + n;
+            }
+            var layout = new DiagramLayout { Name = name };
             Layouts.Add(layout);
             return layout;
         }

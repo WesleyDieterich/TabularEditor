@@ -902,6 +902,22 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             lineageView.ShowLineage(target);
         }
 
+        internal void ShowTableInModelDiagram(Table table)
+        {
+            if (table == null || table.IsRemoved) return;
+            workspaceTabs.EnsureVisibleAndSelect(pgModelDiagram);
+            ApplyPendingTabReset(pgModelDiagram);
+            modelDiagram.OpenLayoutForTable(table);
+        }
+
+        internal void ShowRelationshipInModelDiagram(SingleColumnRelationship relationship)
+        {
+            if (relationship == null || relationship.IsRemoved) return;
+            workspaceTabs.EnsureVisibleAndSelect(pgModelDiagram);
+            ApplyPendingTabReset(pgModelDiagram);
+            modelDiagram.OpenLayoutForRelationship(relationship);
+        }
+
         internal void DefineInDaxQuery(string definition)
         {
             workspaceTabs.EnsureVisibleAndSelect(pgDaxScript);

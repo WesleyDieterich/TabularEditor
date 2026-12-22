@@ -334,12 +334,22 @@ namespace TabularEditor.UI
             if (endLine > startLine && endPos == Lines[endLine].Position)
                 endLine--;
 
+            var insertText = prefix + " ";
+            var singleLine = startLine == endLine;
+
             BeginUndoAction();
             try
             {
                 for (var i = startLine; i <= endLine; i++)
                 {
-                    InsertText(Lines[i].Position, prefix);
+                    var line = Lines[i];
+                    var lineText = line.Text;
+                    var ws = 0;
+                    while (ws < lineText.Length && (lineText[ws] == ' ' || lineText[ws] == '\t')) ws++;
+                    var isBlank = ws >= lineText.Length || lineText[ws] == '\r' || lineText[ws] == '\n';
+                    if (isBlank && !singleLine) continue;
+
+                    InsertText(line.Position + ws, insertText);
                 }
             }
             finally
@@ -369,7 +379,10 @@ namespace TabularEditor.UI
                     if (ws + prefix.Length <= lineText.Length &&
                         string.Compare(lineText, ws, prefix, 0, prefix.Length, StringComparison.Ordinal) == 0)
                     {
-                        DeleteRange(line.Position + ws, prefix.Length);
+                        var removeLen = prefix.Length;
+                        if (ws + removeLen < lineText.Length && lineText[ws + removeLen] == ' ')
+                            removeLen++;
+                        DeleteRange(line.Position + ws, removeLen);
                     }
                 }
             }

@@ -264,6 +264,53 @@ namespace TabularEditor.UI.ModelDiagram
             if (seed.Count > 0) canvas.FitToWindow();
         }
 
+        /// <summary>
+        /// Creates a new custom layout named after <paramref name="table"/> containing the table
+        /// and all of its directly related tables, arranged automatically.
+        /// </summary>
+        public void OpenLayoutForTable(Table table)
+        {
+            if (table == null || table.IsRemoved) return;
+            if (handler == null || handler != getHandler()) ResetModel();
+            if (handler?.Model == null) return;
+
+            var created = layoutFile.AddLayout(table.Name);
+            created.Add(table.Name, table.LineageTag);
+            foreach (var related in DiagramGraph.RelatedTables(table))
+                created.Add(related.Name, related.LineageTag);
+
+            ShowLayout(created);
+            var targetNode = canvas.Graph.Find(table);
+            if (targetNode != null)
+                canvas.SelectNodes(new[] { targetNode });
+            canvas.FitToWindow();
+            ScheduleSave();
+        }
+
+        /// <summary>
+        /// Creates a new custom layout named after the first table of <paramref name="relationship"/>
+        /// containing only the tables involved in that relationship.
+        /// </summary>
+        public void OpenLayoutForRelationship(SingleColumnRelationship relationship)
+        {
+            if (relationship == null || relationship.IsRemoved) return;
+            if (handler == null || handler != getHandler()) ResetModel();
+            if (handler?.Model == null) return;
+
+            var firstTable = relationship.FromTable ?? relationship.FromColumn?.Table;
+            var secondTable = relationship.ToTable ?? relationship.ToColumn?.Table;
+            if (firstTable == null && secondTable == null) return;
+
+            var layoutName = firstTable?.Name ?? secondTable?.Name;
+            var created = layoutFile.AddLayout(layoutName);
+            if (firstTable != null) created.Add(firstTable.Name, firstTable.LineageTag);
+            if (secondTable != null) created.Add(secondTable.Name, secondTable.LineageTag);
+
+            ShowLayout(created);
+            canvas.FitToWindow();
+            ScheduleSave();
+        }
+
         private void RenameLayout(DiagramLayout target)
         {
             if (target.IsAllTables) return;

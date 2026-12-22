@@ -25,6 +25,7 @@ namespace TabularEditor.UI.ModelDiagram
         public SecurityFilteringBehavior SecurityFiltering { get; set; } = SecurityFilteringBehavior.OneDirection;
         public bool IsActive { get; set; } = true;
         public bool RelyOnReferentialIntegrity { get; set; }
+        public DateTimeRelationshipBehavior JoinOnDateBehavior { get; set; } = DateTimeRelationshipBehavior.DateAndTime;
 
         /// <summary>The TOM From column: the many side, or Column1 when both sides are alike.</summary>
         public Column FromColumn => Cardinality == RelationshipCardinality.OneToMany ? Column2 : Column1;
@@ -47,6 +48,8 @@ namespace TabularEditor.UI.ModelDiagram
                     ? SecurityFilteringBehavior.BothDirections : SecurityFilteringBehavior.OneDirection,
                 IsActive = r.IsActive,
                 RelyOnReferentialIntegrity = r.RelyOnReferentialIntegrity,
+                JoinOnDateBehavior = r.JoinOnDateBehavior == DateTimeRelationshipBehavior.DatePartOnly
+                    ? DateTimeRelationshipBehavior.DatePartOnly : DateTimeRelationshipBehavior.DateAndTime,
             };
             var fromMany = r.FromCardinality == RelationshipEndCardinality.Many;
             var toMany = r.ToCardinality == RelationshipEndCardinality.Many;
@@ -264,6 +267,12 @@ namespace TabularEditor.UI.ModelDiagram
             if (r.SecurityFilteringBehavior != spec.SecurityFiltering) r.SecurityFilteringBehavior = spec.SecurityFiltering;
             if (r.IsActive != spec.IsActive) r.IsActive = spec.IsActive;
             if (r.RelyOnReferentialIntegrity != spec.RelyOnReferentialIntegrity) r.RelyOnReferentialIntegrity = spec.RelyOnReferentialIntegrity;
+            if (r.Handler.CompatibilityLevel >= 1400 &&
+                spec.Column1?.DataType == DataType.DateTime && spec.Column2?.DataType == DataType.DateTime &&
+                r.JoinOnDateBehavior != spec.JoinOnDateBehavior)
+            {
+                r.JoinOnDateBehavior = spec.JoinOnDateBehavior;
+            }
         }
 
         /// <summary>DirectQuery tables are the only place "assume referential integrity" has an effect.</summary>

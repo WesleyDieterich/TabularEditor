@@ -206,7 +206,15 @@ namespace TabularEditor.UI.Actions
             Add(new Action((s, m) => Governance.AllowCreate(typeof(Perspective)), (s, m) => m.AddPerspective().Edit(), (s, m) => @"New\Perspective", false, Context.Model | Context.Perspectives | Context.Perspective));
             Add(new Action((s, m) => Governance.AllowCreate(typeof(Function)), (s, m) => m.AddFunction().Edit(), (s, m) => @"New\User-Defined Function", false, Context.Model | Context.Functions | Context.Function));
             Add(new Action((s, m) => Governance.AllowCreate(typeof(NamedExpression)), (s, m) => m.AddExpression().Edit(), (s, m) => @"New\Shared Expression", false, Context.Model | Context.Expressions | Context.Expression));
-            Add(new Action((s, m) => Governance.AllowCreate(typeof(SingleColumnRelationship)) && m.Tables.Count(t => t.Columns.Any()) >= 2, (s, m) => m.AddRelationship().Edit(), (s, m) => @"New\Relationship", false, Context.Relationship | Context.Relationships | Context.Model));
+            Add(new Action((s, m) => Governance.AllowCreate(typeof(SingleColumnRelationship)) && m.Tables.Count(t => t.Columns.Any()) >= 2, (s, m) =>
+            {
+                var result = ModelDiagram.RelationshipDialog.Show(FormMain.Singleton, Handler, new ModelDiagram.RelationshipSpec());
+                if (result != null)
+                {
+                    var created = ModelDiagram.RelationshipEdits.Create(result);
+                    created.Select();
+                }
+            }, (s, m) => @"New\Relationship", false, Context.Relationship | Context.Relationships | Context.Model));
             Add(new Action((s, m) => Governance.AllowCreate(typeof(ModelRole)), (s, m) => m.AddRole().Edit(), (s, m) => @"New\Role", false, Context.Model | Context.Roles | Context.Role));
             Add(new Action((s, m) => Governance.AllowCreate(typeof(Culture)), (s, m) => {
                 var res = csDialog.ShowDialog();
@@ -422,6 +430,16 @@ namespace TabularEditor.UI.Actions
             {
                 UIController.Current.ShowDependencies(s.Direct.First() as IDaxObject);
             }, (s, m) => "Dependencies", true, Context.Calendar | Context.Table | Context.TableObject | Context.CalculationItem | Context.Function, Keys.F3));
+
+            // Model Diagram (new focused layout):
+            Add(new Action((s, m) => s.DirectCount == 1 && (s.Direct.First() is Table || s.Direct.First() is SingleColumnRelationship), (s, m) =>
+            {
+                var item = s.Direct.First();
+                if (item is Table table)
+                    FormMain.Singleton.ShowTableInModelDiagram(table);
+                else if (item is SingleColumnRelationship rel)
+                    FormMain.Singleton.ShowRelationshipInModelDiagram(rel);
+            }, (s, m) => "Model Diagram", true, Context.Table | Context.CalculationGroupTable | Context.Relationship));
 
             // Object Lineage (visual canvas):
             Add(new Action((s, m) => s.DirectCount == 1 && (s.Direct.First() is IDaxObject || s.Direct.First() is NamedExpression), (s, m) =>

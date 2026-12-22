@@ -23,6 +23,8 @@ namespace TabularEditor.UI.ModelDiagram
         private readonly SearchDropDown column2 = new SearchDropDown("To column");
         private readonly ComboBox cardinality = DropDown();
         private readonly ComboBox crossFilter = DropDown();
+        private readonly Label lblJoinOnDate = new Label { Text = "Join on date behavior:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 12, 6), Visible = false };
+        private readonly ComboBox joinOnDateBehavior = DropDown();
         private readonly CheckBox active = new CheckBox { Text = "Make this relationship active", AutoSize = true };
         private readonly CheckBox securityBoth = new CheckBox { Text = "Apply security filter in both directions", AutoSize = true };
         private readonly CheckBox referentialIntegrity = new CheckBox { Text = "Assume referential integrity", AutoSize = true };
@@ -51,7 +53,7 @@ namespace TabularEditor.UI.ModelDiagram
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = MaximizeBox = ShowInTaskbar = false;
             Font = new Font("Segoe UI", 9f);
-            ClientSize = new Size(560, 430);
+            ClientSize = new Size(560, 464);
             Padding = new Padding(14);
 
             var grid = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Fill };
@@ -76,6 +78,11 @@ namespace TabularEditor.UI.ModelDiagram
             cardinalityRow.Controls.Add(detect);
             Row("Cardinality:", cardinalityRow);
             Row("Cross filter direction:", crossFilter);
+            joinOnDateBehavior.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            joinOnDateBehavior.Margin = new Padding(0, 3, 0, 3);
+            joinOnDateBehavior.Visible = false;
+            grid.Controls.Add(lblJoinOnDate);
+            grid.Controls.Add(joinOnDateBehavior);
             grid.Controls.Add(new Label());
             var checks = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
             checks.Controls.AddRange(new Control[] { active, securityBoth, referentialIntegrity });
@@ -98,12 +105,13 @@ namespace TabularEditor.UI.ModelDiagram
                 field.Height = crossFilter.PreferredHeight;
             cardinality.Items.AddRange(Cardinalities.Select(c => (object)c.Text).ToArray());
             crossFilter.Items.AddRange(new object[] { "Single", "Both" });
+            joinOnDateBehavior.Items.AddRange(new object[] { "Date and time", "Date part only" });
 
             table1.SelectionChanged += (s, e) => FillColumns(table1, column1);
             table2.SelectionChanged += (s, e) => FillColumns(table2, column2);
             foreach (var c in new[] { column1, column2 })
                 c.SelectionChanged += (s, e) => OnChanged();
-            foreach (var c in new[] { cardinality, crossFilter })
+            foreach (var c in new[] { cardinality, crossFilter, joinOnDateBehavior })
                 c.SelectedIndexChanged += (s, e) => OnChanged();
             foreach (var c in new[] { active, securityBoth, referentialIntegrity })
                 c.CheckedChanged += (s, e) => OnChanged();
@@ -137,6 +145,7 @@ namespace TabularEditor.UI.ModelDiagram
             active.Checked = spec.IsActive;
             securityBoth.Checked = spec.SecurityFiltering == SecurityFilteringBehavior.BothDirections;
             referentialIntegrity.Checked = spec.RelyOnReferentialIntegrity;
+            joinOnDateBehavior.SelectedIndex = spec.JoinOnDateBehavior == DateTimeRelationshipBehavior.DatePartOnly ? 1 : 0;
             OnChanged();
         }
 
@@ -158,6 +167,7 @@ namespace TabularEditor.UI.ModelDiagram
             SecurityFiltering = securityBoth.Checked ? SecurityFilteringBehavior.BothDirections : SecurityFilteringBehavior.OneDirection,
             IsActive = active.Checked,
             RelyOnReferentialIntegrity = referentialIntegrity.Checked,
+            JoinOnDateBehavior = joinOnDateBehavior.SelectedIndex == 1 ? DateTimeRelationshipBehavior.DatePartOnly : DateTimeRelationshipBehavior.DateAndTime,
         };
 
         /// <summary>Keeps dependent options consistent and shows what would stop the save.</summary>
@@ -173,6 +183,10 @@ namespace TabularEditor.UI.ModelDiagram
             if (!both && securityBoth.Checked) securityBoth.Checked = false;
 
             var spec = Current();
+            var isDateJoin = handler.CompatibilityLevel >= 1400 &&
+                (spec.Column1?.DataType == DataType.DateTime || spec.Column2?.DataType == DataType.DateTime);
+            lblJoinOnDate.Visible = isDateJoin;
+            joinOnDateBehavior.Visible = isDateJoin;
             var directQuery = spec.Column1 != null && spec.Column2 != null &&
                 (RelationshipEdits.IsDirectQuery(spec.Column1.Table) || RelationshipEdits.IsDirectQuery(spec.Column2.Table));
             referentialIntegrity.Enabled = directQuery || referentialIntegrity.Checked;

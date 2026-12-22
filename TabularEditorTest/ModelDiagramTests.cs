@@ -476,5 +476,67 @@ namespace TabularEditor
             Assert.AreEqual(2f, layout.Find("customer", null).X, "Names match case-insensitively.");
             Assert.IsNull(layout.Find("Product", "tag-2"));
         }
+
+        [TestMethod]
+        public void AddLayoutWithPreferredNameDeduplicatesCleanly()
+        {
+            var file = new DiagramLayoutFile();
+            var first = file.AddLayout("Sales");
+            var second = file.AddLayout("Sales");
+            var third = file.AddLayout("Sales");
+            var fallback = file.AddLayout();
+
+            Assert.AreEqual("Sales", first.Name);
+            Assert.AreEqual("Sales (2)", second.Name);
+            Assert.AreEqual("Sales (3)", third.Name);
+            Assert.AreEqual("Layout 1", fallback.Name);
+        }
+
+        [TestMethod]
+        public void AutoLayoutCentersRelatedTablesNearTheirAnchorTable()
+        {
+            var handler = new TabularModelHandler("AdventureWorks.bim");
+            var anchorTable = handler.Model.Tables.First(t => DiagramGraph.RelatedTables(t).Any());
+            var relatedTables = DiagramGraph.RelatedTables(anchorTable).ToHashSet();
+            var graph = DiagramGraph.Build(handler.Model, t => t == anchorTable || relatedTables.Contains(t));
+            foreach (var n in graph.Nodes) n.FitHeight();
+
+            var anchor = graph.Find(anchorTable);
+            var related = graph.Nodes.Where(n => n != anchor).ToList();
+
+            // Place anchor far to the right so we verify related tables center under it instead of X=0
+            anchor.Location = new PointF(1200f, 100f);
+            AutoLayout.Arrange(graph, related);
+
+            var anchorCenter = anchor.Bounds.Left + anchor.Bounds.Width / 2f;
+            var relatedCenter = (related.Min(n => n.Bounds.Left) + related.Max(n => n.Bounds.Right)) / 2f;
+            Assert.IsTrue(Math.Abs(relatedCenter - anchorCenter) < 5f,
+                $"Related tables center ({relatedCenter}) should align under anchor center ({anchorCenter}).");
+            Assert.AreEqual(anchor.Bounds.Bottom + AutoLayout.VerticalGap, related.Min(n => n.Location.Y), 0.1f);
+        }
+
+        [TestMethod]
+        public void RelationshipEditsAppliesAndReadsJoinOnDateBehaviorForDateTimeColumns()
+        {
+            var handler = new TabularModelHandler(1500);
+            var fact = handler.Model.AddTable("Fact");
+            var factDate = fact.AddDataColumn("OrderDate", dataType: DataType.DateTime);
+            var cal = handler.Model.AddTable("Calendar");
+            var calDate = cal.AddDataColumn("Date", dataType: DataType.DateTime);
+
+            var spec = new RelationshipSpec
+            {
+                Column1 = factDate,
+                Column2 = calDate,
+                Cardinality = RelationshipCardinality.ManyToOne,
+                JoinOnDateBehavior = DateTimeRelationshipBehavior.DatePartOnly
+            };
+
+            var rel = RelationshipEdits.Create(spec);
+            Assert.AreEqual(DateTimeRelationshipBehavior.DatePartOnly, rel.JoinOnDateBehavior);
+
+            var roundTrip = RelationshipSpec.From(rel);
+            Assert.AreEqual(DateTimeRelationshipBehavior.DatePartOnly, roundTrip.JoinOnDateBehavior);
+        }
     }
 }

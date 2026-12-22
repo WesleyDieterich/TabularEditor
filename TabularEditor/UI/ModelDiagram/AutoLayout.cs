@@ -17,9 +17,9 @@ namespace TabularEditor.UI.ModelDiagram
     /// </summary>
     internal static class AutoLayout
     {
-        internal const float HorizontalGap = 60f;
-        internal const float VerticalGap = 90f;
-        internal const float GroupGap = 140f;
+        internal const float HorizontalGap = 48f;
+        internal const float VerticalGap = 68f;
+        internal const float GroupGap = 100f;
         private const int OrderingSweeps = 4;
 
         /// <summary>
@@ -32,15 +32,33 @@ namespace TabularEditor.UI.ModelDiagram
             if (toPlace.Count == 0) return;
             var placing = new HashSet<DiagramNode>(toPlace);
             var fixedNodes = graph.Nodes.Where(n => !placing.Contains(n)).ToList();
-            var origin = new PointF(0, fixedNodes.Count == 0 ? 0 : fixedNodes.Max(n => n.Bounds.Bottom) + GroupGap);
+            var originY = fixedNodes.Count == 0 ? 0f : fixedNodes.Max(n => n.Bounds.Bottom) + VerticalGap;
+            var origin = new PointF(0f, originY);
 
             var edges = graph.Edges.Where(e => placing.Contains(e.From) && placing.Contains(e.To) && e.From != e.To).ToList();
             var groups = ConnectedGroups(graph.Nodes.Where(placing.Contains).ToList(), edges);
 
+            // Map each newly placed node to the average horizontal center of any fixed nodes it connects to.
+            var fixedSet = new HashSet<DiagramNode>(fixedNodes);
+            var anchorXByNode = new Dictionary<DiagramNode, float>();
+            if (fixedNodes.Count > 0)
+            {
+                foreach (var n in placing)
+                {
+                    var connectedFixed = graph.Edges
+                        .Where(e => (e.From == n && fixedSet.Contains(e.To)) || (e.To == n && fixedSet.Contains(e.From)))
+                        .Select(e => e.From == n ? e.To : e.From)
+                        .Distinct()
+                        .ToList();
+                    if (connectedFixed.Count > 0)
+                        anchorXByNode[n] = connectedFixed.Average(fn => fn.Bounds.Left + fn.Bounds.Width / 2f);
+                }
+            }
+
             var x = origin.X;
             var rowTop = origin.Y;
             var rowHeight = 0f;
-            var maxRowWidth = Math.Max(1600f, (float)Math.Sqrt(placing.Sum(n => n.Size.Width * n.Size.Height)) * 1.6f);
+            var maxRowWidth = Math.Max(1400f, (float)Math.Sqrt(placing.Sum(n => n.Size.Width * n.Size.Height)) * 1.6f);
 
             foreach (var group in groups.Where(g => g.Count > 1))
             {
@@ -59,8 +77,29 @@ namespace TabularEditor.UI.ModelDiagram
             var singles = groups.Where(g => g.Count == 1).Select(g => g[0]).ToList();
             if (singles.Count > 0)
             {
-                var top = rowHeight > 0 ? rowTop + rowHeight + GroupGap : rowTop;
-                GridLayout(singles, origin.X, top, maxRowWidth);
+                var top = rowHeight > 0 ? rowTop + rowHeight + VerticalGap : rowTop;
+                var orderedSingles = anchorXByNode.Count > 0
+                    ? singles
+                        .OrderBy(n => anchorXByNode.TryGetValue(n, out var ax) ? ax : float.MaxValue)
+                        .ThenBy(n => n.Table.Name, StringComparer.CurrentCultureIgnoreCase)
+                        .ToList()
+                    : singles.OrderBy(n => n.Table.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                GridLayout(orderedSingles, origin.X, top, maxRowWidth);
+            }
+
+            // When placing new tables relative to existing fixed tables (e.g. "Add related tables"),
+            // center the new block horizontally under the connected fixed table(s) so they stay close.
+            if (fixedNodes.Count > 0 && placing.Count > 0)
+            {
+                var anchorCenterX = anchorXByNode.Count > 0
+                    ? anchorXByNode.Values.Average()
+                    : fixedNodes.Average(fn => fn.Bounds.Left + fn.Bounds.Width / 2f);
+                var minX = placing.Min(n => n.Bounds.Left);
+                var maxX = placing.Max(n => n.Bounds.Right);
+                var blockCenterX = (minX + maxX) / 2f;
+                var dx = Math.Max(-minX, anchorCenterX - blockCenterX);
+                if (Math.Abs(dx) > 1f)
+                    Offset(placing, dx, 0f);
             }
         }
 
@@ -202,7 +241,7 @@ namespace TabularEditor.UI.ModelDiagram
             var x = left;
             var y = top;
             var rowHeight = 0f;
-            foreach (var n in nodes.OrderBy(n => n.Table.Name, StringComparer.CurrentCultureIgnoreCase))
+            foreach (var n in nodes)
             {
                 if (x > left && x + n.Size.Width > left + maxWidth)
                 {
