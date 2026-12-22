@@ -1,12 +1,12 @@
-# Tabular Editor 1.4.3
+# Tabular Editor 1.4.4
 
 An independent fork of [Tabular Editor 2](https://github.com/TabularEditor/TabularEditor) for editing Power BI and Analysis Services tabular models. This fork adds a modern tabbed workspace for writing DAX, browsing Power BI workspaces, inspecting object lineage, analyzing report usage, tracking local version history, exploring data, building pivot tables, editing relationships in a model diagram, and refreshing connected models.
 
 ## Download
 
-- [Portable ZIP](https://github.com/WesleyDieterich/TabularEditor/releases/download/v1.4.3/TabularEditor.1.4.3.Portable.zip) — extract the archive and run `TabularEditor.exe`.
-- [Windows installer (MSI)](https://github.com/WesleyDieterich/TabularEditor/releases/download/v1.4.3/TabularEditor.1.4.3.Installer.msi)
-- [Release notes and SHA-256 checksums](https://github.com/WesleyDieterich/TabularEditor/releases/tag/v1.4.3)
+- [Portable ZIP](https://github.com/WesleyDieterich/TabularEditor/releases/download/v1.4.4/TabularEditor.1.4.4.Portable.zip) — extract the archive and run `TabularEditor.exe`.
+- [Windows installer (MSI)](https://github.com/WesleyDieterich/TabularEditor/releases/download/v1.4.4/TabularEditor.1.4.4.Installer.msi)
+- [Release notes and SHA-256 checksums](https://github.com/WesleyDieterich/TabularEditor/releases/tag/v1.4.4)
 
 The fork's downloads are unsigned. If a 2.x MSI installation is already present, uninstall it before installing this version with the MSI.
 

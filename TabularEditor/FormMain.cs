@@ -660,7 +660,26 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
         {
             if (isDownloadingUpdate) return;
 
-            if (!string.IsNullOrEmpty(downloadedUpdatePath) && File.Exists(downloadedUpdatePath))
+            var isDownloaded = !string.IsNullOrEmpty(downloadedUpdatePath) && File.Exists(downloadedUpdatePath);
+
+            try
+            {
+                if (availableReleaseInfo == null)
+                    availableReleaseInfo = await UpdateService.FetchLatestReleaseAsync();
+            }
+            catch
+            {
+            }
+
+            if (IsDisposed) return;
+
+            using (var dlg = new TabularEditor.UI.Dialogs.UpdateChangelogDialog(availableReleaseInfo, alreadyDownloaded: isDownloaded))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Choice != TabularEditor.UI.Dialogs.UpdateDialogAction.Install)
+                    return;
+            }
+
+            if (isDownloaded)
             {
                 ApplyDownloadedUpdateAndRestart();
                 return;
@@ -671,9 +690,6 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             btnUpdateAvailable.Text = "Downloading update…";
             try
             {
-                if (availableReleaseInfo == null)
-                    availableReleaseInfo = await UpdateService.FetchLatestReleaseAsync();
-
                 if (availableReleaseInfo == null || !availableReleaseInfo.HasDownloadablePackage)
                 {
                     var open = AppMessageBox.Show(this,
@@ -700,7 +716,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                     : "The new version";
 
                 btnUpdateAvailable.Text = "Restart to Update";
-                btnUpdateAvailable.ToolTipText = $"Tabular Editor {verText} is ready. Click to restart and finish installing.";
+                btnUpdateAvailable.ToolTipText = $"Tabular Editor {verText} is ready. Click to view changelog or restart and install.";
                 btnUpdateAvailable.Enabled = true;
 
                 var restart = AppMessageBox.Show(this,

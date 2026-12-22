@@ -22,6 +22,7 @@ namespace TabularEditor.UIServices
         public string TagName { get; set; }
         public string VersionLabel { get; set; }
         public string HtmlUrl { get; set; }
+        public string ReleaseNotes { get; set; }
         public string MsiDownloadUrl { get; set; }
         public string MsiFileName { get; set; }
         public string MsiExpectedSha256 { get; set; }
@@ -133,7 +134,8 @@ namespace TabularEditor.UIServices
             {
                 TagName = tag,
                 VersionLabel = tag.TrimStart('v', 'V'),
-                HtmlUrl = htmlUrl
+                HtmlUrl = htmlUrl,
+                ReleaseNotes = body
             };
 
             var assets = obj["assets"] as JArray;
@@ -187,6 +189,8 @@ namespace TabularEditor.UIServices
             try
             {
                 var currentDir = NormalizePath(AppDomain.CurrentDomain.BaseDirectory);
+                var isStandardInstallDir = IsUnderStandardInstallRoot(currentDir);
+
                 foreach (var root in new[] { Registry.CurrentUser, Registry.LocalMachine })
                 {
                     foreach (var subPath in new[]
@@ -211,9 +215,15 @@ namespace TabularEditor.UIServices
                                         continue;
 
                                     var installLoc = NormalizePath(appKey.GetValue("InstallLocation") as string);
-                                    if (string.IsNullOrEmpty(installLoc) ||
-                                        string.Equals(installLoc, currentDir, StringComparison.OrdinalIgnoreCase))
+                                    if (!string.IsNullOrEmpty(installLoc))
+                                    {
+                                        if (string.Equals(installLoc, currentDir, StringComparison.OrdinalIgnoreCase))
+                                            return true;
+                                    }
+                                    else if (isStandardInstallDir)
+                                    {
                                         return true;
+                                    }
                                 }
                             }
                         }
@@ -222,6 +232,27 @@ namespace TabularEditor.UIServices
             }
             catch
             {
+            }
+            return false;
+        }
+
+        internal static bool IsUnderStandardInstallRoot(string dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return false;
+            var normalized = NormalizePath(dir) + Path.DirectorySeparatorChar;
+            var roots = new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs")
+            };
+
+            foreach (var root in roots)
+            {
+                if (string.IsNullOrWhiteSpace(root)) continue;
+                var normRoot = NormalizePath(root) + Path.DirectorySeparatorChar;
+                if (normalized.StartsWith(normRoot, StringComparison.OrdinalIgnoreCase))
+                    return true;
             }
             return false;
         }
@@ -322,6 +353,21 @@ namespace TabularEditor.UIServices
             }
         }
 
+        private static bool CanWriteToDirectory(string dir)
+        {
+            try
+            {
+                var probe = Path.Combine(dir, ".te-write-test-" + Guid.NewGuid().ToString("N"));
+                using (File.Create(probe)) { }
+                File.Delete(probe);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static void LaunchSilentUpdater(string packagePath, bool isMsi)
         {
             if (string.IsNullOrEmpty(packagePath) || !File.Exists(packagePath))
@@ -330,45 +376,57 @@ namespace TabularEditor.UIServices
             var pid = Process.GetCurrentProcess().Id;
             var exePath = Application.ExecutablePath;
             var appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
-            var scriptPath = Path.Combine(Path.GetDirectoryName(packagePath), "apply-update.ps1");
+            var updateDir = Path.GetDirectoryName(packagePath);
+            var scriptPath = Path.Combine(updateDir, "apply-update.ps1");
+            var logPath = Path.Combine(updateDir, "install.log");
+            var needsElevation = !CanWriteToDirectory(appDir);
 
             var escPkg = packagePath.Replace("'", "''");
             var escExe = exePath.Replace("'", "''");
             var escDir = appDir.Replace("'", "''");
             var escScript = scriptPath.Replace("'", "''");
+            var escLog = logPath.Replace("'", "''");
 
-            var script = isMsi
-                ? $@"$ErrorActionPreference = 'SilentlyContinue'
+            string script;
+            if (isMsi)
+            {
+                var uiFlag = needsElevation ? "/qb-!" : "/qn";
+                var allUsersArg = needsElevation ? " ALLUSERS=1" : "";
+                var verbPart = needsElevation ? " -Verb RunAs" : "";
+
+                script = $@"$ErrorActionPreference = 'SilentlyContinue'
 for ($i = 0; $i -lt 60; $i++) {{
     if (-not (Get-Process -Id {pid} -ErrorAction SilentlyContinue)) {{ break }}
     Start-Sleep -Milliseconds 500
 }}
-Start-Sleep -Milliseconds 300
-$p = Start-Process -FilePath 'msiexec.exe' -ArgumentList '/i', '{escPkg}', '/qn', '/norestart' -Wait -PassThru
-if (Test-Path '{escExe}') {{
-    Start-Process -FilePath '{escExe}'
-}}
-Remove-Item -LiteralPath '{escPkg}' -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath '{escScript}' -Force -ErrorAction SilentlyContinue
-"
-                : $@"$ErrorActionPreference = 'SilentlyContinue'
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-for ($i = 0; $i -lt 60; $i++) {{
-    if (-not (Get-Process -Id {pid} -ErrorAction SilentlyContinue)) {{ break }}
-    Start-Sleep -Milliseconds 500
-}}
-Start-Sleep -Milliseconds 300
-$zip = [System.IO.Compression.ZipFile]::OpenRead('{escPkg}')
+Start-Sleep -Milliseconds 400
+$beforeHash = if (Test-Path '{escExe}') {{ (Get-FileHash -LiteralPath '{escExe}' -Algorithm SHA256).Hash }} else {{ '' }}
+$msiArgs = '/i ""{escPkg}"" TARGETDIR=""{escDir}\""{allUsersArg} {uiFlag} /norestart /l*v ""{escLog}""'
 try {{
-    foreach ($entry in $zip.Entries) {{
-        if ([string]::IsNullOrEmpty($entry.Name)) {{ continue }}
-        $dest = Join-Path '{escDir}' $entry.FullName
-        $destDir = Split-Path -Parent $dest
-        if (-not (Test-Path $destDir)) {{ New-Item -ItemType Directory -Path $destDir -Force | Out-Null }}
-        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)
-    }}
-}} finally {{
-    $zip.Dispose()
+    $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList $msiArgs{verbPart} -Wait -PassThru
+    $code = if ($p) {{ $p.ExitCode }} else {{ -1 }}
+}} catch {{
+    $code = -1
+}}
+$afterHash = if (Test-Path '{escExe}') {{ (Get-FileHash -LiteralPath '{escExe}' -Algorithm SHA256).Hash }} else {{ '' }}
+if ($code -ne 0 -and $code -ne 3010) {{
+    Add-Type -AssemblyName System.Windows.Forms
+    [System.Windows.Forms.MessageBox]::Show(
+        ""Automatic update failed (msiexec exit code $code).`n`nLog: {escLog}"",
+        ""Tabular Editor Update"",
+        [System.Windows.Forms.MessageBoxButtons]::OK,
+        [System.Windows.Forms.MessageBoxIcon]::Warning
+    ) | Out-Null
+}} elseif ($beforeHash -and $afterHash -and ($beforeHash -eq $afterHash)) {{
+    Add-Type -AssemblyName System.Windows.Forms
+    [System.Windows.Forms.MessageBox]::Show(
+        ""The installer completed (exit code $code), but the application binary was not replaced. You may need to run the installer manually.`n`nLog: {escLog}"",
+        ""Tabular Editor Update"",
+        [System.Windows.Forms.MessageBoxButtons]::OK,
+        [System.Windows.Forms.MessageBoxIcon]::Warning
+    ) | Out-Null
+}} else {{
+    Remove-Item -LiteralPath '{escLog}' -Force -ErrorAction SilentlyContinue
 }}
 if (Test-Path '{escExe}') {{
     Start-Process -FilePath '{escExe}'
@@ -376,6 +434,45 @@ if (Test-Path '{escExe}') {{
 Remove-Item -LiteralPath '{escPkg}' -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath '{escScript}' -Force -ErrorAction SilentlyContinue
 ";
+            }
+            else
+            {
+                script = $@"$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+for ($i = 0; $i -lt 60; $i++) {{
+    if (-not (Get-Process -Id {pid} -ErrorAction SilentlyContinue)) {{ break }}
+    Start-Sleep -Milliseconds 500
+}}
+Start-Sleep -Milliseconds 400
+try {{
+    $zip = [System.IO.Compression.ZipFile]::OpenRead('{escPkg}')
+    try {{
+        foreach ($entry in $zip.Entries) {{
+            if ([string]::IsNullOrEmpty($entry.Name)) {{ continue }}
+            $dest = Join-Path '{escDir}' $entry.FullName
+            $destDir = Split-Path -Parent $dest
+            if (-not (Test-Path $destDir)) {{ New-Item -ItemType Directory -Path $destDir -Force | Out-Null }}
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)
+        }}
+    }} finally {{
+        $zip.Dispose()
+    }}
+}} catch {{
+    Add-Type -AssemblyName System.Windows.Forms
+    [System.Windows.Forms.MessageBox]::Show(
+        ""Automatic update failed while extracting files:`n`n$($_.Exception.Message)"",
+        ""Tabular Editor Update"",
+        [System.Windows.Forms.MessageBoxButtons]::OK,
+        [System.Windows.Forms.MessageBoxIcon]::Warning
+    ) | Out-Null
+}}
+if (Test-Path '{escExe}') {{
+    Start-Process -FilePath '{escExe}'
+}}
+Remove-Item -LiteralPath '{escPkg}' -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath '{escScript}' -Force -ErrorAction SilentlyContinue
+";
+            }
 
             File.WriteAllText(scriptPath, script, Encoding.UTF8);
 

@@ -65,6 +65,7 @@ namespace TabularEditor
             Assert.AreEqual("C933B8A3C78B177D438D853386DD82588C498AEBCE10D7F2F1F35E30E4BA6B9E", info.MsiExpectedSha256);
             Assert.AreEqual("TabularEditor.1.4.2.Portable.zip", info.ZipFileName);
             Assert.AreEqual("E4B4F69C535F0A17FABA626C02383A3CFEFB28A8D556C053114AC7950D68EF68", info.ZipExpectedSha256);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(info.ReleaseNotes));
         }
     }
 }
