@@ -47,9 +47,9 @@ namespace TabularEditor
         static readonly string WrapperDllPath = Assembly.GetAssembly(typeof(TabularModelHandler)).Location;
         static readonly string NewtonsoftJsonDllPath = Assembly.GetAssembly(typeof(JsonConvert)).Location;
         static readonly string TomDllPath = Assembly.GetAssembly(typeof(Microsoft.AnalysisServices.Tabular.Database)).Location;
-        public static readonly string CustomActionsJsonPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + @"\TabularEditor\CustomActions.json";
-        public static readonly string MacrosJsonPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + @"\TabularEditor\MacroActions.json";
-        public static readonly string MacrosErrorLogPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + @"\TabularEditor\MacroCompilationErrors.log";
+        public static readonly string CustomActionsJsonPath = TabularEditor.UIServices.AppPaths.CombineLocal("CustomActions.json");
+        public static readonly string MacrosJsonPath = TabularEditor.UIServices.AppPaths.CombineLocal("MacroActions.json");
+        public static readonly string MacrosErrorLogPath = TabularEditor.UIServices.AppPaths.CombineLocal("MacroCompilationErrors.log");
 
         internal static string ExtractTypeDefs(string script, out List<string> typeDefs)
         {

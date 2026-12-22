@@ -5,11 +5,11 @@ using System.Runtime.InteropServices;
 // General Information about an assembly is controlled through the following 
 // set of attributes. Change these attribute values to modify the information
 // associated with an assembly.
-[assembly: AssemblyTitle("Tabular Editor")]
+[assembly: AssemblyTitle("Tabular Editor Next")]
 [assembly: AssemblyDescription("")]
 [assembly: AssemblyConfiguration("")]
-[assembly: AssemblyCompany("Tabular Editor ApS")]
-[assembly: AssemblyProduct("Tabular Editor")]
+[assembly: AssemblyCompany("WesleyDieterich")]
+[assembly: AssemblyProduct("Tabular Editor Next")]
 [assembly: AssemblyCopyright("Copyright © 2024")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]

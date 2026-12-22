@@ -399,10 +399,10 @@ if (-not $SkipSigning) {
 $version = Get-ProductVersion -VdprojPath $VdprojFile
 Write-Info "Product version: $version  (from $InstallerProject)"
 
-$PublishedMsiName    = "TabularEditor.Installer.msi"
-$VersionedMsiName    = "TabularEditor.$version.Installer.msi"
-$VersionedZipName    = "TabularEditor.$version.zip"
-$PortableZipName     = "TabularEditor.Portable.zip"
+$PublishedMsiName    = "TabularEditorNext.Installer.msi"
+$VersionedMsiName    = "TabularEditorNext.$version.Installer.msi"
+$VersionedZipName    = "TabularEditorNext.$version.zip"
+$PortableZipName     = "TabularEditorNext.Portable.zip"
 
 if ($Clean) {
     Write-Info 'Cleaning previous output...'

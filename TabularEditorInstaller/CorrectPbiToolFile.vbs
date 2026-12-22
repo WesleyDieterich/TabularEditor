@@ -3,7 +3,7 @@ Dim targetDir, jsonFileDir
 targetDir = Session.Property("CustomActionData")
 
 Set Shell = CreateObject("WScript.Shell")
-jsonFile = Shell.ExpandEnvironmentStrings("%CommonProgramFiles%\microsoft shared\Power BI Desktop\External Tools\TabularEditor.pbitool.json")
+jsonFile = Shell.ExpandEnvironmentStrings("%CommonProgramFiles%\microsoft shared\Power BI Desktop\External Tools\tabulareditornext.pbitool.json")
 
 Set objFSO = CreateObject("Scripting.FileSystemObject")
 Set objFile = objFSO.OpenTextFile(jsonFile, 1)

@@ -457,7 +457,7 @@ namespace TabularEditor.UI
 
         private void UpdateUIText()
         {
-            const string appName = "Tabular Editor";
+            const string appName = "Tabular Editor Next";
 
             if (Handler == null)
             {

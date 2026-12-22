@@ -20,7 +20,7 @@ namespace TabularEditor.UI.VersionControl
         public VersionHistoryStore(string rootDirectory = null)
         {
             this.rootDirectory = string.IsNullOrWhiteSpace(rootDirectory)
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TabularEditor", "VersionHistory")
+                ? TabularEditor.UIServices.AppPaths.CombineLocal("VersionHistory")
                 : rootDirectory;
         }
 

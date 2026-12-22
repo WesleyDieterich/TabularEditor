@@ -173,7 +173,7 @@ namespace TabularEditor.UIServices
         [JsonIgnore]
         public bool BackupOnSave { get { return !string.IsNullOrWhiteSpace(BackupLocation); } }
 
-        public static readonly string PREFERENCES_PATH = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + @"\TabularEditor\Preferences.json";
+        public static readonly string PREFERENCES_PATH = AppPaths.CombineLocal("Preferences.json");
         private static Preferences _current = null;
         public static Preferences Current
         {

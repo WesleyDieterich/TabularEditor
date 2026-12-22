@@ -53,7 +53,7 @@ namespace TabularEditor.UI.Dialogs
                 ? $"v{release.VersionLabel}"
                 : "New version";
 
-            Text = $"Update Available — Tabular Editor {versionText}";
+            Text = $"Update Available — Tabular Editor Next {versionText}";
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.Sizable;
             MinimumSize = new Size(600, 400);

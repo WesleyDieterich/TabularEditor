@@ -323,7 +323,7 @@ namespace TabularEditor.UIServices
         private IAccount currentAccount;
 
         public PowerBiWorkspaceService()
-            : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TabularEditor", "msal_cache.bin"))
+            : this(AppPaths.CombineLocal("msal_cache.bin"))
         {
         }
 

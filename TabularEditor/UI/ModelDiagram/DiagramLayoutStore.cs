@@ -164,8 +164,7 @@ namespace TabularEditor.UI.ModelDiagram
 
     internal static class DiagramLayoutStore
     {
-        internal static string DefaultFolder { get; } = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TabularEditor", "Layouts");
+        internal static string DefaultFolder { get; } = TabularEditor.UIServices.AppPaths.CombineLocal("Layouts");
 
         /// <summary>
         /// Identifies a model by where it lives: the server and database for a connected model,

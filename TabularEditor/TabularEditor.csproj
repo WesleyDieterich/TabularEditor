@@ -68,7 +68,7 @@
     <SignAssembly>false</SignAssembly>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationIcon>CubeBuilderView.ico</ApplicationIcon>
+    <ApplicationIcon>TabularEditorNext.ico</ApplicationIcon>
   </PropertyGroup>
   <PropertyGroup>
     <SignManifests>false</SignManifests>
@@ -297,6 +297,7 @@
     <Compile Include="UIServices\RecentFiles.cs" />
     <Compile Include="UIServices\TableImport.cs" />
     <Compile Include="UIServices\TableMetadata.cs" />
+    <Compile Include="UIServices\AppPaths.cs" />
     <Compile Include="UIServices\UpdateService.cs" />
     <Compile Include="UIServices\DaxFormatter.cs" />
     <Compile Include="Scripting\ScriptEngine.cs" />
@@ -867,6 +868,9 @@
     <None Include="tabulareditor.pbitool.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="tabulareditornext.pbitool.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="TreeViewAdv\Tree\ClassDiagram.cd" />
     <None Include="TreeViewAdv\Tree\NodeControls\ClassDiagram.cd" />
   </ItemGroup>
@@ -884,6 +888,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="CubeBuilderView.ico" />
+    <Content Include="TabularEditorNext.ico" />
     <None Include="Resources\icon-dax-formatter-16.png" />
     <None Include="Resources\clipboard-16.png" />
     <None Include="Resources\Repair_16x.png" />

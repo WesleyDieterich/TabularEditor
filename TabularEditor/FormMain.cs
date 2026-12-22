@@ -72,6 +72,14 @@ namespace TabularEditor
             Singleton = this;
             Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo("en-US");
             InitializeComponent();
+            try
+            {
+                var appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                if (appIcon != null) this.Icon = appIcon;
+            }
+            catch
+            {
+            }
             StyleWorkspace();
             ConfigurePropertiesPane();
             powerBiService = new PowerBiWorkspaceService();
@@ -590,7 +598,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             {
                 Alignment = ToolStripItemAlignment.Right,
                 DisplayStyle = ToolStripItemDisplayStyle.ImageAndText,
-                ToolTipText = "A new version of Tabular Editor is available. Click to download and install.",
+                ToolTipText = "A new version of Tabular Editor Next is available. Click to download and install.",
                 Visible = false
             };
             btnUpdateAvailable.Click += async (sender, args) => await HandleUpdateButtonClickAsync();
@@ -647,8 +655,8 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                     : "Update available";
                 btnUpdateAvailable.Text = label;
                 btnUpdateAvailable.ToolTipText = !string.IsNullOrWhiteSpace(release?.VersionLabel)
-                    ? $"Tabular Editor {release.VersionLabel} is available. Click to download and install silently."
-                    : "A new version of Tabular Editor is available. Click to download and install.";
+                    ? $"Tabular Editor Next {release.VersionLabel} is available. Click to download and install silently."
+                    : "A new version of Tabular Editor Next is available. Click to download and install.";
                 btnUpdateAvailable.Visible = true;
             }
             catch
@@ -694,7 +702,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 {
                     var open = AppMessageBox.Show(this,
                         "Could not locate an automatic installer package for the latest release. Open the download page instead?",
-                        "Update Tabular Editor", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                        "Update Tabular Editor Next", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
                     if (open == DialogResult.Yes) UpdateService.OpenDownloadPage();
                     return;
                 }
@@ -716,11 +724,11 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                     : "The new version";
 
                 btnUpdateAvailable.Text = "Restart to Update";
-                btnUpdateAvailable.ToolTipText = $"Tabular Editor {verText} is ready. Click to view changelog or restart and install.";
+                btnUpdateAvailable.ToolTipText = $"Tabular Editor Next {verText} is ready. Click to view changelog or restart and install.";
                 btnUpdateAvailable.Enabled = true;
 
                 var restart = AppMessageBox.Show(this,
-                    $"Tabular Editor {verText} has been downloaded.\n\nThe update will be installed silently and take effect after restarting the app. Restart now?",
+                    $"Tabular Editor Next {verText} has been downloaded.\n\nThe update will be installed silently and take effect after restarting the app. Restart now?",
                     "Update Ready", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
                 if (restart == DialogResult.Yes)
                 {
@@ -1910,7 +1918,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 // If IsLoaded is false, it means that this is the first time Tabular Editor is started (or that the Preferences.json file has been deleted)
                 // In this case, let's ask the user if he wants to enable automatic updates.
 
-                var res = AppMessageBox.Show(this, "Do you want Tabular Editor to automatically check GitHub for updates on every startup?\n\nThis can be changed under File > Preferences.", "Enable automatic update check?", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                var res = AppMessageBox.Show(this, "Do you want Tabular Editor Next to automatically check GitHub for updates on every startup?\n\nThis can be changed under File > Preferences.", "Enable automatic update check?", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
                 Preferences.Current.CheckForUpdates = res == DialogResult.Yes;
                 Preferences.Current.Save();
             }

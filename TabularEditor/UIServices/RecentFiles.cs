@@ -11,7 +11,7 @@ namespace TabularEditor.UIServices
         public List<string> RecentHistory = new List<string>();
 
         [JsonIgnore]
-        static readonly string RECENTFILES_PATH = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + @"\TabularEditor\RecentFiles.json";
+        static readonly string RECENTFILES_PATH = AppPaths.CombineLocal("RecentFiles.json");
         private static RecentFiles _current = null;
         public static RecentFiles Current
         {

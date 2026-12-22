@@ -982,8 +982,8 @@
             }
             "{1FB2D0AE-D3B9-43D4-B9DD-F88EC61E35DE}:_26AC790DE18B42158BAA21EF2341F0B8"
             {
-            "SourcePath" = "8:..\\TabularEditor\\tabulareditor.pbitool.json"
-            "TargetName" = "8:tabulareditor.pbitool.json"
+            "SourcePath" = "8:..\\TabularEditor\\tabulareditornext.pbitool.json"
+            "TargetName" = "8:tabulareditornext.pbitool.json"
             "Tag" = "8:"
             "Folder" = "8:_C2D8D69404E541DEBB873AC317DAD887"
             "Condition" = "8:"
@@ -1525,8 +1525,8 @@
             }
             "{1FB2D0AE-D3B9-43D4-B9DD-F88EC61E35DE}:_AFF99841D90D403BA60002C3EE211E3C"
             {
-            "SourcePath" = "8:..\\TabularEditor\\CubeBuilderView.ico"
-            "TargetName" = "8:CubeBuilderView.ico"
+            "SourcePath" = "8:..\\TabularEditor\\TabularEditorNext.ico"
+            "TargetName" = "8:TabularEditorNext.ico"
             "Tag" = "8:"
             "Folder" = "8:_86B6DEA1587144389D74191CBF86D6D0"
             "Condition" = "8:"
@@ -2030,7 +2030,7 @@
                 {
                     "{9EF0B969-E518-4E46-987F-47570745A589}:_CCB9FAA7CD054EE8958D0FDBC0CA526E"
                     {
-                    "Name" = "8:Tabular Editor"
+                    "Name" = "8:Tabular Editor Next"
                     "AlwaysCreate" = "11:FALSE"
                     "Condition" = "8:PMSHORTCUT=1"
                     "Transitive" = "11:FALSE"
@@ -2100,25 +2100,25 @@
         "Product"
         {
         "Name" = "8:Microsoft Visual Studio"
-        "ProductName" = "8:Tabular Editor"
-        "ProductCode" = "8:{E5191C80-AF53-42C9-F8E1-D50A371C1404}"
-        "PackageCode" = "8:{CF63AC18-5149-4E8D-A905-4B28F3361404}"
-        "UpgradeCode" = "8:{E20734F5-CD2A-4A76-AB20-014819FCDE35}"
+        "ProductName" = "8:Tabular Editor Next"
+        "ProductCode" = "8:{A7F32B10-8C4E-4D9A-B1E2-6F90C31D1500}"
+        "PackageCode" = "8:{B8E43C21-9D5F-4EAB-C2F3-70A1D42E1500}"
+        "UpgradeCode" = "8:{7B4E9C21-3A6F-4D82-9E15-8C0B2D7A4F91}"
         "AspNetVersion" = "8:4.0.30319.0"
         "RestartWWWService" = "11:FALSE"
         "RemovePreviousVersions" = "11:TRUE"
         "DetectNewerInstalledVersion" = "11:TRUE"
         "InstallAllUsers" = "11:FALSE"
-        "ProductVersion" = "8:1.4.4"
+        "ProductVersion" = "8:1.5.0"
         "Manufacturer" = "8:WesleyDieterich"
         "ARPHELPTELEPHONE" = "8:"
-        "ARPHELPLINK" = "8:https://github.com/WesleyDieterich/TabularEditor/issues"
-        "Title" = "8:Tabular Editor Installer"
+        "ARPHELPLINK" = "8:https://github.com/WesleyDieterich/TabularEditorNext/issues"
+        "Title" = "8:Tabular Editor Next Installer"
         "Subject" = "8:"
         "ARPCONTACT" = "8:WesleyDieterich"
         "Keywords" = "8:"
         "ARPCOMMENTS" = "8:"
-        "ARPURLINFOABOUT" = "8:https://github.com/WesleyDieterich/TabularEditor"
+        "ARPURLINFOABOUT" = "8:https://github.com/WesleyDieterich/TabularEditorNext"
         "ARPPRODUCTICON" = "8:_AFF99841D90D403BA60002C3EE211E3C"
         "ARPIconIndex" = "3:0"
         "SearchPath" = "8:"
@@ -2224,7 +2224,7 @@
         {
             "{970C0BB2-C7D0-45D7-ABFA-7EC378858BC0}:_2234CC674F0C422D9CE6DB3CF9FEAF57"
             {
-            "Name" = "8:Tabular Editor"
+            "Name" = "8:Tabular Editor Next"
             "Arguments" = "8:"
             "Description" = "8:"
             "ShowCmd" = "3:1"
@@ -2238,7 +2238,7 @@
             }
             "{970C0BB2-C7D0-45D7-ABFA-7EC378858BC0}:_23D1F4E05A7B4F81B40F2023B463895F"
             {
-            "Name" = "8:Tabular Editor"
+            "Name" = "8:Tabular Editor Next"
             "Arguments" = "8:"
             "Description" = "8:"
             "ShowCmd" = "3:1"

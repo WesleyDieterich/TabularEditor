@@ -36,9 +36,9 @@ namespace TabularEditor.UIServices
 
     public static class UpdateService
     {
-        public const string VERSION_MANIFEST_URL = "https://raw.githubusercontent.com/WesleyDieterich/TabularEditor/master/TabularEditor/version.txt";
-        public const string DOWNLOAD_UPDATE_URL = "https://github.com/WesleyDieterich/TabularEditor/releases/latest";
-        public const string LATEST_RELEASE_API_URL = "https://api.github.com/repos/WesleyDieterich/TabularEditor/releases/latest";
+        public const string VERSION_MANIFEST_URL = "https://raw.githubusercontent.com/WesleyDieterich/TabularEditorNext/master/TabularEditor/version.txt";
+        public const string DOWNLOAD_UPDATE_URL = "https://github.com/WesleyDieterich/TabularEditorNext/releases/latest";
+        public const string LATEST_RELEASE_API_URL = "https://api.github.com/repos/WesleyDieterich/TabularEditorNext/releases/latest";
 
         public static Version CurrentBuild { get; } = typeof(UpdateService).Assembly.GetName().Version;
         public static string CurrentVersion { get; } = typeof(UpdateService).Assembly
@@ -56,7 +56,7 @@ namespace TabularEditor.UIServices
             };
             var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) };
             var ver = string.IsNullOrWhiteSpace(CurrentVersion) ? "1.0" : CurrentVersion.Trim();
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("TabularEditor/" + ver);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("TabularEditorNext/" + ver);
             client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             return client;
         }
@@ -208,7 +208,7 @@ namespace TabularEditor.UIServices
                                 {
                                     if (appKey == null) continue;
                                     var displayName = appKey.GetValue("DisplayName") as string;
-                                    if (!string.Equals(displayName, "Tabular Editor", StringComparison.OrdinalIgnoreCase))
+                                    if (!string.Equals(displayName, AppPaths.AppDisplayName, StringComparison.OrdinalIgnoreCase))
                                         continue;
                                     var uninstall = appKey.GetValue("UninstallString") as string ?? string.Empty;
                                     if (uninstall.IndexOf("MsiExec", StringComparison.OrdinalIgnoreCase) < 0)
@@ -286,7 +286,7 @@ namespace TabularEditor.UIServices
             var fileName = useMsi ? release.MsiFileName : release.ZipFileName;
             var expectedHash = useMsi ? release.MsiExpectedSha256 : release.ZipExpectedSha256;
 
-            var updateDir = Path.Combine(Path.GetTempPath(), "TabularEditorUpdate");
+            var updateDir = Path.Combine(Path.GetTempPath(), "TabularEditorNextUpdate");
             Directory.CreateDirectory(updateDir);
             var targetPath = Path.Combine(updateDir, fileName);
             var tempPath = targetPath + ".download";
@@ -413,7 +413,7 @@ if ($code -ne 0 -and $code -ne 3010) {{
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.MessageBox]::Show(
         ""Automatic update failed (msiexec exit code $code).`n`nLog: {escLog}"",
-        ""Tabular Editor Update"",
+        ""Tabular Editor Next Update"",
         [System.Windows.Forms.MessageBoxButtons]::OK,
         [System.Windows.Forms.MessageBoxIcon]::Warning
     ) | Out-Null
@@ -421,7 +421,7 @@ if ($code -ne 0 -and $code -ne 3010) {{
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.MessageBox]::Show(
         ""The installer completed (exit code $code), but the application binary was not replaced. You may need to run the installer manually.`n`nLog: {escLog}"",
-        ""Tabular Editor Update"",
+        ""Tabular Editor Next Update"",
         [System.Windows.Forms.MessageBoxButtons]::OK,
         [System.Windows.Forms.MessageBoxIcon]::Warning
     ) | Out-Null
@@ -461,7 +461,7 @@ try {{
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.MessageBox]::Show(
         ""Automatic update failed while extracting files:`n`n$($_.Exception.Message)"",
-        ""Tabular Editor Update"",
+        ""Tabular Editor Next Update"",
         [System.Windows.Forms.MessageBoxButtons]::OK,
         [System.Windows.Forms.MessageBoxIcon]::Warning
     ) | Out-Null
