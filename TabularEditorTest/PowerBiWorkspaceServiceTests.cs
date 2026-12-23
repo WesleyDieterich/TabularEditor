@@ -226,5 +226,40 @@ namespace TabularEditor
                 new[] { "Calendar", "Sales" },
                 matched.Select(p => p.TableName).ToArray());
         }
+
+        [TestMethod]
+        public void PowerBiApiExceptionIncludesErrorCodeAndMessageFromJsonBody()
+        {
+            var body = @"{ ""error"": { ""code"": ""InvalidRequest"", ""message"": ""Report does not have datasources."" } }";
+            var detail = PowerBiWorkspaceService.ExtractApiErrorDetail(body);
+            Assert.AreEqual("InvalidRequest: Report does not have datasources.", detail);
+
+            var pbiBody = @"{ ""error"": { ""code"": ""PowerBIEntityNotFound"", ""pbi.error"": { ""code"": ""PowerBIEntityNotFound"", ""details"": [{ ""detail"": { ""value"": ""Paginated report has no datasources"" } }] } } }";
+            var pbiDetail = PowerBiWorkspaceService.ExtractApiErrorDetail(pbiBody);
+            Assert.AreEqual("PowerBIEntityNotFound: Paginated report has no datasources", pbiDetail);
+        }
+
+        [TestMethod]
+        public void ParseRdlDatasourcesMatchesPowerBiXmlaAndHandlesEmptySubreport()
+        {
+            var subreportXml = "<Report xmlns=\"http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition\"><Body /></Report>";
+            var emptyDs = PowerBiWorkspaceService.ParseRdlDatasources(System.Text.Encoding.UTF8.GetBytes(subreportXml));
+            Assert.AreEqual(0, emptyDs.Count);
+
+            var rdlXml = @"<Report xmlns=""http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition"">
+                <DataSources>
+                    <DataSource Name=""PbiModel"">
+                        <ConnectionProperties>
+                            <DataProvider>PBIDATASET</DataProvider>
+                            <ConnectString>Data Source=powerbi://api.powerbi.com/v1.0/myorg/Finance;Initial Catalog=SalesModel</ConnectString>
+                        </ConnectionProperties>
+                    </DataSource>
+                </DataSources>
+            </Report>";
+            var parsed = PowerBiWorkspaceService.ParseRdlDatasources(System.Text.Encoding.UTF8.GetBytes(rdlXml));
+            Assert.AreEqual(1, parsed.Count);
+            Assert.IsTrue(PowerBiWorkspaceService.PaginatedReportMatchesSemanticModel(parsed, "Finance", "11111111-1111-1111-1111-111111111111", "SalesModel"));
+            Assert.IsFalse(PowerBiWorkspaceService.PaginatedReportMatchesSemanticModel(parsed, "OtherWs", "11111111-1111-1111-1111-111111111111", "SalesModel"));
+        }
     }
 }

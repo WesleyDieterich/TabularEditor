@@ -2211,11 +2211,6 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
         {
             if (tabCodeEditors.ContainsFocus)
             {
-                if (tabCodeEditors.SelectedTab == pgDaxScript && daxQueryEditor != null)
-                {
-                    daxQueryTabs.SaveActiveScript();
-                    return;
-                }
                 if (tabCodeEditors.SelectedTab == pgCSharpScript && txtAdvanced.Enabled)
                 {
                     btnSaveScript_Click(this, EventArgs.Empty);

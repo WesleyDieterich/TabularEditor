@@ -154,8 +154,17 @@ namespace TabularEditor.UI.Tree
 
         public override string GetToolTip(TreeNodeAdv node)
         {
-            var err = (node.Tag as IErrorMessageObject)?.ErrorMessage;
-            return err ?? string.Empty;
+            try
+            {
+                if (node?.Tag is TabularObject to && to.IsRemoved)
+                    return string.Empty;
+                var err = (node?.Tag as IErrorMessageObject)?.ErrorMessage;
+                return err ?? string.Empty;
+            }
+            catch
+            {
+                return string.Empty;
+            }
         }
 
         public override object GetValue(TreeNodeAdv node)

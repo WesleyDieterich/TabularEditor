@@ -312,5 +312,37 @@ namespace TabularEditor
             Assert.AreEqual(SaveConflictKind.RealConflict, structuralConflict.Kind);
             Assert.IsTrue(structuralConflict.ConflictingServiceChanges.Count > 0);
         }
+
+        [TestMethod]
+        public void SelectiveUndoRestoresDeletedTableAndRelationship()
+        {
+            var handler = new TabularModelHandler(1500);
+            var dim = handler.Model.AddTable("DimCustomer");
+            var dimId = dim.AddDataColumn("CustomerId", "CustomerId");
+            dimId.DataType = DataType.Int64;
+            var fact = handler.Model.AddTable("FactSales");
+            var factId = fact.AddDataColumn("CustomerId", "CustomerId");
+            factId.DataType = DataType.Int64;
+            var rel = handler.Model.AddRelationship();
+            rel.FromColumn = factId;
+            rel.ToColumn = dimId;
+
+            handler.UndoManager.SetCheckpoint();
+
+            // Delete the parent table (which also deletes the relationship first in the batch)
+            dim.Delete();
+            Assert.IsFalse(handler.Model.Tables.Contains("DimCustomer"));
+            Assert.AreEqual(0, handler.Model.Relationships.Count);
+
+            var pending = handler.UndoManager.GetPendingChanges();
+            Assert.IsTrue(pending.Count >= 2, "Expected both Relationship and Table deletion entries.");
+
+            // Selective undo in the exact forward order returned by GetPendingChanges() must restore Table before Relationship
+            var undone = handler.UndoManager.UndoSelectedPendingChanges(pending);
+            Assert.AreEqual(pending.Count, undone);
+            Assert.IsTrue(handler.Model.Tables.Contains("DimCustomer"));
+            Assert.AreEqual(1, handler.Model.Relationships.Count);
+            Assert.AreEqual(0, handler.UndoManager.GetPendingChanges().Count);
+        }
     }
 }

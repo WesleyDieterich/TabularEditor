@@ -356,11 +356,14 @@ namespace TabularEditor.TOMWrapper.Undo
             var result = new List<(PendingChangeEntry Entry, TabularObject TargetObject, bool IsAdded)>();
             var addedIndexByTarget = new Dictionary<TabularObject, int>();
             var removedIndexByTarget = new Dictionary<TabularObject, int>();
+            var removedTableNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var propIndexByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var item in rawItems)
             {
                 var target = item.TargetObject;
+                if (item.AddRemoveKind == UndoAddRemoveActionType.Remove && target is Table removedTbl && !string.IsNullOrEmpty(removedTbl.Name))
+                    removedTableNames.Add(removedTbl.Name);
 
                 // 1a. Object Re-Added (e.g. Undeleted via selective undo) after being Removed in this session -> net no-op.
                 if (item.AddRemoveKind == UndoAddRemoveActionType.Add && target != null && removedIndexByTarget.TryGetValue(target, out var remIdx))
@@ -452,13 +455,18 @@ namespace TabularEditor.TOMWrapper.Undo
                 result.Add((entry, target, false));
             }
 
-            // Drop cancelled entries and net no-ops (OldValue == NewValue on property edits), then re-sequence Index:
+            // Drop cancelled entries, internal cleanup side-effects of deleted tables (e.g. Cleared collection RelatedColumnDetails),
+            // and net no-ops (OldValue == NewValue on property edits), then re-sequence Index:
             var final = new List<PendingChangeEntry>(result.Count);
             var seq = 1;
             foreach (var r in result)
             {
                 var item = r.Entry;
                 if (item == null) continue;
+                if (item.RevertSourceAction == null && removedTableNames.Count > 0 && IsDeletedTableSideEffect(item.Summary, removedTableNames))
+                {
+                    continue;
+                }
                 if (!r.IsAdded &&
                     !string.Equals(item.Operation, "Deleted", StringComparison.OrdinalIgnoreCase) &&
                     !string.IsNullOrEmpty(item.ObjectName) &&
@@ -483,6 +491,18 @@ namespace TabularEditor.TOMWrapper.Undo
             return final;
         }
 
+        private static bool IsDeletedTableSideEffect(string summary, HashSet<string> removedTableNames)
+        {
+            if (string.IsNullOrEmpty(summary)) return false;
+            foreach (var tblName in removedTableNames)
+            {
+                if (summary.IndexOf($"{{Model.T.{tblName}.", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    summary.IndexOf($"{{Model.T.[{tblName}].", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// Selectively reverts only the specified pending changes inside a single undoable transaction,
         /// leaving all other pending changes untouched.
@@ -490,7 +510,11 @@ namespace TabularEditor.TOMWrapper.Undo
         public int UndoSelectedPendingChanges(IEnumerable<PendingChangeEntry> selectedEntries)
         {
             if (selectedEntries == null) return 0;
-            var targets = selectedEntries.Where(e => e?.RevertSourceAction != null).ToList();
+            var targets = selectedEntries
+                .Where(e => e?.RevertSourceAction != null)
+                .OrderBy(GetSelectiveUndoPriority)
+                .ThenByDescending(e => e.Index)
+                .ToList();
             if (targets.Count == 0) return 0;
 
             var applied = 0;
@@ -529,6 +553,38 @@ namespace TabularEditor.TOMWrapper.Undo
             }
 
             return applied;
+        }
+
+        private static int GetSelectiveUndoPriority(PendingChangeEntry entry)
+        {
+            if (entry?.RevertSourceAction is UndoAddRemoveAction addRemove)
+            {
+                var willUndelete = entry.IsUndone
+                    ? addRemove.ActionType == UndoAddRemoveActionType.Add
+                    : addRemove.ActionType == UndoAddRemoveActionType.Remove;
+
+                if (willUndelete)
+                {
+                    // Restore parents (Tables, DataSources, Roles) before children and Relationships.
+                    if (addRemove.TargetObject is Table || addRemove.TargetObject is DataSource || addRemove.TargetObject is ModelRole)
+                        return 10;
+                    if (addRemove.TargetObject is Relationship || addRemove.TargetObject is TablePermission)
+                        return 30;
+                    return 20;
+                }
+                else
+                {
+                    // Delete dependents (Relationships, TablePermissions) and children before parent Tables.
+                    if (addRemove.TargetObject is Relationship || addRemove.TargetObject is TablePermission)
+                        return 50;
+                    if (addRemove.TargetObject is Table || addRemove.TargetObject is DataSource || addRemove.TargetObject is ModelRole)
+                        return 70;
+                    return 60;
+                }
+            }
+
+            // Revert property changes after objects have been restored, before newly added objects are removed.
+            return 40;
         }
 
         /// <summary>

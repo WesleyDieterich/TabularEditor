@@ -42,6 +42,7 @@ namespace TabularEditor.UI
         private readonly ModernButton runButton;
         private readonly ModernButton cancelButton;
         private readonly ModernButton formatButton;
+        private readonly ModernButton saveScriptButton;
         private readonly ModernButton exportButton;
         private readonly ModernButton hideResultsButton;
         private readonly ModernButton showResultsButton;
@@ -128,8 +129,10 @@ namespace TabularEditor.UI
             {
                 formatButton = new ModernButton("Format DAX", primary: false);
                 formatButton.Click += (sender, args) => FormatDax();
+                saveScriptButton = new ModernButton("Save Script", primary: false);
+                saveScriptButton.Click += (sender, args) => SaveRequested?.Invoke(this, EventArgs.Empty);
                 editorCommands = new ModernCommandBar();
-                editorCommands.Controls.AddRange(new Control[] { runButton, cancelButton, formatButton });
+                editorCommands.Controls.AddRange(new Control[] { runButton, cancelButton, formatButton, saveScriptButton });
                 editorCommands.Resize += (s, e) => LayoutEditorCommands();
                 split.Panel1.Controls.Add(editor);
                 split.Panel1.Controls.Add(editorCommands);
@@ -254,6 +257,11 @@ namespace TabularEditor.UI
             {
                 x = cancelButton.Right + gap;
                 formatButton.SetBounds(x, y, formatButton.PreferredWidth(), btnH);
+                x = formatButton.Right + gap;
+            }
+            if (saveScriptButton != null)
+            {
+                saveScriptButton.SetBounds(x, y, saveScriptButton.PreferredWidth(), btnH);
             }
         }
 
@@ -320,6 +328,7 @@ namespace TabularEditor.UI
             runButton?.ApplyTheme();
             cancelButton?.ApplyTheme();
             formatButton?.ApplyTheme();
+            saveScriptButton?.ApplyTheme();
             exportButton?.ApplyTheme();
             hideResultsButton?.ApplyTheme();
             showResultsButton?.ApplyTheme();
@@ -354,6 +363,7 @@ namespace TabularEditor.UI
         }
         public string ScriptText => editor.Text;
         public event EventHandler ScriptChanged;
+        public event EventHandler SaveRequested;
         public bool EditorContainsFocus => editor.ContainsFocus;
         public bool CanComment => editor.ContainsFocus && editor.TextLength > 0;
         public void Comment() => editor.InsertLinePrefix("//");
@@ -438,7 +448,7 @@ namespace TabularEditor.UI
             var handler = getHandler();
             if (handler?.IsConnected != true)
             {
-                MessageBox.Show(this, "Connect to a semantic model before running a DAX query.", "DAX Query",
+                AppMessageBox.Show(this, "Connect to a semantic model before running a DAX query.", "DAX Query",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -457,7 +467,7 @@ namespace TabularEditor.UI
             if (!string.Equals(firstToken, "EVALUATE", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(firstToken, "DEFINE", StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show(this, "Select or enter a DAX query that starts with EVALUATE or DEFINE.", "DAX Query",
+                AppMessageBox.Show(this, "Select or enter a DAX query that starts with EVALUATE or DEFINE.", "DAX Query",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }

@@ -364,6 +364,24 @@ namespace TabularEditor.UI
             }
         }
 
+        private async Task RefreshModelFromServiceAsync()
+        {
+            var prevModel = UI.TreeView.Model;
+            UI.PropertyGrid.SelectedObject = null;
+            UI.TreeView.BeginUpdate();
+            UI.TreeView.Model = null;
+            try
+            {
+                await Task.Run(() => Handler.RefreshTom(notifyTree: false));
+            }
+            finally
+            {
+                UI.TreeView.Model = prevModel ?? TreeModel;
+                UI.TreeView.EndUpdate();
+            }
+            CompleteModelRefreshOnUI();
+        }
+
         private void CompleteModelRefreshOnUI()
         {
             Handler.Tree.BeginUpdate();
@@ -425,8 +443,7 @@ namespace TabularEditor.UI
             try
             {
                 UI.StatusLabel.Text = "Reloading model from service...";
-                await Task.Run(() => Handler.RefreshTom(notifyTree: false));
-                CompleteModelRefreshOnUI();
+                await RefreshModelFromServiceAsync();
                 UI.StatusLabel.Text = "Reloaded model from service.";
             }
             catch (Exception ex)
@@ -535,8 +552,7 @@ namespace TabularEditor.UI
                             if (confirmReload == DialogResult.Yes)
                             {
                                 UI.StatusLabel.Text = "Reloading model from service...";
-                                await Task.Run(() => Handler.RefreshTom(notifyTree: false));
-                                CompleteModelRefreshOnUI();
+                                await RefreshModelFromServiceAsync();
                                 UI.StatusLabel.Text = "Reloaded model from service.";
                             }
                             return;
@@ -569,13 +585,13 @@ namespace TabularEditor.UI
                     CL1571TranslationsCheck();
                     UI.StatusLabel.Text = "Saving changes to semantic model...";
                     Handler.Model.UpdateDeploymentMetadata(DeploymentModeMetadata.SaveUI);
-                    await Task.Run(() => Handler.SaveDB());
+                    await Task.Run(() => Handler.SaveDB(notifyTree: false));
+                    Handler.CompleteSaveOnUI();
                     VersionHistory.RecordSave(Handler, LocalInstance, File_Current, "Database");
                     if (syncAfterSave)
                     {
                         UI.StatusLabel.Text = "Syncing external changes from service...";
-                        await Task.Run(() => Handler.RefreshTom(notifyTree: false));
-                        CompleteModelRefreshOnUI();
+                        await RefreshModelFromServiceAsync();
                     }
                     else
                     {
@@ -631,13 +647,17 @@ namespace TabularEditor.UI
 
         private async Task OfferPendingCalculationAsync()
         {
-            Table[] tables;
+            Table[] calcTables;
+            Table[] dataTables;
             try
             {
                 UI.StatusLabel.Text = "Checking pending calculations...";
-                var pendingNames = await Task.Run(() => Handler.GetTablesPendingCalculation());
-                var pending = new HashSet<string>(pendingNames, StringComparer.OrdinalIgnoreCase);
-                tables = Handler.Model.Tables.Where(table => pending.Contains(table.Name))
+                var pending = await Task.Run(() => Handler.GetPendingRefreshTables());
+                var calcSet = new HashSet<string>(pending.NeedsCalculation, StringComparer.OrdinalIgnoreCase);
+                var dataSet = new HashSet<string>(pending.NeedsDataLoad, StringComparer.OrdinalIgnoreCase);
+                calcTables = Handler.Model.Tables.Where(table => calcSet.Contains(table.Name))
+                    .OrderBy(table => table.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+                dataTables = Handler.Model.Tables.Where(table => dataSet.Contains(table.Name))
                     .OrderBy(table => table.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             }
             catch (Exception error)
@@ -652,15 +672,28 @@ namespace TabularEditor.UI
                 UpdateUIText();
             }
 
-            if (tables.Length == 0) return;
+            if (calcTables.Length == 0 && dataTables.Length == 0) return;
 
-            var listed = string.Join("\n", tables.Take(12).Select(table => "• " + table.Name));
-            if (tables.Length > 12) listed += $"\n… and {tables.Length - 12} more";
-            var pendingTables = tables.Length == 1 ? "This table needs recalculation:" : $"{tables.Length} tables need recalculation:";
-            if (AppMessageBox.Show(UI.FormMain,
-                $"Changes were saved. {pendingTables}\n\n{listed}\n\nRun Calculate now?",
-                "Recalculate affected tables", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                UI.FormMain.RefreshModelData(tables, RefreshType.Calculate, "After saving the model");
+            using (var dlg = new PendingRefreshDialog(
+                calcTables.Select(t => t.Name).ToArray(),
+                dataTables.Select(t => t.Name).ToArray()))
+            {
+                if (dlg.ShowDialog(UI.FormMain) != DialogResult.OK)
+                    return;
+
+                if (dlg.Choice == PendingRefreshChoice.CalculateAndData)
+                {
+                    var allTables = calcTables.Concat(dataTables)
+                        .GroupBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+                        .Select(g => g.First())
+                        .ToArray();
+                    UI.FormMain.RefreshModelData(allTables, RefreshType.Automatic, "After saving the model");
+                }
+                else if (dlg.Choice == PendingRefreshChoice.CalculateOnly && calcTables.Length > 0)
+                {
+                    UI.FormMain.RefreshModelData(calcTables, RefreshType.Calculate, "After saving the model");
+                }
+            }
         }
     }
 }

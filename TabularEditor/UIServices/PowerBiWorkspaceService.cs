@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using Microsoft.Identity.Client;
 using Newtonsoft.Json.Linq;
 
@@ -164,11 +165,18 @@ namespace TabularEditor.UIServices
         public string ResponseBody { get; }
 
         public PowerBiApiException(int statusCode, string reasonPhrase, string responseBody)
-            : base($"Power BI API returned {statusCode} ({reasonPhrase}).")
+            : base(BuildMessage(statusCode, reasonPhrase, responseBody))
         {
             StatusCode = statusCode;
             ReasonPhrase = reasonPhrase ?? string.Empty;
             ResponseBody = responseBody ?? string.Empty;
+        }
+
+        private static string BuildMessage(int statusCode, string reasonPhrase, string responseBody)
+        {
+            var baseMsg = $"Power BI API returned {statusCode} ({reasonPhrase}).";
+            var detail = PowerBiWorkspaceService.ExtractApiErrorDetail(responseBody);
+            return string.IsNullOrWhiteSpace(detail) ? baseMsg : $"{baseMsg} {detail}";
         }
     }
 
@@ -594,7 +602,27 @@ namespace TabularEditor.UIServices
                     try
                     {
                         cancellation.ThrowIfCancellationRequested();
-                        var datasources = await GetReportDatasourcesWithTokenAsync(item.Workspace.Id, item.Report.Id, token, cancellation).ConfigureAwait(false);
+                        List<PowerBiDatasetDatasource> datasources;
+                        try
+                        {
+                            datasources = await GetReportDatasourcesWithTokenAsync(item.Workspace.Id, item.Report.Id, token, cancellation).ConfigureAwait(false);
+                        }
+                        catch (PowerBiApiException apiEx) when (apiEx.StatusCode == 400)
+                        {
+                            // Subreports without datasources or paginated reports with dynamic/unsupported
+                            // connection strings often return 400 on /datasources. Fall back to inspecting
+                            // the exported .rdl XML directly before warning.
+                            var exportUrl = string.IsNullOrWhiteSpace(item.Workspace.Id)
+                                ? $"https://api.powerbi.com/v1.0/myorg/reports/{Uri.EscapeDataString(item.Report.Id)}/Export"
+                                : $"https://api.powerbi.com/v1.0/myorg/groups/{Uri.EscapeDataString(item.Workspace.Id)}/reports/{Uri.EscapeDataString(item.Report.Id)}/Export";
+                            var export = await DownloadReportBytesAsync(
+                                exportUrl, token, 20L * 1024 * 1024, TimeSpan.FromSeconds(15), cancellation).ConfigureAwait(false);
+                            if (!export.Succeeded)
+                                throw;
+
+                            datasources = ParseRdlDatasources(export.Bytes);
+                        }
+
                         if (PaginatedReportMatchesSemanticModel(datasources, targetWorkspaceName, targetDatasetId, targetDatasetName))
                         {
                             lock (sync)
@@ -1089,6 +1117,106 @@ namespace TabularEditor.UIServices
                     url: conn?["url"]?.Value<string>(),
                     path: conn?["path"]?.Value<string>(),
                     gatewayId: token["gatewayId"]?.Value<string>()));
+            }
+
+            return items;
+        }
+
+        internal static string ExtractApiErrorDetail(string responseBody)
+        {
+            if (string.IsNullOrWhiteSpace(responseBody)) return string.Empty;
+            try
+            {
+                var root = JObject.Parse(responseBody);
+                var err = root["error"] as JObject;
+                if (err != null)
+                {
+                    var code = err["code"]?.Value<string>();
+                    var msg = err["message"]?.Value<string>();
+                    var pbiErr = err["pbi.error"] as JObject;
+                    if (pbiErr != null)
+                    {
+                        if (string.IsNullOrWhiteSpace(code))
+                            code = pbiErr["code"]?.Value<string>();
+                        if (string.IsNullOrWhiteSpace(msg))
+                            msg = pbiErr["details"]?.FirstOrDefault()?["detail"]?["value"]?.Value<string>();
+                    }
+
+                    var combined = !string.IsNullOrWhiteSpace(code) && !string.IsNullOrWhiteSpace(msg)
+                        ? $"{code}: {msg}"
+                        : (!string.IsNullOrWhiteSpace(msg) ? msg : code);
+                    if (!string.IsNullOrWhiteSpace(combined))
+                        return combined.Trim().Length > 240 ? combined.Trim().Substring(0, 240).TrimEnd() + "…" : combined.Trim();
+                }
+            }
+            catch
+            {
+            }
+
+            var plain = responseBody.Trim();
+            if (plain.StartsWith("<", StringComparison.Ordinal)) return string.Empty;
+            return plain.Length > 200 ? plain.Substring(0, 200).TrimEnd() + "…" : plain;
+        }
+
+        internal static List<PowerBiDatasetDatasource> ParseRdlDatasources(byte[] rdlBytes)
+        {
+            var items = new List<PowerBiDatasetDatasource>();
+            if (rdlBytes == null || rdlBytes.Length == 0) return items;
+
+            try
+            {
+                using (var ms = new MemoryStream(rdlBytes))
+                {
+                    var doc = XDocument.Load(ms);
+                    foreach (var dsEl in doc.Descendants().Where(e => string.Equals(e.Name.LocalName, "DataSource", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        var name = dsEl.Attribute("Name")?.Value ?? string.Empty;
+                        var connProps = dsEl.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, "ConnectionProperties", StringComparison.OrdinalIgnoreCase));
+                        if (connProps == null) continue;
+
+                        var provider = connProps.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, "DataProvider", StringComparison.OrdinalIgnoreCase))?.Value ?? string.Empty;
+                        var connectString = connProps.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, "ConnectString", StringComparison.OrdinalIgnoreCase))?.Value ?? string.Empty;
+                        if (string.IsNullOrWhiteSpace(connectString)) continue;
+
+                        string server = null;
+                        string database = null;
+                        string url = null;
+                        foreach (var part in connectString.Split(';'))
+                        {
+                            var eq = part.IndexOf('=');
+                            if (eq <= 0) continue;
+                            var key = part.Substring(0, eq).Trim();
+                            var val = part.Substring(eq + 1).Trim().Trim('"');
+                            if (key.Equals("Data Source", StringComparison.OrdinalIgnoreCase) ||
+                                key.Equals("Server", StringComparison.OrdinalIgnoreCase))
+                            {
+                                server = val;
+                                if (val.StartsWith("http", StringComparison.OrdinalIgnoreCase) ||
+                                    val.StartsWith("powerbi://", StringComparison.OrdinalIgnoreCase) ||
+                                    val.StartsWith("pbiazure://", StringComparison.OrdinalIgnoreCase))
+                                    url = val;
+                            }
+                            else if (key.Equals("Initial Catalog", StringComparison.OrdinalIgnoreCase) ||
+                                     key.Equals("Database", StringComparison.OrdinalIgnoreCase) ||
+                                     key.Equals("Catalog", StringComparison.OrdinalIgnoreCase))
+                            {
+                                database = val;
+                            }
+                        }
+
+                        items.Add(new PowerBiDatasetDatasource(
+                            name: name,
+                            datasourceType: provider,
+                            server: server,
+                            database: database,
+                            url: url,
+                            path: null,
+                            gatewayId: null));
+                    }
+                }
+            }
+            catch
+            {
             }
 
             return items;

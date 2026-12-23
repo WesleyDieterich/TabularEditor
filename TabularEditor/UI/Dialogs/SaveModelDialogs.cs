@@ -1973,4 +1973,201 @@ namespace TabularEditor.UI.Dialogs
             btnClose.SetBounds(rightX - closeW, y, closeW, h);
         }
     }
+
+    internal enum PendingRefreshChoice
+    {
+        Skip,
+        CalculateOnly,
+        CalculateAndData
+    }
+
+    internal sealed class PendingRefreshDialog : Form
+    {
+        private readonly Label lblHeader = new Label { Dock = DockStyle.Top, AutoSize = true, UseMnemonic = false, Padding = new Padding(16, 14, 16, 8) };
+        private readonly Panel contentHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 0, 16, 10) };
+        private readonly Panel contentBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
+        private readonly RichTextBox rtbTables = new RichTextBox
+        {
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            WordWrap = true,
+            BorderStyle = BorderStyle.None,
+            ScrollBars = RichTextBoxScrollBars.Vertical
+        };
+        private readonly Panel bottomBar = new Panel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(16, 10, 16, 10) };
+        private readonly ModernButton btnSkip = new ModernButton("Skip", primary: false);
+        private readonly ModernButton btnCalculateOnly;
+        private readonly ModernButton btnCalculateAndData;
+
+        private readonly string[] calcTables;
+        private readonly string[] dataTables;
+        private Font headerFont;
+        private Font sectionFont;
+        private Font itemFont;
+
+        public PendingRefreshChoice Choice { get; private set; } = PendingRefreshChoice.Skip;
+
+        public PendingRefreshDialog(string[] calcTables, string[] dataTables)
+        {
+            this.calcTables = calcTables ?? Array.Empty<string>();
+            this.dataTables = dataTables ?? Array.Empty<string>();
+
+            var hasCalc = this.calcTables.Length > 0;
+            var hasData = this.dataTables.Length > 0;
+
+            Text = "Refresh Affected Tables";
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MinimumSize = new Size(500, 300);
+            Size = new Size(560, Math.Min(500, 220 + (this.calcTables.Length + this.dataTables.Length) * 20));
+            ShowIcon = false;
+            ShowInTaskbar = false;
+
+            headerFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.75f);
+            sectionFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.25f);
+            itemFont = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 9.25f);
+
+            lblHeader.Font = headerFont;
+            lblHeader.Text = "Changes were saved. Choose how to refresh the pending tables:";
+
+            btnCalculateAndData = new ModernButton("Calculate + Data", primary: hasData);
+            btnCalculateOnly = new ModernButton("Calculate Only", primary: !hasData);
+            btnCalculateOnly.Enabled = hasCalc;
+
+            btnCalculateAndData.Click += (s, e) =>
+            {
+                Choice = PendingRefreshChoice.CalculateAndData;
+                DialogResult = DialogResult.OK;
+                Close();
+            };
+            btnCalculateOnly.Click += (s, e) =>
+            {
+                Choice = PendingRefreshChoice.CalculateOnly;
+                DialogResult = DialogResult.OK;
+                Close();
+            };
+            btnSkip.Click += (s, e) =>
+            {
+                Choice = PendingRefreshChoice.Skip;
+                DialogResult = DialogResult.Cancel;
+                Close();
+            };
+
+            KeyPreview = true;
+            KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Escape)
+                {
+                    Choice = PendingRefreshChoice.Skip;
+                    DialogResult = DialogResult.Cancel;
+                    Close();
+                }
+            };
+
+            contentBorder.Controls.Add(rtbTables);
+            contentHost.Controls.Add(contentBorder);
+            bottomBar.Controls.Add(btnSkip);
+            bottomBar.Controls.Add(btnCalculateOnly);
+            bottomBar.Controls.Add(btnCalculateAndData);
+
+            Controls.Add(contentHost);
+            Controls.Add(lblHeader);
+            Controls.Add(bottomBar);
+
+            rtbTables.HandleCreated += (s, e) => AppTheme.ApplyScrollBarTheme(rtbTables);
+            bottomBar.Resize += (s, e) => LayoutBottomBar();
+            Shown += (s, e) => LayoutBottomBar();
+
+            ApplyTheme();
+            PopulateTableList();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                headerFont?.Dispose();
+                sectionFont?.Dispose();
+                itemFont?.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        private void ApplyTheme()
+        {
+            AppTheme.Apply(this);
+            var dark = AppTheme.IsDark;
+            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            lblHeader.BackColor = BackColor;
+            lblHeader.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            contentHost.BackColor = BackColor;
+            contentBorder.BackColor = dark ? AppTheme.Border : AppTheme.LightBorder;
+            rtbTables.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            rtbTables.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            bottomBar.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            btnSkip.ApplyTheme();
+            btnCalculateOnly.ApplyTheme();
+            btnCalculateAndData.ApplyTheme();
+            AppTheme.ApplyScrollBarTheme(rtbTables);
+        }
+
+        private void PopulateTableList()
+        {
+            rtbTables.Clear();
+            var dark = AppTheme.IsDark;
+            var textColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            var calcAccent = dark ? Color.FromArgb(120, 185, 255) : Color.FromArgb(0, 95, 184);
+            var dataAccent = dark ? Color.FromArgb(245, 185, 90) : Color.FromArgb(180, 95, 0);
+
+            if (calcTables.Length > 0)
+            {
+                AppendStyled($"Needs recalculation ({calcTables.Length}):\n", sectionFont, calcAccent);
+                foreach (var t in calcTables)
+                    AppendStyled($"  • {t}\n", itemFont, textColor);
+            }
+
+            if (dataTables.Length > 0)
+            {
+                if (calcTables.Length > 0)
+                    AppendStyled("\n", itemFont, textColor);
+
+                AppendStyled($"Needs data load ({dataTables.Length}):\n", sectionFont, dataAccent);
+                foreach (var t in dataTables)
+                    AppendStyled($"  • {t}\n", itemFont, textColor);
+            }
+
+            rtbTables.SelectionStart = 0;
+            rtbTables.SelectionLength = 0;
+        }
+
+        private void AppendStyled(string text, Font font, Color color)
+        {
+            rtbTables.SelectionStart = rtbTables.TextLength;
+            rtbTables.SelectionLength = 0;
+            rtbTables.SelectionFont = font;
+            rtbTables.SelectionColor = color;
+            rtbTables.AppendText(text);
+        }
+
+        private void LayoutBottomBar()
+        {
+            var scale = DeviceDpi / 96.0;
+            var h = Math.Max(28, (int)Math.Round(30 * scale));
+            var y = (bottomBar.Height - h) / 2;
+            var gap = Math.Max(6, (int)Math.Round(8 * scale));
+
+            var rightX = bottomBar.Width - bottomBar.Padding.Right;
+
+            var calcDataW = btnCalculateAndData.PreferredWidth();
+            btnCalculateAndData.SetBounds(rightX - calcDataW, y, calcDataW, h);
+            rightX = btnCalculateAndData.Left - gap;
+
+            var calcOnlyW = btnCalculateOnly.PreferredWidth();
+            btnCalculateOnly.SetBounds(rightX - calcOnlyW, y, calcOnlyW, h);
+            rightX = btnCalculateOnly.Left - gap;
+
+            var skipW = btnSkip.PreferredWidth();
+            btnSkip.SetBounds(rightX - skipW, y, skipW, h);
+        }
+    }
 }

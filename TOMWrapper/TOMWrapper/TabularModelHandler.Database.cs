@@ -77,22 +77,61 @@ namespace TabularEditor.TOMWrapper
             Version = versioninfo.DatabaseVersion;
         }
 
-        internal string[] GetTablesPendingCalculation()
+        internal sealed class PendingRefreshTables
         {
-            if (database == null) return Array.Empty<string>();
+            public string[] NeedsCalculation { get; }
+            public string[] NeedsDataLoad { get; }
+
+            public PendingRefreshTables(string[] needsCalculation, string[] needsDataLoad)
+            {
+                NeedsCalculation = needsCalculation ?? Array.Empty<string>();
+                NeedsDataLoad = needsDataLoad ?? Array.Empty<string>();
+            }
+        }
+
+        internal PendingRefreshTables GetPendingRefreshTables()
+        {
+            if (database == null)
+                return new PendingRefreshTables(Array.Empty<string>(), Array.Empty<string>());
+
             using (var server = ConnectAuxiliaryServer(GetQueryConnectionString(database.Name)))
             {
                 var savedDatabase = server.Databases.Find(database.ID);
-                if (savedDatabase == null) return Array.Empty<string>();
-                return GetObjectsNotReady(savedDatabase)
-                    .Where(item => item.Item2 == TOM.ObjectState.CalculationNeeded ||
-                        item.Item2 == TOM.ObjectState.NoData || item.Item2 == TOM.ObjectState.Incomplete)
+                if (savedDatabase == null)
+                    return new PendingRefreshTables(Array.Empty<string>(), Array.Empty<string>());
+
+                var notReady = GetObjectsNotReady(savedDatabase);
+                var dataSet = new HashSet<string>(
+                    notReady
+                        .Where(item => item.Item2 == TOM.ObjectState.NoData || item.Item2 == TOM.ObjectState.Incomplete)
+                        .Select(item => (item.Item1 as TOM.Partition)?.Table?.Name ?? (item.Item1 as TOM.Column)?.Table?.Name)
+                        .Where(name => name != null),
+                    StringComparer.OrdinalIgnoreCase);
+
+                var calcNames = notReady
+                    .Where(item => item.Item2 == TOM.ObjectState.CalculationNeeded)
                     .Select(item => (item.Item1 as TOM.Partition)?.Table?.Name ?? (item.Item1 as TOM.Column)?.Table?.Name)
-                    .Where(name => name != null)
+                    .Where(name => name != null && !dataSet.Contains(name))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase)
                     .ToArray();
+
+                var dataNames = dataSet
+                    .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase)
+                    .ToArray();
+
+                return new PendingRefreshTables(calcNames, dataNames);
             }
+        }
+
+        internal string[] GetTablesPendingCalculation()
+        {
+            var pending = GetPendingRefreshTables();
+            return pending.NeedsCalculation
+                .Concat(pending.NeedsDataLoad)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase)
+                .ToArray();
         }
 
         public void DisconnectSafely()
@@ -153,7 +192,7 @@ namespace TabularEditor.TOMWrapper
         /// to the database since it was loaded to the TOMWrapper. You can use Handler.CheckConflicts() for
         /// this purpose.
         /// </summary>
-        public void SaveDB()
+        public void SaveDB(bool notifyTree = true)
         {
             if (database?.Server == null || Version == -1)
             {
@@ -193,7 +232,8 @@ namespace TabularEditor.TOMWrapper
                 };
                 database.Model.SaveChanges();
 
-                AttachCalculatedTableMetadata();
+                if (notifyTree)
+                    AttachCalculatedTableMetadata();
 
                 // Rebuild dependency tree, as expressions may have changed server-side when saving:
                 //FormulaFixup.BuildDependencyTree();
@@ -228,6 +268,27 @@ namespace TabularEditor.TOMWrapper
             if (IsConnected) UndoManager.SetCheckpoint();
 
             Status = "Changes saved.";
+            if (notifyTree)
+                CheckErrors();
+        }
+
+        /// <summary>
+        /// Runs the post-save tree and error updates that touch the live model tree on the UI thread
+        /// when <see cref="SaveDB(bool)"/> was invoked with <c>notifyTree: false</c> from a background thread.
+        /// </summary>
+        public void CompleteSaveOnUI()
+        {
+            _disableUpdates = true;
+            UndoManager.Suspend();
+            try
+            {
+                AttachCalculatedTableMetadata();
+            }
+            finally
+            {
+                UndoManager.Resume();
+                _disableUpdates = false;
+            }
             CheckErrors();
         }
 

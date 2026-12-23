@@ -156,6 +156,8 @@ namespace TabularEditor.UI
                 if (emptyPrompt != null) emptyPrompt.Visible = false;
             }
             tab.Editor.Visible = false;
+            if (!previewOnly)
+                tab.Editor.SaveRequested += (sender, args) => SaveTab(tab);
             content.Controls.Add(tab.Editor);
             tab.Editor.ApplyTheme();
             strip.Controls.Add(tab.Header);
@@ -275,7 +277,7 @@ namespace TabularEditor.UI
         private void CloseTab(QueryTab tab)
         {
             var index = tabs.IndexOf(tab);
-            if (!previewOnly && !tab.IsSaved && MessageBox.Show(this, $"Close “{tab.Title.Text}” without saving?",
+            if (!previewOnly && !tab.IsSaved && AppMessageBox.Show(this, $"Close “{tab.Title.Text}” without saving?",
                 "Close query", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 return;
             RemoveTabs(new[] { tab }, active == tab ? null : active, index);
@@ -286,7 +288,7 @@ namespace TabularEditor.UI
             if (closing.Length == 0) return;
             if (!previewOnly && closing.Any(tab => !tab.IsSaved))
                 prompt += "\r\n\r\nUnsaved scripts will be lost.";
-            if (MessageBox.Show(this, prompt, "Close queries", MessageBoxButtons.YesNo,
+            if (AppMessageBox.Show(this, prompt, "Close queries", MessageBoxButtons.YesNo,
                 MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
                 RemoveTabs(closing, keep, 0);
         }
@@ -335,7 +337,7 @@ namespace TabularEditor.UI
                 {
                     if (string.Equals(Path.GetExtension(dialog.FileName), ".dax", StringComparison.OrdinalIgnoreCase)) return;
                     args.Cancel = true;
-                    MessageBox.Show(this, "Use the .dax extension for query scripts.", "Save query",
+                    AppMessageBox.Show(this, "Use the .dax extension for query scripts.", "Save query",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 };
                 if (dialog.ShowDialog(this) == DialogResult.OK) SaveScriptFile(tab, dialog.FileName);
@@ -386,7 +388,7 @@ namespace TabularEditor.UI
             if (name == null) return;
             if (tab.SavedPath != null && name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             {
-                MessageBox.Show(this, "Enter a name that can be used for a .dax file.", "Rename query",
+                AppMessageBox.Show(this, "Enter a name that can be used for a .dax file.", "Rename query",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
