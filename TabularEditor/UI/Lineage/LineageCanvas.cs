@@ -87,7 +87,7 @@ namespace TabularEditor.UI.Lineage
 
         private void BuildNodeMenu()
         {
-            var miEdit = new ToolStripMenuItem("Edit in Expression Editor", null, (s, e) =>
+            var miEdit = new ToolStripMenuItem("Edit in Expression Editor", ModernIcons.Get(IconKind.GoToDef), (s, e) =>
             {
                 if (menuNode?.Target is IExpressionObject expr)
                 {
@@ -95,7 +95,7 @@ namespace TabularEditor.UI.Lineage
                     EditObjectRequested?.Invoke(expr);
                 }
             });
-            var miFocus = new ToolStripMenuItem("Focus Lineage Here", null, (s, e) =>
+            var miFocus = new ToolStripMenuItem("Focus Lineage Here", ModernIcons.Get(IconKind.Focus), (s, e) =>
             {
                 if (menuNode?.Target != null)
                 {
@@ -103,13 +103,13 @@ namespace TabularEditor.UI.Lineage
                     FocusObjectRequested?.Invoke(menuNode.Target);
                 }
             });
-            var miCopy = new ToolStripMenuItem("Copy Expression", null, (s, e) =>
+            var miCopy = new ToolStripMenuItem("Copy Expression", ModernIcons.Get(IconKind.Copy), (s, e) =>
             {
                 var expr = menuNode?.ExpressionText;
                 if (!string.IsNullOrEmpty(expr))
                     ClipboardHelper.TrySetText(expr);
             });
-            var miSelectTree = new ToolStripMenuItem("Select in Model Explorer", null, (s, e) =>
+            var miSelectTree = new ToolStripMenuItem("Select in Model Explorer", ModernIcons.Get(IconKind.Find), (s, e) =>
             {
                 if (menuNode?.Target != null)
                     UIController.Current?.Goto(menuNode.Target);
@@ -123,6 +123,10 @@ namespace TabularEditor.UI.Lineage
             nodeMenu.Opening += (s, e) =>
             {
                 if (menuNode == null) { e.Cancel = true; return; }
+                miEdit.Image = ModernIcons.Get(IconKind.GoToDef);
+                miFocus.Image = ModernIcons.Get(IconKind.Focus);
+                miCopy.Image = ModernIcons.Get(IconKind.Copy);
+                miSelectTree.Image = ModernIcons.Get(IconKind.Find);
                 miEdit.Visible = menuNode.Target is IExpressionObject;
                 miFocus.Visible = graph == null || !ReferenceEquals(menuNode, graph.Root);
                 miCopy.Visible = menuNode.HasExpression;
@@ -922,17 +926,17 @@ namespace TabularEditor.UI.Lineage
             };
 
             footerPanel = new Panel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(8, 6, 8, 6) };
-            btnCopy = new ModernButton("Copy", primary: false) { Width = 78, Height = 28, Dock = DockStyle.Left };
+            btnCopy = new ModernButton("Copy", primary: false) { IconKind = IconKind.Copy, Width = 86, Height = 28, Dock = DockStyle.Left };
             btnCopy.Click += OnCopyClick;
 
-            btnFocus = new ModernButton("Focus Lineage", primary: false) { Width = 112, Height = 28, Dock = DockStyle.Left };
+            btnFocus = new ModernButton("Focus Lineage", primary: false) { IconKind = IconKind.Focus, Width = 128, Height = 28, Dock = DockStyle.Left };
             btnFocus.Click += (s, e) =>
             {
                 if (currentNode?.Target != null)
                     FocusLineageRequested?.Invoke(currentNode.Target);
             };
 
-            btnEdit = new ModernButton("Edit in Expression Editor", primary: true) { Width = 176, Height = 28, Dock = DockStyle.Right };
+            btnEdit = new ModernButton("Edit in Expression Editor", primary: true) { IconKind = IconKind.GoToDef, Width = 192, Height = 28, Dock = DockStyle.Right };
             btnEdit.Click += (s, e) =>
             {
                 if (currentNode?.Target is IExpressionObject expr)
@@ -976,6 +980,7 @@ namespace TabularEditor.UI.Lineage
             btnEdit.Visible = node.Target is IExpressionObject;
             btnCopy.Text = "Copy";
             copyFeedbackTimer.Stop();
+            UpdateFooterButtonSizes();
 
             codeEditor.EditorLanguage = node.IsDaxExpression ? EditorLanguage.Dax : EditorLanguage.Plain;
             codeEditor.Text = expr;
@@ -992,10 +997,19 @@ namespace TabularEditor.UI.Lineage
                     () => gen != highlightGen);
             }
 
-            // Adapt card height cleanly to line count
+            // Adapt card height and width cleanly to content and DPI
             var lineCount = Math.Max(3, Math.Min(16, expr.Split('\n').Length));
             var desiredHeight = 34 + 38 + 18 + lineCount * 18;
-            Size = new Size(470, Math.Max(180, Math.Min(360, desiredHeight)));
+            var minFooterW = btnCopy.Width + (btnFocus.Visible ? btnFocus.Width + 6 : 0) + (btnEdit.Visible ? btnEdit.Width + 12 : 0) + 24;
+            var desiredWidth = Math.Max((int)Math.Round(470 * DeviceDpi / 96.0), minFooterW);
+            Size = new Size(desiredWidth, Math.Max(180, Math.Min(360, desiredHeight)));
+        }
+
+        private void UpdateFooterButtonSizes()
+        {
+            btnCopy.Width = btnCopy.PreferredWidth();
+            btnFocus.Width = btnFocus.PreferredWidth();
+            btnEdit.Width = btnEdit.PreferredWidth();
         }
 
         private void OnCopyClick(object sender, EventArgs e)
@@ -1005,6 +1019,7 @@ namespace TabularEditor.UI.Lineage
             if (ClipboardHelper.TrySetText(expr))
             {
                 btnCopy.Text = "Copied!";
+                btnCopy.Width = btnCopy.PreferredWidth();
                 copyFeedbackTimer.Stop();
                 copyFeedbackTimer.Start();
             }

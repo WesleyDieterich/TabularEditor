@@ -135,9 +135,9 @@ namespace TabularEditor.UI.Lineage
                 RebuildActiveTabGraph();
             };
 
-            btnFit = new ModernButton("Fit to View", primary: false);
+            btnFit = new ModernButton("Fit", primary: false) { IconKind = IconKind.FitView };
             btnFit.Click += (s, e) => canvas.FitToView();
-            btnRefresh = new ModernButton("Refresh", primary: false);
+            btnRefresh = new ModernButton("Refresh", primary: false) { IconKind = IconKind.Refresh };
             btnRefresh.Click += (s, e) => RebuildActiveTabGraph();
 
             lblStats = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };

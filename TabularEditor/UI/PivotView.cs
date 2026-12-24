@@ -59,9 +59,9 @@ namespace TabularEditor.UI
             SelectionMode = DataGridViewSelectionMode.CellSelect,
             EnableHeadersVisualStyles = false
         };
-        private readonly ModernButton run = new ModernButton("Calculate", primary: true);
-        private readonly ModernButton cancel = new ModernButton("Cancel", primary: false) { Enabled = false };
-        private readonly ModernButton clearAll = new ModernButton("Clear", primary: false);
+        private readonly ModernButton run = new ModernButton("Calculate", primary: true) { IconKind = IconKind.Run };
+        private readonly ModernButton cancel = new ModernButton("Cancel", primary: false) { Enabled = false, IconKind = IconKind.Cancel };
+        private readonly ModernButton clearAll = new ModernButton("Clear", primary: false) { IconKind = IconKind.Clear };
         private readonly CheckBox useLocalMeasures = new CheckBox
         {
             Text = "Use local measure expressions",
@@ -146,13 +146,13 @@ namespace TabularEditor.UI
             var x = commandBar.Padding.Left;
             var gap = Math.Max(6, (int)Math.Round(8 * scale));
 
-            run.SetBounds(x, y, Math.Max(84, (int)Math.Round(90 * scale)), btnH);
+            run.SetBounds(x, y, run.PreferredWidth(), btnH);
             x = run.Right + gap;
 
-            cancel.SetBounds(x, y, Math.Max(68, (int)Math.Round(74 * scale)), btnH);
+            cancel.SetBounds(x, y, cancel.PreferredWidth(), btnH);
             x = cancel.Right + gap;
 
-            clearAll.SetBounds(x, y, Math.Max(62, (int)Math.Round(66 * scale)), btnH);
+            clearAll.SetBounds(x, y, clearAll.PreferredWidth(), btnH);
             x = clearAll.Right + gap * 2;
 
             var cbSize = useLocalMeasures.PreferredSize;
@@ -170,8 +170,8 @@ namespace TabularEditor.UI
             ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
             shelves.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
             commandBar.BackColor = dark ? AppTheme.PaneHeaderBackColor : AppTheme.LightSurface;
-            useLocalMeasures.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
             useLocalMeasures.BackColor = commandBar.BackColor;
+            AppTheme.ApplyCheckBoxTheme(useLocalMeasures);
             status.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
             status.BackColor = commandBar.BackColor;
 

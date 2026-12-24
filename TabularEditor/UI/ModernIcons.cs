@@ -55,6 +55,21 @@ namespace TabularEditor.UI
         SignOut,
         Refresh,
         Update,
+        Clear,
+        ExportExcel,
+        FitView,
+        AutoLayout,
+        ZoomIn,
+        ZoomOut,
+        Swap,
+        Compare,
+        Scan,
+        Details,
+        History,
+        Expand,
+        Focus,
+        CodeScript,
+        Repair,
         // Model tree icons
         Folder,
         FolderOpen,
@@ -91,8 +106,8 @@ namespace TabularEditor.UI
     internal static class ModernIcons
     {
         internal static readonly object GeneratedTag = new object();
-        private static readonly Dictionary<(IconKind Kind, bool Dark, int Size), Bitmap> Cache =
-            new Dictionary<(IconKind, bool, int), Bitmap>();
+        private static readonly Dictionary<(IconKind Kind, bool Dark, int Size, int? TintArgb), Bitmap> Cache =
+            new Dictionary<(IconKind, bool, int, int?), Bitmap>();
 
         private struct Palette
         {
@@ -133,14 +148,17 @@ namespace TabularEditor.UI
                 Surface = SystemColors.Window
             };
 
-        internal static Bitmap Get(IconKind kind, int size = 16)
+        internal static Bitmap Get(IconKind kind, int size = 16) => Get(kind, size, null);
+
+        internal static Bitmap Get(IconKind kind, int size, Color? colorOverride)
         {
             var dark = AppTheme.IsDark;
-            var key = (kind, dark, size);
+            var effectiveOverride = colorOverride.HasValue && !colorOverride.Value.IsEmpty ? colorOverride : null;
+            var key = (kind, dark, size, effectiveOverride?.ToArgb());
             if (Cache.TryGetValue(key, out var cached))
                 return cached;
 
-            var bmp = Render(kind, dark, size);
+            var bmp = Render(kind, dark, size, effectiveOverride);
             bmp.Tag = GeneratedTag;
             Cache[key] = bmp;
             return bmp;
@@ -201,10 +219,23 @@ namespace TabularEditor.UI
             }
         }
 
-        private static Bitmap Render(IconKind kind, bool dark, int size)
+        private static Bitmap Render(IconKind kind, bool dark, int size, Color? colorOverride = null)
         {
             var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
-            var p = GetPalette(dark);
+            var p = colorOverride.HasValue
+                ? new Palette
+                {
+                    Neutral = colorOverride.Value,
+                    Muted = colorOverride.Value,
+                    Blue = colorOverride.Value,
+                    Amber = colorOverride.Value,
+                    Green = colorOverride.Value,
+                    Red = colorOverride.Value,
+                    Purple = colorOverride.Value,
+                    Teal = colorOverride.Value,
+                    Surface = Color.Transparent
+                }
+                : GetPalette(dark);
             using (var g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -459,6 +490,152 @@ namespace TabularEditor.UI
                         g.DrawLines(pen, new[] { new PointF(5.4f, 11f), new PointF(3f, 11f), new PointF(3f, 2.4f), new PointF(10.5f, 2.4f), new PointF(10.5f, 5f) });
                     }
                     break;
+                case IconKind.Clear:
+                    using (var pen = Stroke(p.Neutral, 1.3f))
+                    {
+                        g.DrawEllipse(pen, 2.5f, 2.5f, 11f, 11f);
+                        g.DrawLine(pen, 5.6f, 5.6f, 10.4f, 10.4f);
+                        g.DrawLine(pen, 10.4f, 5.6f, 5.6f, 10.4f);
+                    }
+                    break;
+                case IconKind.ExportExcel:
+                    using (var pen = Stroke(p.Green, 1.3f))
+                    {
+                        g.DrawRectangle(pen, 2.2f, 2.6f, 8.6f, 10.8f);
+                        g.DrawLine(pen, 2.2f, 6.2f, 10.8f, 6.2f);
+                        g.DrawLine(pen, 5.6f, 6.2f, 5.6f, 13.4f);
+                    }
+                    using (var pen = Stroke(p.Blue, 1.35f))
+                    {
+                        g.DrawLine(pen, 8.5f, 9.6f, 13.8f, 9.6f);
+                        g.DrawLines(pen, new[] { new PointF(11.6f, 7.4f), new PointF(13.8f, 9.6f), new PointF(11.6f, 11.8f) });
+                    }
+                    break;
+                case IconKind.FitView:
+                    using (var pen = Stroke(p.Neutral, 1.35f))
+                    {
+                        g.DrawLines(pen, new[] { new PointF(2.5f, 5.6f), new PointF(2.5f, 2.5f), new PointF(5.6f, 2.5f) });
+                        g.DrawLines(pen, new[] { new PointF(10.4f, 2.5f), new PointF(13.5f, 2.5f), new PointF(13.5f, 5.6f) });
+                        g.DrawLines(pen, new[] { new PointF(2.5f, 10.4f), new PointF(2.5f, 13.5f), new PointF(5.6f, 13.5f) });
+                        g.DrawLines(pen, new[] { new PointF(10.4f, 13.5f), new PointF(13.5f, 13.5f), new PointF(13.5f, 10.4f) });
+                    }
+                    break;
+                case IconKind.AutoLayout:
+                    using (var pen = Stroke(p.Blue, 1.25f))
+                    {
+                        g.DrawRectangle(pen, 5.6f, 2.2f, 4.8f, 3.2f);
+                        g.DrawRectangle(pen, 2.2f, 10.4f, 4.4f, 3.2f);
+                        g.DrawRectangle(pen, 9.4f, 10.4f, 4.4f, 3.2f);
+                    }
+                    using (var pen = Stroke(p.Neutral, 1.2f))
+                    {
+                        g.DrawLine(pen, 8f, 5.4f, 8f, 8f);
+                        g.DrawLine(pen, 4.4f, 8f, 11.6f, 8f);
+                        g.DrawLine(pen, 4.4f, 8f, 4.4f, 10.4f);
+                        g.DrawLine(pen, 11.6f, 8f, 11.6f, 10.4f);
+                    }
+                    break;
+                case IconKind.ZoomIn:
+                    using (var pen = Stroke(p.Neutral, 1.35f))
+                    {
+                        g.DrawLine(pen, 8f, 3.5f, 8f, 12.5f);
+                        g.DrawLine(pen, 3.5f, 8f, 12.5f, 8f);
+                    }
+                    break;
+                case IconKind.ZoomOut:
+                    using (var pen = Stroke(p.Neutral, 1.35f))
+                    {
+                        g.DrawLine(pen, 3.5f, 8f, 12.5f, 8f);
+                    }
+                    break;
+                case IconKind.Swap:
+                    using (var pen = Stroke(p.Neutral, 1.35f))
+                    {
+                        g.DrawLine(pen, 3f, 5.6f, 13f, 5.6f);
+                        g.DrawLines(pen, new[] { new PointF(10.5f, 3.4f), new PointF(13f, 5.6f), new PointF(10.5f, 7.8f) });
+                        g.DrawLine(pen, 13f, 10.4f, 3f, 10.4f);
+                        g.DrawLines(pen, new[] { new PointF(5.5f, 8.2f), new PointF(3f, 10.4f), new PointF(5.5f, 12.6f) });
+                    }
+                    break;
+                case IconKind.Compare:
+                    using (var pen = Stroke(p.Blue, 1.25f))
+                    {
+                        g.DrawRectangle(pen, 2.2f, 2.8f, 4.8f, 10.4f);
+                        g.DrawRectangle(pen, 9f, 2.8f, 4.8f, 10.4f);
+                    }
+                    using (var pen = Stroke(p.Neutral, 1.15f))
+                    {
+                        g.DrawLine(pen, 3.5f, 6f, 5.7f, 6f);
+                        g.DrawLine(pen, 3.5f, 8.6f, 5.7f, 8.6f);
+                        g.DrawLine(pen, 10.3f, 6f, 12.5f, 6f);
+                        g.DrawLine(pen, 10.3f, 8.6f, 12.5f, 8.6f);
+                    }
+                    break;
+                case IconKind.Scan:
+                    using (var pen = Stroke(p.Blue, 1.35f))
+                    {
+                        g.DrawEllipse(pen, 2.6f, 2.6f, 8.2f, 8.2f);
+                        g.DrawLine(pen, 9.6f, 9.6f, 13.4f, 13.4f);
+                    }
+                    using (var pen = Stroke(p.Neutral, 1.15f))
+                    {
+                        g.DrawLine(pen, 5f, 6.7f, 8.4f, 6.7f);
+                        g.DrawLine(pen, 6.7f, 5f, 6.7f, 8.4f);
+                    }
+                    break;
+                case IconKind.Details:
+                    using (var pen = Stroke(p.Neutral, 1.25f))
+                    {
+                        g.DrawRectangle(pen, 2.8f, 2.4f, 10.4f, 11.2f);
+                        g.DrawLine(pen, 5f, 5.6f, 11f, 5.6f);
+                        g.DrawLine(pen, 5f, 8.2f, 11f, 8.2f);
+                        g.DrawLine(pen, 5f, 10.8f, 8.8f, 10.8f);
+                    }
+                    break;
+                case IconKind.History:
+                    using (var pen = Stroke(p.Neutral, 1.35f))
+                    {
+                        g.DrawArc(pen, 2.8f, 2.8f, 10.4f, 10.4f, -150, 290);
+                        g.DrawLines(pen, new[] { new PointF(2.6f, 3.4f), new PointF(2.8f, 6.6f), new PointF(6f, 6.4f) });
+                        g.DrawLine(pen, 8f, 5.4f, 8f, 8.2f);
+                        g.DrawLine(pen, 8f, 8.2f, 10.2f, 9.6f);
+                    }
+                    break;
+                case IconKind.Expand:
+                    using (var pen = Stroke(p.Neutral, 1.35f))
+                    {
+                        g.DrawLine(pen, 9.2f, 6.8f, 13.2f, 2.8f);
+                        g.DrawLines(pen, new[] { new PointF(9.8f, 2.8f), new PointF(13.2f, 2.8f), new PointF(13.2f, 6.2f) });
+                        g.DrawLine(pen, 6.8f, 9.2f, 2.8f, 13.2f);
+                        g.DrawLines(pen, new[] { new PointF(2.8f, 9.8f), new PointF(2.8f, 13.2f), new PointF(6.2f, 13.2f) });
+                    }
+                    break;
+                case IconKind.Focus:
+                    using (var pen = Stroke(p.Blue, 1.3f))
+                    {
+                        g.DrawEllipse(pen, 4f, 4f, 8f, 8f);
+                        g.DrawLine(pen, 8f, 2f, 8f, 4.4f);
+                        g.DrawLine(pen, 8f, 11.6f, 8f, 14f);
+                        g.DrawLine(pen, 2f, 8f, 4.4f, 8f);
+                        g.DrawLine(pen, 11.6f, 8f, 14f, 8f);
+                    }
+                    break;
+                case IconKind.CodeScript:
+                    using (var pen = Stroke(p.Blue, 1.35f))
+                    {
+                        g.DrawLines(pen, new[] { new PointF(5.4f, 4.4f), new PointF(2.2f, 8f), new PointF(5.4f, 11.6f) });
+                        g.DrawLines(pen, new[] { new PointF(10.6f, 4.4f), new PointF(13.8f, 8f), new PointF(10.6f, 11.6f) });
+                    }
+                    using (var pen = Stroke(p.Neutral, 1.25f))
+                        g.DrawLine(pen, 9.2f, 3.6f, 6.8f, 12.4f);
+                    break;
+                case IconKind.Repair:
+                    using (var pen = Stroke(p.Amber, 1.45f))
+                    {
+                        g.DrawArc(pen, 8.2f, 2.2f, 5.4f, 5.4f, -15, 255);
+                        g.DrawLine(pen, 8.8f, 7.2f, 3.0f, 13.0f);
+                    }
+                    break;
                 case IconKind.Paste:
                     using (var pen = Stroke(p.Neutral, 1.25f))
                     {
@@ -603,21 +780,22 @@ namespace TabularEditor.UI
                     break;
                 case IconKind.WarningBadge:
                     using (var fill = new SolidBrush(p.Red))
-                        g.FillPolygon(fill, new[] { new PointF(11.5f, 7.2f), new PointF(15.2f, 14.6f), new PointF(7.8f, 14.6f) });
-                    using (var pen = Stroke(Color.White, 1.1f))
-                    {
-                        g.DrawLine(pen, 11.5f, 9.8f, 11.5f, 11.9f);
-                        g.DrawLine(pen, 11.5f, 13.3f, 11.5f, 13.5f);
-                    }
+                        g.FillPolygon(fill, new[] { new PointF(11.5f, 6.8f), new PointF(15.4f, 14.8f), new PointF(7.6f, 14.8f) });
+                    using (var pen = Stroke(Color.White, 1.25f))
+                        g.DrawLine(pen, 11.5f, 9.4f, 11.5f, 11.8f);
+                    using (var dot = new SolidBrush(Color.White))
+                        g.FillEllipse(dot, 10.8f, 12.7f, 1.4f, 1.4f);
                     break;
                 case IconKind.QuestionBadge:
                     using (var fill = new SolidBrush(p.Blue))
-                        g.FillEllipse(fill, 7.6f, 7.6f, 7.4f, 7.4f);
-                    using (var pen = Stroke(Color.White, 1.1f))
+                        g.FillEllipse(fill, 7.4f, 7.4f, 7.8f, 7.8f);
+                    using (var pen = Stroke(Color.White, 1.15f))
                     {
-                        g.DrawArc(pen, 10.1f, 9.2f, 2.4f, 2.2f, 180, 220);
-                        g.DrawLine(pen, 11.3f, 13.1f, 11.3f, 13.4f);
+                        g.DrawArc(pen, 9.9f, 8.9f, 2.8f, 2.4f, 190, 230);
+                        g.DrawLine(pen, 11.3f, 11.2f, 11.3f, 12.1f);
                     }
+                    using (var dot = new SolidBrush(Color.White))
+                        g.FillEllipse(dot, 10.65f, 12.9f, 1.3f, 1.3f);
                     break;
             }
         }

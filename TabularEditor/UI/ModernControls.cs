@@ -140,6 +140,7 @@ namespace TabularEditor.UI
         private DialogResult dialogResult;
 
         public Image Icon { get; set; }
+        public IconKind? IconKind { get; set; }
         public int HorizontalPadding { get; set; } = 12;
 
         public bool Destructive
@@ -210,7 +211,8 @@ namespace TabularEditor.UI
                 var textSize = string.IsNullOrEmpty(Text)
                     ? Size.Empty
                     : TextRenderer.MeasureText(Text, font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-                var iconW = Icon != null ? 16 + (string.IsNullOrEmpty(Text) ? 0 : 6) : 0;
+                var hasIcon = Icon != null || IconKind.HasValue;
+                var iconW = hasIcon ? 16 + (string.IsNullOrEmpty(Text) ? 0 : 6) : 0;
                 return Math.Max(28, textSize.Width + iconW + HorizontalPadding * 2);
             }
         }
@@ -345,9 +347,13 @@ namespace TabularEditor.UI
                 e.Graphics.SmoothingMode = prev;
             }
 
+            var iconImage = Icon ?? (IconKind.HasValue
+                ? ModernIcons.Get(IconKind.Value, 16, (primary || destructive || !Enabled || highContrast) ? (Color?)fg : null)
+                : null);
+
             using (var font = new Font(Font, primary ? FontStyle.Bold : FontStyle.Regular))
             {
-                if (Icon != null)
+                if (iconImage != null)
                 {
                     var textSize = string.IsNullOrEmpty(Text)
                         ? Size.Empty
@@ -356,7 +362,7 @@ namespace TabularEditor.UI
                     var totalW = 16 + gap + textSize.Width;
                     var startX = Math.Max(6, (Width - totalW) / 2);
                     var iconY = (Height - 16) / 2;
-                    e.Graphics.DrawImage(Icon, new Rectangle(startX, iconY, 16, 16));
+                    e.Graphics.DrawImage(iconImage, new Rectangle(startX, iconY, 16, 16));
                     if (!string.IsNullOrEmpty(Text))
                     {
                         var textRect = new Rectangle(startX + 16 + gap, 0, Math.Max(0, Width - (startX + 16 + gap) - 4), Height);

@@ -23,8 +23,8 @@ namespace TabularEditor.UI
         private readonly PowerBiWorkspaceService powerBiService;
         private readonly Func<TabularModelHandler> getHandler;
         private readonly ModernCommandBar headerBar = new ModernCommandBar();
-        private readonly ModernButton refreshButton = new ModernButton("Refresh", primary: false) { Enabled = false };
-        private readonly ModernButton detailsButton = new ModernButton("View details", primary: false) { Enabled = false };
+        private readonly ModernButton refreshButton = new ModernButton("Refresh", primary: false) { Enabled = false, IconKind = IconKind.Refresh };
+        private readonly ModernButton detailsButton = new ModernButton("View details", primary: false) { Enabled = false, IconKind = IconKind.Details };
         private readonly Label summaryLabel = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
         private readonly DataGridView grid = new QueryResultGrid
         {

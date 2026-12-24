@@ -506,7 +506,7 @@ namespace TabularEditor.UI.Dialogs
         private readonly Panel diffHeaderBar = new Panel { Dock = DockStyle.Top, Height = 28 };
         private readonly Label lblDiffTitle = new Label { Text = "Code / Value Details (Before vs After)", AutoSize = true, TextAlign = ContentAlignment.MiddleLeft };
         private readonly ModernButton btnWrapDiff = new ModernButton("Wrap", primary: false);
-        private readonly ModernButton btnExpandDiff = new ModernButton("Expand Diff ⤢", primary: false);
+        private readonly ModernButton btnExpandDiff = new ModernButton("Expand Diff", primary: false) { IconKind = IconKind.Expand };
         private readonly TableLayoutPanel diffColumns = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -676,7 +676,7 @@ namespace TabularEditor.UI.Dialogs
                     savedSplitterDistance = split.SplitterDistance;
                     split.Panel1Collapsed = true;
                     diffExpanded = true;
-                    btnExpandDiff.Text = "Show List ⤡";
+                    btnExpandDiff.Text = "Show List";
                 }
                 else
                 {
@@ -684,7 +684,7 @@ namespace TabularEditor.UI.Dialogs
                     if (savedSplitterDistance >= split.Panel1MinSize && savedSplitterDistance <= split.Height - split.Panel2MinSize)
                         split.SplitterDistance = savedSplitterDistance;
                     diffExpanded = false;
-                    btnExpandDiff.Text = "Expand Diff ⤢";
+                    btnExpandDiff.Text = "Expand Diff";
                 }
                 LayoutDiffHeader();
             }
@@ -975,8 +975,8 @@ namespace TabularEditor.UI.Dialogs
         private readonly Panel inspectorHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 4, 16, 10) };
         private readonly Panel bottomBar = new Panel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(16, 10, 16, 10) };
         private readonly ModernButton btnCancel = new ModernButton("Cancel", primary: false);
-        private readonly ModernButton btnSave = new ModernButton("Save", primary: true);
-        private readonly ModernButton btnApplyAndSave = new ModernButton("Apply Drafts & Save", primary: true) { Visible = false };
+        private readonly ModernButton btnSave = new ModernButton("Save", primary: true) { IconKind = IconKind.Save };
+        private readonly ModernButton btnApplyAndSave = new ModernButton("Apply Drafts & Save", primary: true) { Visible = false, IconKind = IconKind.Save };
         private Font titleFont;
 
         public SaveConfirmChoice Choice { get; private set; } = SaveConfirmChoice.Cancel;
@@ -1131,10 +1131,10 @@ namespace TabularEditor.UI.Dialogs
             BorderStyle = BorderStyle.None
         };
         private readonly Panel bottomBar = new Panel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(14, 10, 14, 10) };
-        private readonly ModernButton btnCompare = new ModernButton("Compare Differences…", primary: false);
+        private readonly ModernButton btnCompare = new ModernButton("Compare Differences…", primary: false) { IconKind = IconKind.Compare };
         private readonly ModernButton btnPrimary = new ModernButton("Overwrite Service", primary: true);
-        private readonly ModernButton btnSaveLocal = new ModernButton("Save Local Copy (.bim)…", primary: false);
-        private readonly ModernButton btnReload = new ModernButton("Reload from Service", primary: false);
+        private readonly ModernButton btnSaveLocal = new ModernButton("Save Local Copy (.bim)…", primary: false) { IconKind = IconKind.Save };
+        private readonly ModernButton btnReload = new ModernButton("Reload from Service", primary: false) { IconKind = IconKind.Refresh };
         private readonly ModernButton btnCancel = new ModernButton("Cancel", primary: false);
 
         private Font titleFont;
@@ -1900,7 +1900,7 @@ namespace TabularEditor.UI.Dialogs
         private readonly Label lblMessage = new Label { Dock = DockStyle.Fill, Padding = new Padding(16, 14, 16, 10) };
         private readonly Panel bottomBar = new Panel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(14, 10, 14, 10) };
         private readonly ModernButton btnSignInAgain = new ModernButton("Sign in again", primary: false);
-        private readonly ModernButton btnRetry = new ModernButton("Retry", primary: true);
+        private readonly ModernButton btnRetry = new ModernButton("Retry", primary: true) { IconKind = IconKind.Refresh };
         private readonly ModernButton btnClose = new ModernButton("Close", primary: false);
 
         public ConnectionErrorChoice Choice { get; private set; } = ConnectionErrorChoice.Close;

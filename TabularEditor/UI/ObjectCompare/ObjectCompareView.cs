@@ -18,10 +18,10 @@ namespace TabularEditor.UI.ObjectCompare
 
         // Top toolbar
         private readonly ModernCommandBar commandBar = new ModernCommandBar { Dock = DockStyle.Top, Height = 44 };
-        private readonly ModernButton btnCompare = new ModernButton("Compare Objects", primary: true) { Enabled = false };
-        private readonly ModernButton btnCancel = new ModernButton("Cancel", primary: false) { Visible = false };
-        private readonly ModernButton btnSwap = new ModernButton("⇄ Swap", primary: false) { Enabled = false };
-        private readonly ModernButton btnRefreshWorkspaces = new ModernButton("↻ Refresh Workspaces", primary: false);
+        private readonly ModernButton btnCompare = new ModernButton("Compare Objects", primary: true) { Enabled = false, IconKind = IconKind.Compare };
+        private readonly ModernButton btnCancel = new ModernButton("Cancel", primary: false) { Visible = false, IconKind = IconKind.Cancel };
+        private readonly ModernButton btnSwap = new ModernButton("Swap", primary: false) { Enabled = false, IconKind = IconKind.Swap };
+        private readonly ModernButton btnRefreshWorkspaces = new ModernButton("Refresh Workspaces", primary: false) { IconKind = IconKind.Refresh };
         private readonly CheckBox chkChangedFilesOnly = new CheckBox { Text = "Changed files only", AutoSize = true, Checked = true };
         private readonly CheckBox chkChangedLinesOnly = new CheckBox { Text = "Changed lines only", AutoSize = true, Checked = false };
         private readonly CheckBox chkWordWrap = new CheckBox { Text = "Word wrap", AutoSize = true, Checked = false };
@@ -65,7 +65,7 @@ namespace TabularEditor.UI.ObjectCompare
         private readonly Panel sourcePanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4, 0, 4, 0) };
         private readonly Panel sourceSelectorBar = new Panel { Dock = DockStyle.Top, Height = 58, Padding = new Padding(6, 4, 6, 6) };
         private readonly Label lblSourceHeader = new Label { Text = "Workspace 1 (Source)", AutoSize = true, UseMnemonic = false };
-        private readonly ModernButton btnCopySource = new ModernButton("Copy", primary: false) { Visible = false };
+        private readonly ModernButton btnCopySource = new ModernButton("Copy", primary: false) { Visible = false, IconKind = IconKind.Copy, HorizontalPadding = 8 };
         private readonly ModernDropdown cmbSourceWorkspace = new ModernDropdown { Searchable = true, SearchPlaceholder = "Search workspace..." };
         private readonly ModernDropdown cmbSourceObject = new ModernDropdown { Searchable = true, SearchPlaceholder = "Search object..." };
         private readonly Panel sourceCodeBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
@@ -76,7 +76,7 @@ namespace TabularEditor.UI.ObjectCompare
         private readonly Panel targetPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4, 0, 4, 0) };
         private readonly Panel targetSelectorBar = new Panel { Dock = DockStyle.Top, Height = 58, Padding = new Padding(6, 4, 6, 6) };
         private readonly Label lblTargetHeader = new Label { Text = "Workspace 2 (Target)", AutoSize = true, UseMnemonic = false };
-        private readonly ModernButton btnCopyTarget = new ModernButton("Copy", primary: false) { Visible = false };
+        private readonly ModernButton btnCopyTarget = new ModernButton("Copy", primary: false) { Visible = false, IconKind = IconKind.Copy, HorizontalPadding = 8 };
         private readonly ModernDropdown cmbTargetWorkspace = new ModernDropdown { Searchable = true, SearchPlaceholder = "Search workspace..." };
         private readonly ModernDropdown cmbTargetObject = new ModernDropdown { Searchable = true, SearchPlaceholder = "Search object..." };
         private readonly Panel targetCodeBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
@@ -393,11 +393,11 @@ namespace TabularEditor.UI.ObjectCompare
             var border = dark ? AppTheme.Border : AppTheme.LightBorder;
 
             chkChangedFilesOnly.BackColor = commandBar.BackColor;
-            chkChangedFilesOnly.ForeColor = fg;
+            AppTheme.ApplyCheckBoxTheme(chkChangedFilesOnly);
             chkChangedLinesOnly.BackColor = commandBar.BackColor;
-            chkChangedLinesOnly.ForeColor = fg;
+            AppTheme.ApplyCheckBoxTheme(chkChangedLinesOnly);
             chkWordWrap.BackColor = commandBar.BackColor;
-            chkWordWrap.ForeColor = fg;
+            AppTheme.ApplyCheckBoxTheme(chkWordWrap);
             lblStatus.BackColor = commandBar.BackColor;
             lblStatus.ForeColor = muted;
 
@@ -515,7 +515,7 @@ namespace TabularEditor.UI.ObjectCompare
         {
             var scale = DeviceDpi / 96.0;
             var btnH = Math.Max(22, (int)Math.Round(24 * scale));
-            var btnW = Math.Max(54, TextRenderer.MeasureText(btn.Text, btn.Font).Width + 18);
+            var btnW = Math.Max(54, btn.PreferredWidth());
             var rightEdge = codeBorder.ClientSize.Width - ruler.Width - 8;
             btn.SetBounds(Math.Max(4, rightEdge - btnW), 7, btnW, btnH);
         }

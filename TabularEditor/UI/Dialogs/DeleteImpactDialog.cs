@@ -600,10 +600,10 @@ namespace TabularEditor.UI.Dialogs
             impactGrid.SizeChanged += (s, e) => AutoSizeColumns();
 
             btnSelectAll = new ModernButton("Select All Affected", primary: false);
-            btnClear = new ModernButton("Clear", primary: false);
+            btnClear = new ModernButton("Clear", primary: false) { IconKind = IconKind.Clear };
             btnCancel = new ModernButton("Cancel", primary: false);
-            btnDeleteOnlySelected = new ModernButton($"Delete Only Selected ({primaryCount})", primary: false);
-            btnDeleteWithChecked = new ModernButton($"Delete Selected + Checked ({primaryCount})", primary: true) { Destructive = true, Enabled = false };
+            btnDeleteOnlySelected = new ModernButton($"Delete Only Selected ({primaryCount})", primary: false) { IconKind = IconKind.Delete };
+            btnDeleteWithChecked = new ModernButton($"Delete Selected + Checked ({primaryCount})", primary: true) { Destructive = true, Enabled = false, IconKind = IconKind.Delete };
 
             btnSelectAll.Click += (s, e) => SetAllDeletableChecked(true);
             btnClear.Click += (s, e) => SetAllDeletableChecked(false);

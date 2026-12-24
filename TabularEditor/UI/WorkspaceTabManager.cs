@@ -173,6 +173,8 @@ namespace TabularEditor.UI
             this.tabControl.TabReordered += OnTabReordered;
             this.tabControl.MouseUp += OnTabControlMouseUp;
             this.tabControl.KeyDown += OnTabControlKeyDown;
+            this.tabControl.HandleCreated += (sender, args) =>
+                SyncTabPages(preferredSelection: this.tabControl.SelectedTab, forceRebuild: true);
             this.tabControl.Disposed += (sender, args) =>
             {
                 contextMenu.Dispose();
@@ -265,12 +267,12 @@ namespace TabularEditor.UI
             contextMenu.Items.Clear();
 
             var currentIndex = tabControl.TabPages.IndexOf(clickedPage);
-            var moveLeftItem = new ToolStripMenuItem("Move Left", null, (s, a) => OnTabReordered(clickedPage, currentIndex - 1))
+            var moveLeftItem = new ToolStripMenuItem("Move Left", ModernIcons.Get(IconKind.Back), (s, a) => OnTabReordered(clickedPage, currentIndex - 1))
             {
                 Enabled = currentIndex > 0,
                 ShortcutKeyDisplayString = "Ctrl+Shift+Left"
             };
-            var moveRightItem = new ToolStripMenuItem("Move Right", null, (s, a) => OnTabReordered(clickedPage, currentIndex + 1))
+            var moveRightItem = new ToolStripMenuItem("Move Right", ModernIcons.Get(IconKind.Forward), (s, a) => OnTabReordered(clickedPage, currentIndex + 1))
             {
                 Enabled = currentIndex >= 0 && currentIndex < tabControl.TabCount - 1,
                 ShortcutKeyDisplayString = "Ctrl+Shift+Right"
@@ -279,13 +281,13 @@ namespace TabularEditor.UI
             contextMenu.Items.Add(moveRightItem);
             contextMenu.Items.Add(new ToolStripSeparator());
 
-            var hideItem = new ToolStripMenuItem("Hide", null, (s, a) => HideTab(clickedPage));
+            var hideItem = new ToolStripMenuItem("Hide", ModernIcons.Get(IconKind.Hidden), (s, a) => HideTab(clickedPage));
             hideItem.Enabled = layout.CanHide(clickedId);
             contextMenu.Items.Add(hideItem);
 
             contextMenu.Items.Add(new ToolStripSeparator());
             contextMenu.Items.Add(BuildShowSubMenu());
-            contextMenu.Items.Add(new ToolStripMenuItem("Reset tabs", null, (s, a) => ResetTabs()));
+            contextMenu.Items.Add(new ToolStripMenuItem("Reset tabs", ModernIcons.Get(IconKind.Refresh), (s, a) => ResetTabs()));
 
             AppTheme.ApplyContextMenu(contextMenu);
             contextMenu.Show(tabControl, clientPoint);
@@ -349,7 +351,7 @@ namespace TabularEditor.UI
             onChanged?.Invoke(layout);
         }
 
-        private void SyncTabPages(TabPage preferredSelection = null, int fallbackIndex = 0)
+        private void SyncTabPages(TabPage preferredSelection = null, int fallbackIndex = 0, bool forceRebuild = false)
         {
             var visiblePages = layout.VisibleIds
                 .Where(id => pagesById.ContainsKey(id))
@@ -359,7 +361,7 @@ namespace TabularEditor.UI
             tabControl.SuspendLayout();
             try
             {
-                var matches = tabControl.TabCount == visiblePages.Count;
+                var matches = !forceRebuild && tabControl.TabCount == visiblePages.Count;
                 if (matches)
                 {
                     for (var i = 0; i < visiblePages.Count; i++)

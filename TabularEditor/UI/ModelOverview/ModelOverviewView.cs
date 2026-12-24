@@ -19,10 +19,10 @@ namespace TabularEditor.UI.ModelOverview
         private readonly Func<TabularModelHandler> getHandler;
 
         private readonly ModernCommandBar headerBar = new ModernCommandBar();
-        private readonly ModernButton refreshButton = new ModernButton("Refresh", primary: false) { Enabled = false };
-        private readonly ModernButton scanButton = new ModernButton("Scan Reports & Usage", primary: true) { Enabled = false };
+        private readonly ModernButton refreshButton = new ModernButton("Refresh", primary: false) { Enabled = false, IconKind = IconKind.Refresh };
+        private readonly ModernButton scanButton = new ModernButton("Scan Reports & Usage", primary: true) { Enabled = false, IconKind = IconKind.Scan };
         private readonly CheckBox chkScanMyWorkspace = new CheckBox { Text = "Scan My Workspace", AutoSize = true, Checked = false, Enabled = false };
-        private readonly ModernButton cancelButton = new ModernButton("Cancel", primary: false) { Visible = false };
+        private readonly ModernButton cancelButton = new ModernButton("Cancel", primary: false) { Visible = false, IconKind = IconKind.Cancel };
         private readonly Label summaryLabel = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
         private readonly Label statusBanner = new Label { Dock = DockStyle.Bottom, AutoSize = true, Visible = false, Padding = new Padding(12, 5, 12, 5) };
 
@@ -94,9 +94,9 @@ namespace TabularEditor.UI.ModelOverview
 
         private readonly Panel usageActionBar = new Panel { Dock = DockStyle.Bottom, Height = 38, Padding = new Padding(0, 5, 0, 4) };
         private readonly ModernButton btnSelectAllVisible = new ModernButton("Select Visible", primary: false) { Enabled = false };
-        private readonly ModernButton btnClearSelection = new ModernButton("Clear", primary: false) { Enabled = false };
-        private readonly ModernButton btnHideSelected = new ModernButton("Hide Selected (0)", primary: false) { Enabled = false };
-        private readonly ModernButton btnDeleteSelected = new ModernButton("Delete Selected (0)", primary: false) { Enabled = false };
+        private readonly ModernButton btnClearSelection = new ModernButton("Clear", primary: false) { Enabled = false, IconKind = IconKind.Clear };
+        private readonly ModernButton btnHideSelected = new ModernButton("Hide Selected (0)", primary: false) { Enabled = false, IconKind = IconKind.Hidden };
+        private readonly ModernButton btnDeleteSelected = new ModernButton("Delete Selected (0)", primary: false) { Enabled = false, Destructive = true, IconKind = IconKind.Delete };
 
         private readonly SplitContainer usageSplit = new SplitContainer
         {
@@ -491,7 +491,7 @@ namespace TabularEditor.UI.ModelOverview
             summaryLabel.BackColor = headerBar.BackColor;
             summaryLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
             chkScanMyWorkspace.BackColor = headerBar.BackColor;
-            chkScanMyWorkspace.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            AppTheme.ApplyCheckBoxTheme(chkScanMyWorkspace);
             statusBanner.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
             statusBanner.ForeColor = dark ? Color.FromArgb(240, 190, 90) : Color.FromArgb(157, 93, 0);
 
@@ -2050,9 +2050,9 @@ namespace TabularEditor.UI.ModelOverview
                 wsGrid.SizeChanged += (s, e) => AutoSizeColumns();
 
                 btnSelectAll = new ModernButton("Select All", primary: false);
-                btnClear = new ModernButton("Clear", primary: false);
+                btnClear = new ModernButton("Clear", primary: false) { IconKind = IconKind.Clear };
                 btnCancel = new ModernButton("Cancel", primary: false);
-                btnAnalyze = new ModernButton($"Analyze Selected ({totalReports:N0})", primary: true);
+                btnAnalyze = new ModernButton($"Analyze Selected ({totalReports:N0})", primary: true) { IconKind = IconKind.Scan };
 
                 btnSelectAll.Click += (s, e) => SetAllChecked(true);
                 btnClear.Click += (s, e) => SetAllChecked(false);

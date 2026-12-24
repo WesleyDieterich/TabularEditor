@@ -120,16 +120,19 @@ namespace TabularEditor.UI
                 EditorColorPicker.Attach(editor);
             }
 
-            runButton = new ModernButton(previewQuery == null ? "Run (F5)" : "Refresh", primary: true);
+            runButton = new ModernButton(previewQuery == null ? "Run (F5)" : "Refresh", primary: true)
+            {
+                IconKind = previewQuery == null ? IconKind.Run : IconKind.Refresh
+            };
             runButton.Click += async (sender, args) => await ExecuteAsync();
-            cancelButton = new ModernButton("Cancel", primary: false) { Enabled = false };
+            cancelButton = new ModernButton("Cancel", primary: false) { Enabled = false, IconKind = IconKind.Cancel };
             cancelButton.Click += (sender, args) => CancelExecution();
 
             if (previewQuery == null)
             {
-                formatButton = new ModernButton("Format DAX", primary: false);
+                formatButton = new ModernButton("Format DAX", primary: false) { IconKind = IconKind.FormatDax };
                 formatButton.Click += (sender, args) => FormatDax();
-                saveScriptButton = new ModernButton("Save Script", primary: false);
+                saveScriptButton = new ModernButton("Save Script", primary: false) { IconKind = IconKind.Save };
                 saveScriptButton.Click += (sender, args) => SaveRequested?.Invoke(this, EventArgs.Empty);
                 editorCommands = new ModernCommandBar();
                 editorCommands.Controls.AddRange(new Control[] { runButton, cancelButton, formatButton, saveScriptButton });
@@ -192,7 +195,7 @@ namespace TabularEditor.UI
             };
             rowCount = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleLeft };
             resultCommands = new ModernCommandBar { DrawTopBorder = previewQuery == null, DrawBottomBorder = true };
-            exportButton = new ModernButton("Export to Excel", primary: false) { Enabled = false };
+            exportButton = new ModernButton("Export to Excel", primary: false) { Enabled = false, IconKind = IconKind.ExportExcel };
             exportButton.Click += (sender, args) => Export();
 
             if (previewQuery != null)
@@ -1126,7 +1129,7 @@ namespace TabularEditor.UI
             var footer = new Panel { Dock = DockStyle.Bottom, Height = 38, Padding = new Padding(0, 10, 0, 0) };
             var apply = new ModernButton("Apply", primary: true);
             var cancel = new ModernButton("Cancel", primary: false);
-            var clear = new ModernButton("Clear", primary: false) { Visible = previous != null || currentCondition != null };
+            var clear = new ModernButton("Clear", primary: false) { Visible = previous != null || currentCondition != null, IconKind = IconKind.Clear };
             footer.Controls.AddRange(new Control[] { clear, cancel, apply });
             void LayoutFooter()
             {

@@ -43,7 +43,9 @@ namespace TabularEditor.UI.Tree
         {
             var iconIndex = GetIconIndex(node.Tag as ITabularNamedObject, node.IsExpanded);
             if (iconIndex < 0) return base.GetIcon(node);
-            return ModernIcons.GetTreeIcon(iconIndex) ?? Images[iconIndex];
+            var dpi = node.Tree?.DeviceDpi ?? 96;
+            var size = Math.Max(16, (int)Math.Round(16 * dpi / 96.0));
+            return ModernIcons.GetTreeIcon(iconIndex, size) ?? Images[iconIndex];
         }
 
         public static int GetIconIndex(ITabularObject obj, bool isExpanded = false)
@@ -71,12 +73,14 @@ namespace TabularEditor.UI.Tree
                     return iconIndex > TabularIcons.ICON_LEVEL12 ? TabularIcons.ICON_LEVEL12 : iconIndex;
 
                 case ObjectType.Folder:
-                case ObjectType.Group:
                     return isExpanded ? TabularIcons.ICON_FOLDEROPEN : TabularIcons.ICON_FOLDER;
+                case ObjectType.Group:
+                    return GetGroupIconIndex(obj as ITabularNamedObject, isExpanded);
                 case ObjectType.CalculationItemCollection:
                     return isExpanded ? TabularIcons.ICON_FOLDEROPENCALC : TabularIcons.ICON_FOLDERCALC;
 
                 case ObjectType.TablePermission:
+                    return TabularIcons.ICON_ROLE;
                 case ObjectType.Function:
                     return TabularIcons.ICON_EFFECTS;
 
@@ -86,21 +90,38 @@ namespace TabularEditor.UI.Tree
             }
         }
 
+        private static int GetGroupIconIndex(ITabularNamedObject group, bool isExpanded)
+        {
+            switch (group?.Name)
+            {
+                case "Tables": return TabularIcons.ICON_TABLE;
+                case "Relationships": return TabularIcons.ICON_LINK;
+                case "Roles": return TabularIcons.ICON_ROLE;
+                case "Data Sources": return TabularIcons.ICON_DATASOURCE;
+                case "Perspectives": return TabularIcons.ICON_PERSPECTIVE;
+                case "Translations": return TabularIcons.ICON_CULTURE;
+                case "Shared Expressions":
+                case "Functions": return TabularIcons.ICON_EFFECTS;
+                case "Calendars": return TabularIcons.ICON_CALENDAR;
+                default: return isExpanded ? TabularIcons.ICON_FOLDEROPEN : TabularIcons.ICON_FOLDER;
+            }
+        }
+
         public override void Draw(TreeNodeAdv node, DrawContext context)
         {
             base.Draw(node, context);
 
             var err = (node.Tag as IErrorMessageObject)?.ErrorMessage;
             var needsVal = (node.Tag as IExpressionObject)?.NeedsValidation ?? false;
-            if (needsVal)
+            if (needsVal || !string.IsNullOrEmpty(err))
             {
-                var badge = ModernIcons.GetTreeIcon(TabularIcons.ICON_QUESTION) ?? Images[TabularIcons.ICON_QUESTION];
-                context.Graphics.DrawImage(badge, 4 + context.Bounds.Left, 3 + context.Bounds.Top);
-            }
-            else if (!string.IsNullOrEmpty(err))
-            {
-                var badge = ModernIcons.GetTreeIcon(TabularIcons.ICON_WARNING) ?? Images[TabularIcons.ICON_WARNING];
-                context.Graphics.DrawImage(badge, 3 + context.Bounds.Left, 3 + context.Bounds.Top);
+                var scale = (node.Tree?.DeviceDpi ?? 96) / 96.0;
+                var size = Math.Max(16, (int)Math.Round(16 * scale));
+                var iconIdx = needsVal ? TabularIcons.ICON_QUESTION : TabularIcons.ICON_WARNING;
+                var badge = ModernIcons.GetTreeIcon(iconIdx, size) ?? Images[iconIdx];
+                var dx = (int)Math.Round((needsVal ? 4 : 3) * scale);
+                var dy = (int)Math.Round(3 * scale);
+                context.Graphics.DrawImage(badge, dx + context.Bounds.Left, dy + context.Bounds.Top, size, size);
             }
         }
 

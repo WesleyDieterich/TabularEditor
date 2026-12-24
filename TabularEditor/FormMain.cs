@@ -302,6 +302,11 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             powerBiBrowser?.ApplyTheme();
             txtFilter.ApplyTheme();
             ApplyModernIcons();
+            var statusColor = SystemInformation.HighContrast
+                ? Color.Empty
+                : (AppTheme.IsDark ? AppTheme.Muted : AppTheme.LightMuted);
+            foreach (ToolStripItem item in statusStrip1.Items)
+                item.ForeColor = statusColor;
             splitContainer1.Invalidate();
             splitContainer2.Invalidate();
             lblModelPane.Invalidate();
@@ -348,14 +353,14 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
             var iconSize = ToolbarIconSize;
             var dark = AppTheme.IsDark;
-            if (!force && lastSaveIconKind == kind && lastSaveIconSize == iconSize && lastSaveIconDark == dark)
-                return;
-
-            lastSaveIconKind = kind;
-            lastSaveIconSize = iconSize;
-            lastSaveIconDark = dark;
-            actSave.Image = ModernIcons.Get(kind, iconSize);
-            actSave.ToolTipText = hasPending ? baseTip + " • Unsaved changes pending" : baseTip;
+            if (force || lastSaveIconKind != kind || lastSaveIconSize != iconSize || lastSaveIconDark != dark)
+            {
+                lastSaveIconKind = kind;
+                lastSaveIconSize = iconSize;
+                lastSaveIconDark = dark;
+                actSave.Image = ModernIcons.Get(kind, iconSize);
+                actSave.ToolTipText = hasPending ? baseTip + " • Unsaved changes pending" : baseTip;
+            }
 
             if (btnReloadFromService != null)
             {
@@ -372,11 +377,14 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 btnPendingChanges.Image = ModernIcons.Get(hasAny ? IconKind.PendingChangesActive : IconKind.PendingChanges, iconSize);
                 if (!hasAny)
                 {
+                    btnPendingChanges.Text = "Changes";
                     btnPendingChanges.ToolTipText = "Pending changes (none)";
                 }
                 else
                 {
                     var count = hasPending ? UI.Handler.UndoManager.GetPendingChanges().Count : 0;
+                    var total = count + draftCount;
+                    btnPendingChanges.Text = total > 0 ? $"Changes ({total:N0})" : "Changes";
                     var parts = new List<string>();
                     if (count > 0) parts.Add($"{count:N0} accepted");
                     if (draftCount > 0) parts.Add($"{draftCount:N0} draft{(draftCount == 1 ? "" : "s")}");
@@ -390,14 +398,15 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             btnReloadFromService = new ToolStripButton
             {
                 Name = "btnReloadFromService",
+                Text = "Reload",
                 AutoToolTip = false,
-                DisplayStyle = ToolStripItemDisplayStyle.Image,
+                DisplayStyle = ToolStripItemDisplayStyle.ImageAndText,
+                TextImageRelation = TextImageRelation.ImageBeforeText,
                 ToolTipText = "Reload semantic model metadata from service",
                 Enabled = false,
                 Margin = btnConnect.Margin,
                 Padding = btnConnect.Padding,
-                ImageScaling = btnConnect.ImageScaling,
-                Size = btnConnect.Size
+                ImageScaling = btnConnect.ImageScaling
             };
             btnReloadFromService.Click += async (sender, args) =>
             {
@@ -415,14 +424,15 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             btnPendingChanges = new ToolStripButton
             {
                 Name = "btnPendingChanges",
+                Text = "Changes",
                 AutoToolTip = false,
-                DisplayStyle = ToolStripItemDisplayStyle.Image,
+                DisplayStyle = ToolStripItemDisplayStyle.ImageAndText,
+                TextImageRelation = TextImageRelation.ImageBeforeText,
                 ToolTipText = "Pending changes (none)",
                 Enabled = false,
                 Margin = btnSave.Margin,
                 Padding = btnSave.Padding,
-                ImageScaling = btnSave.ImageScaling,
-                Size = btnSave.Size
+                ImageScaling = btnSave.ImageScaling
             };
             btnPendingChanges.Click += (sender, args) =>
             {
@@ -625,6 +635,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             formatDAXToolStripMenuItem.Image = ModernIcons.Get(IconKind.FormatDax, iconSize);
             btnUndoErrors.Image = ModernIcons.Get(IconKind.Undo, iconSize);
             btnDeleteMacro.Image = ModernIcons.Get(IconKind.Delete, iconSize);
+            btnPropertiesPane.Image = ModernIcons.Get(IconKind.InfoColumns, iconSize);
             if (btnSignIn != null) btnSignIn.Image = ModernIcons.Get(IconKind.User, iconSize);
             if (lblSignedInUser != null) lblSignedInUser.Image = ModernIcons.Get(IconKind.User, iconSize);
             if (btnSignOut != null) btnSignOut.Image = ModernIcons.Get(IconKind.SignOut, iconSize);
@@ -1087,9 +1098,10 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 strip.Font = workspaceFont;
             }
 
-            menuStrip1.Padding = new Padding(6, 3, 6, 3);
-            statusStrip1.Padding = new Padding(8, 3, 8, 3);
+            menuStrip1.Padding = new Padding(8, 4, 8, 4);
+            statusStrip1.Padding = new Padding(12, 4, 12, 4);
 
+            lblModelPane.Text = "Model Explorer";
             lblModelPane.Font = paneTitleFont;
             lblModelPane.Height = (int)Math.Round(32 * DeviceDpi / 96.0);
             lblModelPane.Padding = new Padding(12, 0, 8, 0);
@@ -1103,10 +1115,10 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
             lblPropertiesPane.Font = paneTitleFont;
             lblPropertyObject.Font = paneTitleFont;
-            lblPropertyObject.Height = (int)Math.Round(30 * DeviceDpi / 96.0);
-            lblPropertyObject.Padding = new Padding(12, 5, 12, 1);
-            lblPropertyContext.Height = (int)Math.Round(25 * DeviceDpi / 96.0);
-            lblPropertyContext.Padding = new Padding(12, 0, 12, 5);
+            lblPropertyObject.Height = (int)Math.Round(32 * DeviceDpi / 96.0);
+            lblPropertyObject.Padding = new Padding(12, 8, 12, 2);
+            lblPropertyContext.Height = (int)Math.Round(26 * DeviceDpi / 96.0);
+            lblPropertyContext.Padding = new Padding(12, 0, 12, 7);
             lblPropertyContext.Paint += PaintBottomDivider;
 
             Disposed += (sender, args) =>
@@ -1117,7 +1129,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             };
 
             tvModel.BorderStyle = BorderStyle.None;
-            tvModel.RowHeight = Math.Max(tvModel.RowHeight, (int)Math.Round(24 * DeviceDpi / 96.0));
+            tvModel.RowHeight = Math.Max(tvModel.RowHeight, (int)Math.Round(26 * DeviceDpi / 96.0));
             lblModelPane.BackColor = AppTheme.LightSurface;
             StyleSplitter(splitContainer1);
             StyleSplitter(splitContainer2);
@@ -1146,13 +1158,16 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private static void StyleSplitter(SplitContainer splitter)
         {
-            splitter.SplitterWidth = 5;
+            splitter.SplitterWidth = 3;
             splitter.BackColor = AppTheme.LightSurface;
             splitter.Paint += (sender, e) =>
             {
                 var sc = (SplitContainer)sender;
                 var rect = sc.SplitterRectangle;
-                using (var bg = new SolidBrush(AppTheme.PaneHeaderBackColor))
+                var bgColor = SystemInformation.HighContrast
+                    ? SystemColors.Control
+                    : AppTheme.IsDark ? AppTheme.Window : SystemColors.Window;
+                using (var bg = new SolidBrush(bgColor))
                     e.Graphics.FillRectangle(bg, rect);
                 using (var pen = new Pen(AppTheme.DividerColor))
                 {
@@ -1266,12 +1281,33 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             modelToolStripMenuItem.DropDownItems.Insert(1, translationMenu);
             modelToolStripMenuItem.DropDownItems.Insert(2, new ToolStripSeparator());
 
-            cmbExpressionSelector.Width = (int)Math.Round(148 * DeviceDpi / 96.0);
+            cmbExpressionSelector.Width = (int)Math.Round(164 * DeviceDpi / 96.0);
 
-            var gap = Math.Max(3, (int)Math.Round(4 * DeviceDpi / 96.0));
+            // Show clear icon + text labels on main, Expression Editor, and C# Script toolbars
+            // so they match DAX Query, Pivot Table, Model Diagram, and other modern views.
+            ConfigureLabeledToolButton(toolStripButton8, "Open");
+            ConfigureLabeledToolButton(btnConnect, "Connect");
+            ConfigureLabeledToolButton(btnSave, "Save");
+
+            ConfigureLabeledToolButton(toolStripButton9, "Accept");
+            ConfigureLabeledToolButton(toolStripButton10, "Cancel");
+            ConfigureLabeledToolButton(btnFormatDAX, "Format DAX");
+            ConfigureLabeledToolButton(toolStripButton15, "Go to Definition");
+
+            ConfigureLabeledToolButton(btnOpenScript, "Open");
+            ConfigureLabeledToolButton(btnSaveScript, "Save");
+            ConfigureLabeledToolButton(btnRun, "Run");
+            ConfigureLabeledToolButton(btnUndoErrors, "Undo on error");
+            ConfigureLabeledToolButton(btnSaveMacro, "Save Macro");
+            ConfigureLabeledToolButton(btnDeleteMacro, "Delete");
+
+            btnPropertiesPane.DisplayStyle = ToolStripItemDisplayStyle.ImageAndText;
+            btnPropertiesPane.TextImageRelation = TextImageRelation.ImageBeforeText;
+
+            var gap = Math.Max(4, (int)Math.Round(4 * DeviceDpi / 96.0));
             foreach (var strip in new[] { toolStrip2, toolStrip3, toolStrip4 })
             {
-                strip.Padding = new Padding(2 * gap, gap, 2 * gap, gap);
+                strip.Padding = new Padding(2 * gap + 2, gap, 2 * gap + 2, gap);
                 foreach (ToolStripItem item in strip.Items)
                 {
                     if (item is ToolStripSeparator)
@@ -1279,12 +1315,20 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                     else if (item is ToolStripButton || item is ToolStripDropDownItem)
                     {
                         item.Margin = new Padding(2, 1, 2, 1);
-                        item.Padding = new Padding(gap + 2, 2, gap + 2, 2);
+                        item.Padding = new Padding(gap + 2, 3, gap + 2, 3);
                     }
                 }
             }
-            toolModelSearch.Padding = new Padding(2 * gap, gap, 2 * gap, gap);
+            toolModelSearch.Padding = new Padding(2 * gap + 2, gap, 2 * gap + 2, gap);
             tbApplyFilter.Padding = new Padding(gap + 2, 2, gap + 2, 2);
+        }
+
+        private static void ConfigureLabeledToolButton(ToolStripButton button, string label)
+        {
+            if (button == null) return;
+            button.Text = label;
+            button.DisplayStyle = ToolStripItemDisplayStyle.ImageAndText;
+            button.TextImageRelation = TextImageRelation.ImageBeforeText;
         }
 
         private static ToolStripDropDownButton GroupCommands(ToolStrip strip, string label, params ToolStripButton[] buttons)
@@ -1331,14 +1375,17 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
             if (!SystemInformation.HighContrast)
             {
-                lblPropertyContext.ForeColor = Color.FromArgb(82, 94, 110);
-                propertyGrid1.LineColor = Color.FromArgb(240, 243, 247);
-                propertyGrid1.CategorySplitterColor = Color.FromArgb(232, 239, 247);
-                propertyGrid1.CategoryForeColor = Color.FromArgb(47, 62, 80);
-                propertyGrid1.HelpBackColor = Color.FromArgb(246, 249, 252);
-                propertyGrid1.SelectedItemWithFocusBackColor = Color.FromArgb(222, 235, 249);
+                lblPropertyContext.ForeColor = AppTheme.LightMuted;
+                propertyGrid1.LineColor = Color.FromArgb(238, 241, 245);
+                propertyGrid1.CategorySplitterColor = AppTheme.LightSurface;
+                propertyGrid1.CategoryForeColor = AppTheme.LightAccent;
+                propertyGrid1.HelpBackColor = AppTheme.LightSurface;
+                propertyGrid1.HelpForeColor = AppTheme.LightMuted;
+                propertyGrid1.HelpBorderColor = AppTheme.LightBorder;
+                propertyGrid1.SelectedItemWithFocusBackColor = AppTheme.LightSelection;
                 propertyGrid1.SelectedItemWithFocusForeColor = SystemColors.WindowText;
             }
+            Shown += (sender, args) => EnsureComfortablePropertiesPaneWidth();
 
             var grouped = new ToolStripMenuItem("Grouped");
             var alphabetical = new ToolStripMenuItem("Alphabetical");
@@ -1405,6 +1452,22 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             splitContainer2.Panel2Collapsed = !show;
             btnPropertiesPane.Available = menuPropertiesPane.Available = true;
             btnPropertiesPane.Checked = menuPropertiesPane.Checked = show;
+        }
+
+        private void EnsureComfortablePropertiesPaneWidth()
+        {
+            if (splitContainer2.Panel1Collapsed || splitContainer2.Panel2Collapsed) return;
+            var desiredRight = (int)Math.Round(340 * DeviceDpi / 96.0);
+            var minLeft = splitContainer2.Panel1MinSize + 200;
+            if (splitContainer2.Width > desiredRight + minLeft && splitContainer2.Panel2.Width < desiredRight)
+            {
+                var targetDistance = splitContainer2.Width - desiredRight - splitContainer2.SplitterWidth;
+                var maxDistance = splitContainer2.Width - splitContainer2.Panel2MinSize - splitContainer2.SplitterWidth;
+                if (targetDistance >= splitContainer2.Panel1MinSize && targetDistance <= maxDistance)
+                {
+                    splitContainer2.SplitterDistance = targetDistance;
+                }
+            }
         }
 
         private void PopulateMacrosDropDown()

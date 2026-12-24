@@ -51,6 +51,13 @@ namespace TabularEditor.UI.Dialogs
         {
             InitializeComponent();
             Disposed += (s, e) => cachedBoldFont?.Dispose();
+            VisibleChanged += (s, e) => { if (Visible) ApplyModernIcons(); };
+            menContext.Opening += (s, e) =>
+            {
+                ApplyModernIcons();
+                UI.AppTheme.ApplyContextMenu(menContext);
+            };
+            ApplyModernIcons();
 
             Analyzer = new Analyzer();
 
@@ -61,6 +68,30 @@ namespace TabularEditor.UI.Dialogs
             tvResults.DefaultToolTipProvider = new AnalyzerResultTooltip();
 
             tvResults.KeyDown += TvResults_KeyDown;
+        }
+
+        private void ApplyModernIcons()
+        {
+            var iconSize = Math.Max(16, (int)Math.Round(16 * DeviceDpi / 96.0));
+            toolStrip1.ImageScalingSize = new Size(iconSize, iconSize);
+            menContext.ImageScalingSize = new Size(iconSize, iconSize);
+
+            btnManageRules.Image = UI.ModernIcons.Get(UI.IconKind.Bpa, iconSize);
+            btnGoto.Image = UI.ModernIcons.Get(UI.IconKind.GoToDef, iconSize);
+            btnIgnore.Image = UI.ModernIcons.Get(UI.IconKind.Hidden, iconSize);
+            btnScript.Image = UI.ModernIcons.Get(UI.IconKind.CodeScript, iconSize);
+            btnFix.Image = UI.ModernIcons.Get(UI.IconKind.Repair, iconSize);
+            btnRefresh.Image = UI.ModernIcons.Get(UI.IconKind.Refresh, iconSize);
+            btnShowIgnored.Image = UI.ModernIcons.Get(UI.IconKind.Perspective, iconSize);
+            btnCollapseAll.Image = UI.ModernIcons.Get(UI.IconKind.CollapseAll, iconSize);
+            btnExpandAll.Image = UI.ModernIcons.Get(UI.IconKind.ExpandAll, iconSize);
+
+            bpaResultGoTo.Image = UI.ModernIcons.Get(UI.IconKind.GoToDef, iconSize);
+            bpaResultIgnore.Image = UI.ModernIcons.Get(UI.IconKind.Hidden, iconSize);
+            bpaResultUnignore.Image = UI.ModernIcons.Get(UI.IconKind.Perspective, iconSize);
+            bpaResultScript.Image = UI.ModernIcons.Get(UI.IconKind.CodeScript, iconSize);
+            bpaResultFix.Image = UI.ModernIcons.Get(UI.IconKind.Repair, iconSize);
+            bpaResultCopy.Image = UI.ModernIcons.Get(UI.IconKind.Copy, iconSize);
         }
 
         private void TvResults_KeyDown(object sender, KeyEventArgs e)

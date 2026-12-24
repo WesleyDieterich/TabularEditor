@@ -50,8 +50,8 @@ namespace TabularEditor.UI.Dialogs
                 Text = "Status:  Accepted = applied to model in memory (ready to save)   ·   Draft = edited in Expression Editor only (not yet applied)"
             };
 
-            btnUndoSelected = new ModernButton("Undo Selected (0)", primary: false) { Enabled = false };
-            btnRollback = new ModernButton("Undo All Accepted Changes", primary: false);
+            btnUndoSelected = new ModernButton("Undo Selected (0)", primary: false) { Enabled = false, IconKind = IconKind.Undo };
+            btnRollback = new ModernButton("Undo All Accepted Changes", primary: false) { IconKind = IconKind.Undo };
             btnClose = new ModernButton("Close", primary: true);
 
             inspector.SelectionCountChanged += (s, e) => UpdateUndoSelectedButton();

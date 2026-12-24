@@ -26,12 +26,12 @@ namespace TabularEditor.UI.ModelDiagram
         private readonly DiagramCanvas canvas = new DiagramCanvas { Dock = DockStyle.Fill };
         private readonly ModernCommandBar toolbar = new ModernCommandBar();
         private readonly ToolStrip layoutTabs = new AppTheme.BorderlessToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Bottom, Padding = new Padding(8, 2, 8, 2) };
-        private readonly ModernButton btnZoomOut = new ModernButton("−") { HorizontalPadding = 8 };
+        private readonly ModernButton btnZoomOut = new ModernButton(string.Empty) { IconKind = IconKind.ZoomOut, HorizontalPadding = 6, AccessibleName = "Zoom out" };
         private readonly Label zoomLabel = new Label { Text = "100%", AutoSize = false, Width = 44, TextAlign = ContentAlignment.MiddleCenter };
-        private readonly ModernButton btnZoomIn = new ModernButton("+") { HorizontalPadding = 8 };
-        private readonly ModernButton btnFit = new ModernButton("Fit");
-        private readonly ModernButton btnArrange = new ModernButton("Arrange all");
-        private readonly ModernButton btnNewRel = new ModernButton("New relationship", primary: true);
+        private readonly ModernButton btnZoomIn = new ModernButton(string.Empty) { IconKind = IconKind.ZoomIn, HorizontalPadding = 6, AccessibleName = "Zoom in" };
+        private readonly ModernButton btnFit = new ModernButton("Fit") { IconKind = IconKind.FitView };
+        private readonly ModernButton btnArrange = new ModernButton("Arrange all") { IconKind = IconKind.AutoLayout };
+        private readonly ModernButton btnNewRel = new ModernButton("New relationship", primary: true) { IconKind = IconKind.Relationship };
         private readonly ModernSearchBox search = new ModernSearchBox("Find table...") { Width = 190 };
         private readonly Label status = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
         private readonly ToolTip toolTip = new ToolTip();

@@ -152,6 +152,31 @@ namespace TabularEditor.UI
             SetWindowTheme(control.Handle, IsDark ? "DarkMode_Explorer" : null, null);
         }
 
+        internal static void ApplyCheckBoxTheme(CheckBox checkBox)
+        {
+            if (checkBox == null || checkBox.IsDisposed) return;
+            if (SystemInformation.HighContrast)
+            {
+                checkBox.FlatStyle = FlatStyle.Standard;
+                checkBox.ForeColor = SystemColors.ControlText;
+                return;
+            }
+            var dark = IsDark;
+            checkBox.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
+            if (dark)
+            {
+                checkBox.ForeColor = Text;
+                checkBox.FlatAppearance.BorderColor = ControlBorderColor;
+                checkBox.FlatAppearance.CheckedBackColor = Surface;
+                checkBox.FlatAppearance.MouseOverBackColor = Raised;
+                checkBox.FlatAppearance.MouseDownBackColor = Selection;
+            }
+            else
+            {
+                checkBox.ForeColor = SystemColors.ControlText;
+            }
+        }
+
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
         private static extern int SetWindowTheme(IntPtr hwnd, string applicationName, string idList);
 
@@ -243,12 +268,12 @@ namespace TabularEditor.UI
                 {
                     Set(properties.ViewBackColor, value => properties.ViewBackColor = value, Window);
                     Set(properties.ViewForeColor, value => properties.ViewForeColor = value, Text);
-                    Set(properties.ViewBorderColor, value => properties.ViewBorderColor = value, Border);
-                    Set(properties.LineColor, value => properties.LineColor = value, Surface);
-                    Set(properties.CategorySplitterColor, value => properties.CategorySplitterColor = value, Raised);
-                    Set(properties.CategoryForeColor, value => properties.CategoryForeColor = value, Text);
-                    Set(properties.HelpBackColor, value => properties.HelpBackColor = value, Raised);
-                    Set(properties.HelpForeColor, value => properties.HelpForeColor = value, Text);
+                    Set(properties.ViewBorderColor, value => properties.ViewBorderColor = value, Window);
+                    Set(properties.LineColor, value => properties.LineColor = value, Color.FromArgb(32, 37, 44));
+                    Set(properties.CategorySplitterColor, value => properties.CategorySplitterColor = value, Surface);
+                    Set(properties.CategoryForeColor, value => properties.CategoryForeColor = value, Accent);
+                    Set(properties.HelpBackColor, value => properties.HelpBackColor = value, Surface);
+                    Set(properties.HelpForeColor, value => properties.HelpForeColor = value, Muted);
                     Set(properties.HelpBorderColor, value => properties.HelpBorderColor = value, Border);
                     Set(properties.CommandsBackColor, value => properties.CommandsBackColor = value, Raised);
                     Set(properties.CommandsForeColor, value => properties.CommandsForeColor = value, Text);
@@ -274,6 +299,14 @@ namespace TabularEditor.UI
                 {
                     editor.ApplyTheme();
                     restore.Add(() => { if (!editor.IsDisposed) editor.ApplyTheme(); });
+                }
+                else if (control is CheckBox checkBox)
+                {
+                    Set(checkBox.FlatStyle, value => checkBox.FlatStyle = value, FlatStyle.Flat);
+                    Set(checkBox.FlatAppearance.BorderColor, value => checkBox.FlatAppearance.BorderColor = value, ControlBorderColor);
+                    Set(checkBox.FlatAppearance.CheckedBackColor, value => checkBox.FlatAppearance.CheckedBackColor = value, Surface);
+                    Set(checkBox.FlatAppearance.MouseOverBackColor, value => checkBox.FlatAppearance.MouseOverBackColor = value, Raised);
+                    Set(checkBox.FlatAppearance.MouseDownBackColor, value => checkBox.FlatAppearance.MouseDownBackColor = value, Selection);
                 }
                 else if (control is Button button)
                 {

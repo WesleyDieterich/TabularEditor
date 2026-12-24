@@ -71,7 +71,7 @@ namespace TabularEditor.UI.Dialogs
             lblTitle.Text = $"Tabular Editor {versionText} is available";
             lblSubtitle.Text = $"Installed version: v{UpdateService.CurrentVersion}   ·   Changelog:";
 
-            btnInstall = new ModernButton(alreadyDownloaded ? "Restart to Update" : "Download & Install", primary: true);
+            btnInstall = new ModernButton(alreadyDownloaded ? "Restart to Update" : "Download & Install", primary: true) { IconKind = IconKind.Update };
             btnInstall.Click += (s, e) => { Choice = UpdateDialogAction.Install; DialogResult = DialogResult.OK; Close(); };
             btnLater.Click += (s, e) => { Choice = UpdateDialogAction.Cancel; DialogResult = DialogResult.Cancel; Close(); };
             btnGitHub.Click += (s, e) => OpenReleaseOnGitHub();
