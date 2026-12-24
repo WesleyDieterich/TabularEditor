@@ -20,6 +20,7 @@ namespace TabularEditor.PropertyGridExtension
         public NavigatablePropertyGrid()
         {
             this.ContextMenuStrip = new ContextMenuStrip();
+            UI.AppTheme.ApplyContextMenu(this.ContextMenuStrip);
             this.ContextMenuStrip.Opening += ContextMenuStrip_Opening;
         }
 
@@ -30,6 +31,7 @@ namespace TabularEditor.PropertyGridExtension
 
         private void ContextMenuStrip_Opening(object sender, System.ComponentModel.CancelEventArgs e)
         {
+            UI.AppTheme.ApplyContextMenu(this.ContextMenuStrip);
             GridItem item = this.SelectedGridItem;
             var hasItems = false;
             this.ContextMenuStrip.Items.Clear();

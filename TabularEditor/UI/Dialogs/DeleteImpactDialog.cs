@@ -603,7 +603,7 @@ namespace TabularEditor.UI.Dialogs
             btnClear = new ModernButton("Clear", primary: false);
             btnCancel = new ModernButton("Cancel", primary: false);
             btnDeleteOnlySelected = new ModernButton($"Delete Only Selected ({primaryCount})", primary: false);
-            btnDeleteWithChecked = new ModernButton($"Delete Selected + Checked ({primaryCount})", primary: true) { Enabled = false };
+            btnDeleteWithChecked = new ModernButton($"Delete Selected + Checked ({primaryCount})", primary: true) { Destructive = true, Enabled = false };
 
             btnSelectAll.Click += (s, e) => SetAllDeletableChecked(true);
             btnClear.Click += (s, e) => SetAllDeletableChecked(false);
@@ -642,6 +642,7 @@ namespace TabularEditor.UI.Dialogs
             Controls.Add(lblHeader);
             Controls.Add(footerPanel);
 
+            CancelButton = btnCancel;
             KeyPreview = true;
             KeyDown += (s, e) =>
             {
@@ -653,9 +654,8 @@ namespace TabularEditor.UI.Dialogs
             };
 
             AppTheme.Apply(this);
-            var dark = AppTheme.IsDark;
-            lblNote.BackColor = dark ? Color.FromArgb(62, 48, 22) : Color.FromArgb(255, 244, 206);
-            lblNote.ForeColor = dark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(128, 72, 0);
+            lblNote.BackColor = AppTheme.WarningBackColor;
+            lblNote.ForeColor = AppTheme.WarningTextColor;
             footerPanel.BackColor = BackColor;
             btnSelectAll.ApplyTheme();
             btnClear.ApplyTheme();

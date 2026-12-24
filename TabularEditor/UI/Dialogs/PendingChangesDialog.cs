@@ -117,6 +117,8 @@ namespace TabularEditor.UI.Dialogs
             Controls.Add(lblHeader);
             Controls.Add(footerPanel);
 
+            AcceptButton = btnClose;
+            CancelButton = btnClose;
             KeyPreview = true;
             KeyDown += (s, e) =>
             {

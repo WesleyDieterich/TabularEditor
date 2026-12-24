@@ -160,6 +160,7 @@
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.Name = "ImportTranslationsForm";
+            this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.ShowIcon = false;
             this.ShowInTaskbar = false;
             this.Text = "Import Translations";

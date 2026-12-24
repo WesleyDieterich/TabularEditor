@@ -88,7 +88,7 @@ namespace TabularEditor.UI.Dialogs
             // label1
             // 
             this.label1.AutoSize = true;
-            this.label1.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.label1.Font = new System.Drawing.Font("Segoe UI", 9.75F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.label1.Location = new System.Drawing.Point(84, 28);
             this.label1.Name = "label1";
             this.label1.Size = new System.Drawing.Size(193, 16);
@@ -157,7 +157,7 @@ namespace TabularEditor.UI.Dialogs
             // lblStep1
             // 
             this.lblStep1.AutoSize = true;
-            this.lblStep1.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.lblStep1.Font = new System.Drawing.Font("Segoe UI", 8.5F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.lblStep1.Location = new System.Drawing.Point(12, 19);
             this.lblStep1.Name = "lblStep1";
             this.lblStep1.Size = new System.Drawing.Size(112, 13);
@@ -253,7 +253,7 @@ namespace TabularEditor.UI.Dialogs
             // 
             // lblHint
             // 
-            this.lblHint.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.lblHint.Font = new System.Drawing.Font("Segoe UI", 8.5F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.lblHint.Location = new System.Drawing.Point(12, 19);
             this.lblHint.Name = "lblHint";
             this.lblHint.Size = new System.Drawing.Size(488, 41);
@@ -442,6 +442,7 @@ namespace TabularEditor.UI.Dialogs
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.Name = "DeployForm";
+            this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.Text = "Tabular Editor Next Deployment Wizard";
             this.KeyDown += new System.Windows.Forms.KeyEventHandler(this.DeployForm_KeyDown);
             this.panel1.ResumeLayout(false);

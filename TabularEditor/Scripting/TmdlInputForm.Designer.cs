@@ -114,6 +114,7 @@ namespace TabularEditor.Scripting
             this.Controls.Add(this.btnOk);
             this.Margin = new System.Windows.Forms.Padding(4, 5, 4, 5);
             this.MinimizeBox = false;
+            this.MinimumSize = new System.Drawing.Size(480, 320);
             this.Name = "TmdlInputForm";
             this.ShowIcon = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;

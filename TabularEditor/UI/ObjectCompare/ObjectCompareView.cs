@@ -132,8 +132,8 @@ namespace TabularEditor.UI.ObjectCompare
 
             sectionFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.0f);
             fileTitleFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 8.75f);
-            fileSubFont = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 8.0f);
-            badgeFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 7.25f);
+            fileSubFont = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 8.5f);
+            badgeFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 8.25f);
             codeFont = FormMain.CreateWorkspaceFont("Cascadia Mono", "Consolas", 9.25f);
 
             lblFilesHeader.Font = sectionFont;

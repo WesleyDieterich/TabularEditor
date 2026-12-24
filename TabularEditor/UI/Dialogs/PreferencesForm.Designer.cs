@@ -1186,7 +1186,7 @@ namespace TabularEditor.UI.Dialogs
             // 
             this.lblAvailableVersion.AutoSize = true;
             this.lblAvailableVersion.Cursor = System.Windows.Forms.Cursors.Hand;
-            this.lblAvailableVersion.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Underline, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.lblAvailableVersion.Font = new System.Drawing.Font("Segoe UI", 8.5F, System.Drawing.FontStyle.Underline, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.lblAvailableVersion.ForeColor = System.Drawing.SystemColors.HotTrack;
             this.lblAvailableVersion.Location = new System.Drawing.Point(9, 78);
             this.lblAvailableVersion.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
@@ -1828,6 +1828,7 @@ namespace TabularEditor.UI.Dialogs
             this.MinimizeBox = false;
             this.MinimumSize = new System.Drawing.Size(613, 702);
             this.Name = "PreferencesForm";
+            this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.ShowIcon = false;
             this.ShowInTaskbar = false;
             this.Text = "Tabular Editor Next Preferences";

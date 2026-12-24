@@ -24,7 +24,7 @@ namespace TabularEditor.UI.VersionControl
         private readonly Label lblTo = new Label { Text = "To:", AutoSize = true, Visible = false };
         private readonly DateTimePicker dtpTo = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 104, Visible = false };
         private readonly ModernSearchBox txtSearch = new ModernSearchBox("Filter by object, table, or summary...");
-        private readonly ModernButton btnRevert = new ModernButton("Revert Selected…", primary: true) { Enabled = false };
+        private readonly ModernButton btnRevert = new ModernButton("Revert Selected…", primary: true) { Destructive = true, Enabled = false };
         private readonly ModernButton btnClearHistory = new ModernButton("Clear History…", primary: false) { Enabled = false };
         private readonly ModernButton btnToggleEnabled = new ModernButton("Disable", primary: false);
         private readonly Label summaryLabel = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
@@ -1105,7 +1105,7 @@ namespace TabularEditor.UI.VersionControl
         private readonly ModernButton btnSelectAll = new ModernButton("Select All", primary: false);
         private readonly ModernButton btnClear = new ModernButton("Clear", primary: false);
         private readonly ModernButton btnCancel = new ModernButton("Cancel", primary: false);
-        private readonly ModernButton btnApply = new ModernButton("Revert Checked (0)", primary: true);
+        private readonly ModernButton btnApply = new ModernButton("Revert Checked (0)", primary: true) { Destructive = true };
         private Font headerFont;
 
         public List<PlannedRevertAction> SelectedActions { get; } = new List<PlannedRevertAction>();
@@ -1207,6 +1207,7 @@ namespace TabularEditor.UI.VersionControl
             Controls.Add(lblIntro);
             Controls.Add(bottomBar);
 
+            CancelButton = btnCancel;
             KeyPreview = true;
             KeyDown += (s, e) =>
             {

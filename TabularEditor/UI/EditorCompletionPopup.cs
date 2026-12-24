@@ -53,8 +53,8 @@ namespace TabularEditor.UI
         public EditorCompletionPopup(ScintillaCodeEditor editor)
         {
             this.editor = editor;
-            badgeFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 7.5f);
-            secondaryFont = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 8.25f);
+            badgeFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 8.25f);
+            secondaryFont = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 8.5f);
 
             listBox = new ListBox
             {

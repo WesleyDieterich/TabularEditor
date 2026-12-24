@@ -17,9 +17,12 @@ namespace TabularEditor.BestPracticeAnalyzer
 {
     public partial class BPAManager : Form
     {
+        private Font cachedStrikeoutFont;
+
         public BPAManager()
         {
             InitializeComponent();
+            Disposed += (s, e) => cachedStrikeoutFont?.Dispose();
         }
 
         Model Model;
@@ -139,7 +142,14 @@ namespace TabularEditor.BestPracticeAnalyzer
             if (e.Node.Tag is BestPracticeRule rule)
             {
                 if (!EffectiveRules.Contains(rule))
-                    e.Font = new Font(e.Font, FontStyle.Strikeout);
+                {
+                    if (cachedStrikeoutFont == null || cachedStrikeoutFont.Size != e.Font.Size || !string.Equals(cachedStrikeoutFont.Name, e.Font.Name, StringComparison.Ordinal))
+                    {
+                        cachedStrikeoutFont?.Dispose();
+                        cachedStrikeoutFont = new Font(e.Font, FontStyle.Strikeout);
+                    }
+                    e.Font = cachedStrikeoutFont;
+                }
             }
             else if (e.Node.Tag is RuleCategory) e.FullRowDraw = true;
         }

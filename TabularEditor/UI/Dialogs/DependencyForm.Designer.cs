@@ -172,6 +172,7 @@
             this.MinimizeBox = false;
             this.MinimumSize = new System.Drawing.Size(331, 212);
             this.Name = "DependencyForm";
+            this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.ShowIcon = false;
             this.ShowInTaskbar = false;
             this.Text = "Object Dependencies";

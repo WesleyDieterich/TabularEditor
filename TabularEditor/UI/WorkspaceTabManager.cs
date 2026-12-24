@@ -172,6 +172,7 @@ namespace TabularEditor.UI
             this.tabControl.AllowTabReordering = true;
             this.tabControl.TabReordered += OnTabReordered;
             this.tabControl.MouseUp += OnTabControlMouseUp;
+            this.tabControl.KeyDown += OnTabControlKeyDown;
             this.tabControl.Disposed += (sender, args) =>
             {
                 contextMenu.Dispose();
@@ -230,11 +231,53 @@ namespace TabularEditor.UI
                 ShowBarContextMenu(e.Location);
         }
 
+        private void OnTabControlKeyDown(object sender, KeyEventArgs e)
+        {
+            if (tabControl.SelectedTab == null) return;
+            var currentIndex = tabControl.SelectedIndex;
+            if (e.KeyCode == Keys.Apps || (e.Shift && e.KeyCode == Keys.F10))
+            {
+                var rect = currentIndex >= 0 && currentIndex < tabControl.TabCount
+                    ? tabControl.GetTabRect(currentIndex)
+                    : new System.Drawing.Rectangle(0, 0, 1, 1);
+                ShowTabContextMenu(tabControl.SelectedTab, new System.Drawing.Point(rect.Left + rect.Width / 2, rect.Bottom));
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+            else if (e.Control && e.Shift && e.KeyCode == Keys.Left && currentIndex > 0)
+            {
+                OnTabReordered(tabControl.SelectedTab, currentIndex - 1);
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+            else if (e.Control && e.Shift && e.KeyCode == Keys.Right && currentIndex >= 0 && currentIndex < tabControl.TabCount - 1)
+            {
+                OnTabReordered(tabControl.SelectedTab, currentIndex + 1);
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+        }
+
         private void ShowTabContextMenu(TabPage clickedPage, System.Drawing.Point clientPoint)
         {
             if (!idsByPage.TryGetValue(clickedPage, out var clickedId)) return;
 
             contextMenu.Items.Clear();
+
+            var currentIndex = tabControl.TabPages.IndexOf(clickedPage);
+            var moveLeftItem = new ToolStripMenuItem("Move Left", null, (s, a) => OnTabReordered(clickedPage, currentIndex - 1))
+            {
+                Enabled = currentIndex > 0,
+                ShortcutKeyDisplayString = "Ctrl+Shift+Left"
+            };
+            var moveRightItem = new ToolStripMenuItem("Move Right", null, (s, a) => OnTabReordered(clickedPage, currentIndex + 1))
+            {
+                Enabled = currentIndex >= 0 && currentIndex < tabControl.TabCount - 1,
+                ShortcutKeyDisplayString = "Ctrl+Shift+Right"
+            };
+            contextMenu.Items.Add(moveLeftItem);
+            contextMenu.Items.Add(moveRightItem);
+            contextMenu.Items.Add(new ToolStripSeparator());
 
             var hideItem = new ToolStripMenuItem("Hide", null, (s, a) => HideTab(clickedPage));
             hideItem.Enabled = layout.CanHide(clickedId);

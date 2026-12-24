@@ -72,7 +72,7 @@
             this.treeViewAdv1.ContextMenuStrip = this.contextMenuStrip1;
             this.treeViewAdv1.DefaultToolTipProvider = null;
             this.treeViewAdv1.DragDropMarkColor = System.Drawing.Color.Black;
-            this.treeViewAdv1.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.treeViewAdv1.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.treeViewAdv1.FullRowSelect = true;
             this.treeViewAdv1.GridLineStyle = ((Aga.Controls.Tree.GridLineStyle)((Aga.Controls.Tree.GridLineStyle.Horizontal | Aga.Controls.Tree.GridLineStyle.Vertical)));
             this.treeViewAdv1.LineColor = System.Drawing.SystemColors.ControlDark;
@@ -236,7 +236,9 @@
             this.Controls.Add(this.treeViewAdv1);
             this.MaximizeBox = false;
             this.MinimizeBox = false;
+            this.MinimumSize = new System.Drawing.Size(560, 280);
             this.Name = "SchemaDiffDialog";
+            this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.ShowIcon = false;
             this.Text = "Data Source Schema changes detected";
             this.Load += new System.EventHandler(this.SchemaDiffDialog_Load);

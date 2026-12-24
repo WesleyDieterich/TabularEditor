@@ -170,6 +170,7 @@ namespace TabularEditor.UI
 
             // Set up context menu:
             var menu = new ContextMenuStrip();
+            AppTheme.ApplyContextMenu(menu);
             menu.Opening += ContextMenu_Opening;
             UI.TreeView.ContextMenuStrip = menu;
             UI.ToolsMenu.DropDown.Opening += ToolsMenu_Opening;

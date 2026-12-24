@@ -144,7 +144,7 @@
             this.tvRules.Columns.Add(this.colSeverity);
             this.tvRules.DefaultToolTipProvider = null;
             this.tvRules.DragDropMarkColor = System.Drawing.Color.Black;
-            this.tvRules.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F);
+            this.tvRules.Font = new System.Drawing.Font("Segoe UI", 9F);
             this.tvRules.FullRowSelect = true;
             this.tvRules.Indent = 0;
             this.tvRules.LineColor = System.Drawing.SystemColors.ControlDark;
@@ -247,7 +247,7 @@
             this.tvRuleDefinitions.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             this.tvRuleDefinitions.DefaultToolTipProvider = null;
             this.tvRuleDefinitions.DragDropMarkColor = System.Drawing.Color.Black;
-            this.tvRuleDefinitions.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.tvRuleDefinitions.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.tvRuleDefinitions.FullRowSelect = true;
             this.tvRuleDefinitions.Indent = 0;
             this.tvRuleDefinitions.LineColor = System.Drawing.SystemColors.ControlDark;

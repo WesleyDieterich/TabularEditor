@@ -19,7 +19,8 @@ namespace TabularEditor.UI
         private readonly Color original;
         private readonly bool showAlpha;
         private readonly Func<Color, string> format;
-        private readonly float scale;
+        private readonly Font pickerFont;
+        private float scale;
         private float hue, saturation, brightness;
         private Rectangle header, current, originalArea, square, hueBar, alphaBar;
         private Part dragging;
@@ -54,8 +55,18 @@ namespace TabularEditor.UI
                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             BackColor = AppTheme.IsDark ? AppTheme.Surface : SystemColors.Window;
             // Point sizes already follow the monitor DPI, unlike the pixel layout below.
-            Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+            pickerFont = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+            Font = pickerFont;
+            Disposed += (s, e) => pickerFont.Dispose();
             LayoutParts();
+        }
+
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            base.OnDpiChanged(e);
+            scale = DeviceDpi / 96f;
+            LayoutParts();
+            Invalidate();
         }
 
         private int S(float value) => (int)Math.Round(value * scale);

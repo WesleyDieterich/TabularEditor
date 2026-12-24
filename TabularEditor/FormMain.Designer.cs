@@ -1595,7 +1595,7 @@ namespace TabularEditor
             this.tvModel.DisplayDraggingNodes = true;
             this.tvModel.Dock = System.Windows.Forms.DockStyle.Fill;
             this.tvModel.DragDropMarkColor = System.Drawing.Color.Black;
-            this.tvModel.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.tvModel.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.tvModel.FullRowSelect = true;
             this.tvModel.Indent = 12;
             this.tvModel.LineColor = System.Drawing.SystemColors.ControlDark;

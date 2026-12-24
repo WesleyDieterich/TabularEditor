@@ -160,7 +160,7 @@ namespace TabularEditor.UI
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None, ShowCellToolTips = true
             };
             grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
-            typeIconFont = new Font(grid.Font.FontFamily, Math.Max(7f, grid.Font.SizeInPoints * 0.72f), FontStyle.Bold);
+            typeIconFont = new Font(grid.Font.FontFamily, Math.Max(8f, grid.Font.SizeInPoints * 0.78f), FontStyle.Bold);
             grid.CellBorderStyle = DataGridViewCellBorderStyle.Single;
             grid.Paint += (sender, args) =>
             {

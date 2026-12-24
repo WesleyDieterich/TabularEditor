@@ -94,6 +94,7 @@
             this.MinimizeBox = false;
             this.MinimumSize = new System.Drawing.Size(374, 227);
             this.Name = "CultureSelectDialog";
+            this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.ShowIcon = false;
             this.ShowInTaskbar = false;
             this.Text = "Select Culture";

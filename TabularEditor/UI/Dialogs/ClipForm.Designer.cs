@@ -80,6 +80,7 @@
             this.Controls.Add(this.btnCopy);
             this.Controls.Add(this.btnClose);
             this.Controls.Add(this.txtCode);
+            this.MinimumSize = new System.Drawing.Size(420, 300);
             this.Name = "ClipForm";
             this.ShowIcon = false;
             this.ShowInTaskbar = false;

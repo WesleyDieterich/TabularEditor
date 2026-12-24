@@ -151,6 +151,7 @@
             this.MinimizeBox = false;
             this.MinimumSize = new System.Drawing.Size(550, 360);
             this.Name = "ImportTablesWizard";
+            this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.ShowInTaskbar = false;
             this.SizeGripStyle = System.Windows.Forms.SizeGripStyle.Show;
             this.Text = "Import Tables Wizard";

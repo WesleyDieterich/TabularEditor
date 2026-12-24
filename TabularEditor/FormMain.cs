@@ -1907,7 +1907,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             if (CurrentMacro == null)
                 return;
 
-            var dialogResult = AppMessageBox.Show(this, $"Are you sure you want to delete the macro [{ CurrentMacro.Name }] ?", "Confirm delete macro", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            var dialogResult = AppMessageBox.Show(this, $"Are you sure you want to delete the macro [{ CurrentMacro.Name }] ?", "Confirm delete macro", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
             if (dialogResult != DialogResult.Yes)
                 return;
 

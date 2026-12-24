@@ -92,6 +92,7 @@ namespace TabularEditor.UI
         {
             if (Handler == null) return;
             var menu = (sender as ToolStripDropDown);
+            if (menu != null) AppTheme.ApplyContextMenu(menu);
 
             var originalItems = menu.Items.OfType<ToolStripItem>().Where(item => !(item.Tag is IBaseAction || item.Tag is DynamicMenuState)).ToArray();
             menu.Items.Clear();

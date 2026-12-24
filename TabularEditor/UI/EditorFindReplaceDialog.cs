@@ -38,27 +38,28 @@ namespace TabularEditor.UI
             Font = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 9f);
 
             findBoxHost = new Panel { Padding = new Padding(1) };
-            txtFind = new TextBox { BorderStyle = BorderStyle.None };
+            txtFind = new TextBox { BorderStyle = BorderStyle.None, AccessibleName = "Find" };
             findBoxHost.Controls.Add(txtFind);
 
             replaceBoxHost = new Panel { Padding = new Padding(1), Visible = false };
-            txtReplace = new TextBox { BorderStyle = BorderStyle.None };
+            txtReplace = new TextBox { BorderStyle = BorderStyle.None, AccessibleName = "Replace with" };
             replaceBoxHost.Controls.Add(txtReplace);
 
-            btnMatchCase = CreateIconButton("Aa", "Match case");
-            btnWholeWord = CreateIconButton("W", "Match whole word");
+            btnMatchCase = CreateIconButton("Aa", "Match case", "Match case");
+            btnWholeWord = CreateIconButton("W", "Match whole word", "Match whole word");
             lblStatus = new Label
             {
                 AutoSize = false,
-                TextAlign = ContentAlignment.MiddleRight
+                TextAlign = ContentAlignment.MiddleRight,
+                AccessibleName = "Match status"
             };
-            btnFindPrev = CreateIconButton("↑", "Previous match (Shift+Enter / Shift+F3)");
-            btnFindNext = CreateIconButton("↓", "Next match (Enter / F3)");
-            btnClose = CreateIconButton("×", "Close (Esc / Ctrl+F)");
+            btnFindPrev = CreateIconButton("↑", "Previous match (Shift+Enter / Shift+F3)", "Previous match");
+            btnFindNext = CreateIconButton("↓", "Next match (Enter / F3)", "Next match");
+            btnClose = CreateIconButton("×", "Close (Esc / Ctrl+F)", "Close find bar");
 
-            btnReplace = CreateIconButton("Replace", "Replace current match");
+            btnReplace = CreateIconButton("Replace", "Replace current match", "Replace current match");
             btnReplace.Visible = false;
-            btnReplaceAll = CreateIconButton("All", "Replace all matches");
+            btnReplaceAll = CreateIconButton("All", "Replace all matches", "Replace all matches");
             btnReplaceAll.Visible = false;
 
             btnMatchCase.Click += (s, e) =>
@@ -122,14 +123,15 @@ namespace TabularEditor.UI
             ApplyTheme();
         }
 
-        private Button CreateIconButton(string text, string tip)
+        private Button CreateIconButton(string text, string tip, string accessibleName)
         {
             var btn = new Button
             {
                 Text = text,
+                AccessibleName = accessibleName ?? tip,
                 FlatStyle = FlatStyle.Flat,
                 Cursor = Cursors.Hand,
-                TabStop = false,
+                TabStop = true,
                 TextAlign = ContentAlignment.MiddleCenter,
                 Padding = Padding.Empty,
                 Margin = Padding.Empty
@@ -239,13 +241,13 @@ namespace TabularEditor.UI
                 Find(forward: false);
                 return true;
             }
-            if (keyData == Keys.Enter)
+            if (keyData == Keys.Enter && (txtFind.Focused || txtReplace.Focused))
             {
                 if (txtReplace.Focused) ReplaceCurrent();
                 else Find(forward: true);
                 return true;
             }
-            if (keyData == (Keys.Shift | Keys.Enter))
+            if (keyData == (Keys.Shift | Keys.Enter) && (txtFind.Focused || txtReplace.Focused))
             {
                 Find(forward: false);
                 return true;

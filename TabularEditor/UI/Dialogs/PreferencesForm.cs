@@ -19,10 +19,14 @@ namespace TabularEditor.UI.Dialogs
     public partial class PreferencesForm : Form
     {
         private readonly CheckBox chkDarkTheme;
+        private readonly System.Drawing.Font sectionHeaderFont;
 
         public PreferencesForm()
         {
             InitializeComponent();
+            sectionHeaderFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.5f);
+            Disposed += (s, e) => sectionHeaderFont.Dispose();
+            ModernizeGroupBoxes(this);
             chkDarkTheme = new CheckBox
             {
                 AutoSize = true,
@@ -37,6 +41,56 @@ namespace TabularEditor.UI.Dialogs
             cmbSerializationMode.SelectionChangeCommitted += CmbSerializationMode_SelectionChangeCommitted;
             cmbIndentMode.SelectionChangeCommitted += CmbIndentMode_SelectionChangeCommitted;
             cmbIndentModeCM.SelectionChangeCommitted += CmbIndentModeCM_SelectionChangeCommitted;
+        }
+
+        private void ModernizeGroupBoxes(Control root)
+        {
+            foreach (Control child in root.Controls)
+            {
+                if (child is GroupBox group)
+                    group.Paint += PaintModernGroupBox;
+                if (child.HasChildren)
+                    ModernizeGroupBoxes(child);
+            }
+        }
+
+        private void PaintModernGroupBox(object sender, PaintEventArgs e)
+        {
+            var group = (GroupBox)sender;
+            var bg = ResolveGroupBoxBackColor(group);
+            e.Graphics.Clear(bg);
+
+            var title = group.Text ?? string.Empty;
+            var textColor = SystemInformation.HighContrast
+                ? System.Drawing.SystemColors.ControlText
+                : AppTheme.IsDark ? AppTheme.Text : System.Drawing.SystemColors.ControlText;
+            var titleSize = TextRenderer.MeasureText(e.Graphics, title, sectionHeaderFont,
+                new System.Drawing.Size(Math.Max(1, group.Width - 12), 32),
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            var titleRect = new System.Drawing.Rectangle(4, 0, Math.Min(group.Width - 8, titleSize.Width + 4), titleSize.Height);
+            TextRenderer.DrawText(e.Graphics, title, sectionHeaderFont, titleRect, textColor,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+
+            var lineY = Math.Max(6, titleSize.Height / 2);
+            var lineStart = string.IsNullOrEmpty(title) ? 4 : titleRect.Right + 6;
+            if (lineStart < group.Width - 4)
+            {
+                using (var pen = new System.Drawing.Pen(AppTheme.DividerColor))
+                    e.Graphics.DrawLine(pen, lineStart, lineY, group.Width - 4, lineY);
+            }
+        }
+
+        private static System.Drawing.Color ResolveGroupBoxBackColor(GroupBox group)
+        {
+            if (!AppTheme.IsDark && !SystemInformation.HighContrast && Application.RenderWithVisualStyles)
+            {
+                for (var p = group.Parent; p != null; p = p.Parent)
+                {
+                    if (p is TabPage page && page.UseVisualStyleBackColor)
+                        return System.Drawing.SystemColors.Window;
+                }
+            }
+            return group.Parent?.BackColor ?? group.BackColor;
         }
 
         private void CmbIndentModeCM_SelectionChangeCommitted(object sender, EventArgs e)

@@ -57,6 +57,8 @@ namespace TabularEditor.UI.ModelDiagram
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
             TabStop = true;
             AllowDrop = true;
+            AccessibleName = "Model diagram";
+            AccessibleDescription = "Use arrow keys to pan, Page Up/Down to cycle tables, Ctrl+Plus/Minus/0 to zoom, Enter to inspect, Shift+F10 for context menu.";
             Font = new Font("Segoe UI", 9f);
         }
 
@@ -593,10 +595,15 @@ namespace TabularEditor.UI.ModelDiagram
         {
             switch (keyData & Keys.KeyCode)
             {
-                case Keys.Left: case Keys.Right: case Keys.Up: case Keys.Down: return true;
+                case Keys.Left: case Keys.Right: case Keys.Up: case Keys.Down:
+                case Keys.PageUp: case Keys.PageDown:
+                    return true;
             }
             return base.IsInputKey(keyData);
         }
+
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
@@ -604,15 +611,55 @@ namespace TabularEditor.UI.ModelDiagram
             var step = 60f / zoom;
             switch (e.KeyCode)
             {
-                case Keys.Left: Scroll = new PointF(scroll.X - step, scroll.Y); break;
-                case Keys.Right: Scroll = new PointF(scroll.X + step, scroll.Y); break;
+                case Keys.Left:
+                    if (e.Control) CycleSelectedNode(-1);
+                    else Scroll = new PointF(scroll.X - step, scroll.Y);
+                    break;
+                case Keys.Right:
+                    if (e.Control) CycleSelectedNode(1);
+                    else Scroll = new PointF(scroll.X + step, scroll.Y);
+                    break;
                 case Keys.Up: Scroll = new PointF(scroll.X, scroll.Y - step); break;
                 case Keys.Down: Scroll = new PointF(scroll.X, scroll.Y + step); break;
+                case Keys.PageDown: CycleSelectedNode(1); break;
+                case Keys.PageUp: CycleSelectedNode(-1); break;
                 case Keys.Add: case Keys.Oemplus: if (e.Control) ZoomBy(1.25f); else return; break;
                 case Keys.Subtract: case Keys.OemMinus: if (e.Control) ZoomBy(0.8f); else return; break;
                 case Keys.D0: case Keys.NumPad0: if (e.Control) FitToWindow(); else return; break;
                 case Keys.A: if (e.Control) SelectNodes(graph.Nodes); else return; break;
                 case Keys.Escape: SelectNodes(Enumerable.Empty<DiagramNode>()); break;
+                case Keys.Enter:
+                    var rel = graph.Edges.Select(x => x.Relationship).FirstOrDefault(selection.Contains);
+                    if (rel != null)
+                    {
+                        EditRequested?.Invoke(this, rel);
+                        break;
+                    }
+                    var node = selectedNodes.FirstOrDefault();
+                    if (node == null) return;
+                    CenterOn(node);
+                    ObjectClicked?.Invoke(this, node.Table);
+                    break;
+                case Keys.Apps:
+                case Keys.F10 when e.Shift:
+                    var targetNode = selectedNodes.FirstOrDefault();
+                    var targetEdge = graph.Edges.FirstOrDefault(x => selection.Contains(x.Relationship));
+                    Point screenLoc;
+                    if (targetNode != null)
+                    {
+                        var center = new Point(
+                            (int)((targetNode.Bounds.Left + targetNode.Bounds.Width / 2f - scroll.X) * zoom),
+                            (int)((targetNode.Bounds.Top + targetNode.Bounds.Height / 2f - scroll.Y) * zoom));
+                        screenLoc = PointToScreen(new Point(
+                            Math.Max(8, Math.Min(ClientSize.Width - 8, center.X)),
+                            Math.Max(8, Math.Min(ClientSize.Height - 8, center.Y))));
+                    }
+                    else
+                    {
+                        screenLoc = PointToScreen(new Point(ClientSize.Width / 2, ClientSize.Height / 2));
+                    }
+                    ContextMenuRequested?.Invoke(this, (targetNode, targetEdge, screenLoc));
+                    break;
                 case Keys.Delete:
                     var relationships = graph.Edges.Select(x => x.Relationship).Where(selection.Contains).ToList();
                     if (relationships.Count == 0) return;
@@ -621,6 +668,29 @@ namespace TabularEditor.UI.ModelDiagram
                 default: return;
             }
             e.Handled = true;
+            e.SuppressKeyPress = true;
+        }
+
+        private void CycleSelectedNode(int delta)
+        {
+            if (graph.Nodes.Count == 0) return;
+            var current = selectedNodes.FirstOrDefault();
+            var idx = -1;
+            for (var i = 0; i < graph.Nodes.Count; i++)
+            {
+                if (ReferenceEquals(graph.Nodes[i], current))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+            var nextIdx = idx < 0
+                ? (delta > 0 ? 0 : graph.Nodes.Count - 1)
+                : (idx + delta + graph.Nodes.Count) % graph.Nodes.Count;
+            var next = graph.Nodes[nextIdx];
+            SelectNodes(new[] { next });
+            CenterOn(next);
+            ObjectClicked?.Invoke(this, next.Table);
         }
 
         #endregion
@@ -632,7 +702,24 @@ namespace TabularEditor.UI.ModelDiagram
             public Color Background, Grid, Card, CardBorder, Header, HeaderCalculated, HeaderCalcGroup,
                 Text, Muted, Accent, Line, Search, SelectionFill;
 
-            public static Palette Current => AppTheme.IsDark ? Dark : Light;
+            public static Palette Current => SystemInformation.HighContrast ? HighContrast : AppTheme.IsDark ? Dark : Light;
+
+            private static Palette HighContrast => new Palette
+            {
+                Background = SystemColors.Window,
+                Grid = SystemColors.ControlDark,
+                Card = SystemColors.Window,
+                CardBorder = SystemColors.WindowText,
+                Header = SystemColors.Control,
+                HeaderCalculated = SystemColors.Control,
+                HeaderCalcGroup = SystemColors.Control,
+                Text = SystemColors.WindowText,
+                Muted = SystemColors.GrayText,
+                Accent = SystemColors.Highlight,
+                Line = SystemColors.WindowText,
+                Search = SystemColors.Highlight,
+                SelectionFill = SystemColors.Highlight,
+            };
 
             private static readonly Palette Dark = new Palette
             {
@@ -715,6 +802,13 @@ namespace TabularEditor.UI.ModelDiagram
                 g.ResetTransform();
                 TextRenderer.DrawText(g, EmptyText, Font, ClientRectangle, palette.Muted,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+            }
+
+            if (Focused && ShowFocusCues)
+            {
+                g.ResetTransform();
+                using (var pen = new Pen(AppTheme.AccentColor, 2f))
+                    g.DrawRectangle(pen, 1, 1, Math.Max(1, ClientSize.Width - 3), Math.Max(1, ClientSize.Height - 3));
             }
         }
 
@@ -895,12 +989,15 @@ namespace TabularEditor.UI.ModelDiagram
 
         private void DrawField(Graphics g, DiagramField field, RectangleF row, Palette palette, Font italic, StringFormat format)
         {
-            if (selection.Contains(field.Object) || IsEndOfHighlightedEdge(field))
+            var isSelectedRow = selection.Contains(field.Object) || IsEndOfHighlightedEdge(field);
+            if (isSelectedRow)
                 using (var fill = new SolidBrush(palette.SelectionFill))
                     g.FillRectangle(fill, row.X + 1, row.Y, row.Width - 2, row.Height);
 
-            var color = field.IsHidden ? palette.Muted : palette.Text;
-            DrawFieldGlyph(g, field, new PointF(row.X + 14, row.Y + row.Height / 2), field.IsKey ? palette.Accent : palette.Muted);
+            var useHighlightText = isSelectedRow && SystemInformation.HighContrast;
+            var color = useHighlightText ? SystemColors.HighlightText : (field.IsHidden ? palette.Muted : palette.Text);
+            var glyphColor = useHighlightText ? SystemColors.HighlightText : (field.IsKey ? palette.Accent : palette.Muted);
+            DrawFieldGlyph(g, field, new PointF(row.X + 14, row.Y + row.Height / 2), glyphColor);
             using (var brush = new SolidBrush(color))
                 g.DrawString(field.Name, field.IsHidden ? italic : Font, brush,
                     new RectangleF(row.X + 28, row.Y, row.Width - 36, row.Height), format);

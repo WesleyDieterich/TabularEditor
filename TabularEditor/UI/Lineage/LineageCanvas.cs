@@ -46,12 +46,15 @@ namespace TabularEditor.UI.Lineage
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            TabStop = true;
             Dock = DockStyle.Fill;
             AllowDrop = true;
+            AccessibleName = "Object lineage diagram";
+            AccessibleDescription = "Use arrow keys to pan, Page Up/Down to cycle nodes, Enter to inspect, Ctrl+Plus/Minus/0 to zoom, Shift+F10 for context menu.";
 
             titleFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.25f);
-            subtitleFont = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 8f);
-            badgeFont = FormMain.CreateWorkspaceFont("Cascadia Mono", "Consolas", 7.5f);
+            subtitleFont = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 8.5f);
+            badgeFont = FormMain.CreateWorkspaceFont("Cascadia Mono", "Consolas", 8.25f);
             emptyFont = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 9.75f);
 
             previewCard = new LineagePreviewCard();
@@ -336,14 +339,116 @@ namespace TabularEditor.UI.Lineage
             Invalidate();
         }
 
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            var key = keyData & Keys.KeyCode;
+            if (key == Keys.Left || key == Keys.Right || key == Keys.Up || key == Keys.Down ||
+                key == Keys.PageUp || key == Keys.PageDown)
+                return true;
+            return base.IsInputKey(keyData);
+        }
+
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if (e.KeyCode == Keys.Escape && previewCard.Visible)
+            const float panStep = 60f;
+            switch (e.KeyCode)
             {
-                HidePreviewCard();
-                e.Handled = true;
+                case Keys.Escape:
+                    if (!previewCard.Visible) return;
+                    HidePreviewCard();
+                    break;
+                case Keys.Left:
+                    if (e.Control) CycleSelectedNode(-1);
+                    else { pan = new PointF(pan.X + panStep, pan.Y); Invalidate(); }
+                    break;
+                case Keys.Right:
+                    if (e.Control) CycleSelectedNode(1);
+                    else { pan = new PointF(pan.X - panStep, pan.Y); Invalidate(); }
+                    break;
+                case Keys.Up:
+                    pan = new PointF(pan.X, pan.Y + panStep);
+                    Invalidate();
+                    break;
+                case Keys.Down:
+                    pan = new PointF(pan.X, pan.Y - panStep);
+                    Invalidate();
+                    break;
+                case Keys.PageDown:
+                    CycleSelectedNode(1);
+                    break;
+                case Keys.PageUp:
+                    CycleSelectedNode(-1);
+                    break;
+                case Keys.Add:
+                case Keys.Oemplus:
+                    if (!e.Control) return;
+                    ZoomAroundCenter(1.25f);
+                    break;
+                case Keys.Subtract:
+                case Keys.OemMinus:
+                    if (!e.Control) return;
+                    ZoomAroundCenter(0.8f);
+                    break;
+                case Keys.D0:
+                case Keys.NumPad0:
+                    if (!e.Control) return;
+                    FitToView();
+                    break;
+                case Keys.Enter:
+                case Keys.Space:
+                    if (selectedNode == null) return;
+                    ShowPreviewCardFor(selectedNode);
+                    break;
+                case Keys.Apps:
+                case Keys.F10 when e.Shift:
+                    if (selectedNode == null) return;
+                    menuNode = selectedNode;
+                    var pt = WorldToScreen(new PointF(
+                        selectedNode.Bounds.Left + selectedNode.Bounds.Width / 2f,
+                        selectedNode.Bounds.Top + selectedNode.Bounds.Height / 2f));
+                    AppTheme.ApplyContextMenu(nodeMenu);
+                    nodeMenu.Show(this, new Point(
+                        Math.Max(8, Math.Min(ClientSize.Width - 8, (int)pt.X)),
+                        Math.Max(8, Math.Min(ClientSize.Height - 8, (int)pt.Y))));
+                    break;
+                default:
+                    return;
             }
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+        }
+
+        private void ZoomAroundCenter(float factor)
+        {
+            var nextZoom = Math.Max(MinZoom, Math.Min(MaxZoom, zoom * factor));
+            if (Math.Abs(nextZoom - zoom) < 0.001f) return;
+            var cx = ClientSize.Width / 2f;
+            var cy = ClientSize.Height / 2f;
+            var worldX = (cx - pan.X) / zoom;
+            var worldY = (cy - pan.Y) / zoom;
+            zoom = nextZoom;
+            pan = new PointF(cx - worldX * zoom, cy - worldY * zoom);
+            HidePreviewCard();
+            Invalidate();
+        }
+
+        private void CycleSelectedNode(int delta)
+        {
+            if (graph == null || graph.Nodes.Count == 0) return;
+            var idx = selectedNode != null ? graph.Nodes.IndexOf(selectedNode) : -1;
+            var nextIdx = idx < 0
+                ? (delta > 0 ? 0 : graph.Nodes.Count - 1)
+                : (idx + delta + graph.Nodes.Count) % graph.Nodes.Count;
+            selectedNode = graph.Nodes[nextIdx];
+            var centerX = selectedNode.Bounds.Left + selectedNode.Bounds.Width / 2f;
+            var centerY = selectedNode.Bounds.Top + selectedNode.Bounds.Height / 2f;
+            pan = new PointF(ClientSize.Width / 2f - centerX * zoom, ClientSize.Height / 2f - centerY * zoom);
+            HidePreviewCard();
+            Invalidate();
         }
 
         private void ShowPreviewCardFor(LineageNode node)
@@ -430,9 +535,14 @@ namespace TabularEditor.UI.Lineage
             {
                 var msg = "Drag a measure, column, or table here from the Model Explorer\n— or right-click an object and choose \"Object Lineage\".";
                 var rect = new Rectangle(24, 24, Math.Max(10, ClientSize.Width - 48), Math.Max(10, ClientSize.Height - 48));
-                TextRenderer.DrawText(g, msg, emptyFont, rect, dark ? AppTheme.Muted : AppTheme.LightMuted,
+                TextRenderer.DrawText(g, msg, emptyFont, rect, SystemInformation.HighContrast ? SystemColors.WindowText : dark ? AppTheme.Muted : AppTheme.LightMuted,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
                 if (isDragOver) DrawDropHighlight(g);
+                if (Focused && ShowFocusCues)
+                {
+                    using (var pen = new Pen(AppTheme.AccentColor, 2f))
+                        g.DrawRectangle(pen, 1, 1, Math.Max(1, ClientSize.Width - 3), Math.Max(1, ClientSize.Height - 3));
+                }
                 return;
             }
 
@@ -480,6 +590,11 @@ namespace TabularEditor.UI.Lineage
 
             g.Restore(saved);
             if (isDragOver) DrawDropHighlight(g);
+            if (Focused && ShowFocusCues)
+            {
+                using (var pen = new Pen(AppTheme.AccentColor, 2f))
+                    g.DrawRectangle(pen, 1, 1, Math.Max(1, ClientSize.Width - 3), Math.Max(1, ClientSize.Height - 3));
+            }
         }
 
         private void DrawDropHighlight(Graphics g)
@@ -653,14 +768,19 @@ namespace TabularEditor.UI.Lineage
             var rect = Rectangle.Round(node.Bounds);
             var alpha = dimmed ? 130 : 255;
 
-            var cardBg = dark
-                ? (isSelected ? Color.FromArgb(alpha, 46, 56, 68) : isHovered ? Color.FromArgb(alpha, 42, 49, 58) : Color.FromArgb(alpha, 35, 40, 47))
-                : (isSelected ? Color.FromArgb(alpha, 236, 244, 253) : isHovered ? Color.FromArgb(alpha, 243, 246, 251) : Color.FromArgb(alpha, 255, 255, 255));
+            var highContrast = SystemInformation.HighContrast;
+            var cardBg = highContrast
+                ? (isSelected ? SystemColors.Highlight : SystemColors.Window)
+                : dark
+                    ? (isSelected ? Color.FromArgb(alpha, 46, 56, 68) : isHovered ? Color.FromArgb(alpha, 42, 49, 58) : Color.FromArgb(alpha, 35, 40, 47))
+                    : (isSelected ? Color.FromArgb(alpha, 236, 244, 253) : isHovered ? Color.FromArgb(alpha, 243, 246, 251) : Color.FromArgb(alpha, 255, 255, 255));
 
             var borderColor = node.IsRoot || isSelected
                 ? Color.FromArgb(alpha, AppTheme.AccentColor)
-                : dark
-                    ? Color.FromArgb(alpha, AppTheme.Border)
+                : highContrast
+                    ? SystemColors.WindowText
+                    : dark
+                        ? Color.FromArgb(alpha, AppTheme.ControlBorderColor)
                     : Color.FromArgb(alpha, AppTheme.LightBorder);
 
             var accent = Color.FromArgb(alpha, GetKindColor(node.Kind, dark));
@@ -682,8 +802,12 @@ namespace TabularEditor.UI.Lineage
             }
 
             // Title & subtitle
-            var titleColor = Color.FromArgb(alpha, dark ? AppTheme.Text : SystemColors.ControlText);
-            var subColor = Color.FromArgb(alpha, dark ? AppTheme.Muted : AppTheme.LightMuted);
+            var titleColor = highContrast
+                ? (isSelected ? SystemColors.HighlightText : SystemColors.WindowText)
+                : Color.FromArgb(alpha, dark ? AppTheme.Text : SystemColors.ControlText);
+            var subColor = highContrast
+                ? (isSelected ? SystemColors.HighlightText : SystemColors.WindowText)
+                : Color.FromArgb(alpha, dark ? AppTheme.Muted : AppTheme.LightMuted);
 
             var badgeWidth = node.HasExpression ? 34 : 0;
             var titleRect = new RectangleF(rect.Left + 12, rect.Top + 8, rect.Width - 20 - badgeWidth, 20);
@@ -701,10 +825,15 @@ namespace TabularEditor.UI.Lineage
             if (node.HasExpression)
             {
                 var badgeRect = new Rectangle(rect.Right - 36, rect.Top + 7, 28, 17);
-                var badgeBg = dark ? Color.FromArgb(alpha, 50, 59, 70) : Color.FromArgb(alpha, 232, 238, 246);
+                var badgeBg = highContrast
+                    ? (isSelected ? SystemColors.Window : SystemColors.Control)
+                    : dark ? Color.FromArgb(alpha, 50, 59, 70) : Color.FromArgb(alpha, 232, 238, 246);
+                var badgeFg = highContrast
+                    ? SystemColors.WindowText
+                    : Color.FromArgb(alpha, dark ? AppTheme.Accent : AppTheme.LightAccent);
                 using (var bPath = AppTheme.CreateRoundedRect(badgeRect, 3))
                 using (var bFill = new SolidBrush(badgeBg))
-                using (var bText = new SolidBrush(Color.FromArgb(alpha, dark ? AppTheme.Accent : AppTheme.LightAccent)))
+                using (var bText = new SolidBrush(badgeFg))
                 using (var bFmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
                     g.FillPath(bFill, bPath);

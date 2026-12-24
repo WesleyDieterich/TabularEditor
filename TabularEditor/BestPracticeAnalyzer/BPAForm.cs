@@ -45,9 +45,12 @@ namespace TabularEditor.UI.Dialogs
             tvResults.ExpandAll();
         }
 
+        private Font cachedBoldFont;
+
         public BPAForm()
         {
             InitializeComponent();
+            Disposed += (s, e) => cachedBoldFont?.Dispose();
 
             Analyzer = new Analyzer();
 
@@ -256,7 +259,12 @@ namespace TabularEditor.UI.Dialogs
         {
             if (e.Node.Tag is BestPracticeRule rule)
             {
-                e.Font = new Font(e.Font, FontStyle.Bold);
+                if (cachedBoldFont == null || cachedBoldFont.Size != e.Font.Size || !string.Equals(cachedBoldFont.Name, e.Font.Name, StringComparison.Ordinal))
+                {
+                    cachedBoldFont?.Dispose();
+                    cachedBoldFont = new Font(e.Font, FontStyle.Bold);
+                }
+                e.Font = cachedBoldFont;
 
                 if (!rule.Enabled)
                     e.TextColor = e.Context.DrawSelection == DrawSelectionMode.None ? SystemColors.GrayText : Color.Silver;

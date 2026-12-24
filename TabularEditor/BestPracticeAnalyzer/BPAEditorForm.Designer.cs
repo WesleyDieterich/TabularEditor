@@ -386,6 +386,7 @@
             this.MinimizeBox = false;
             this.MinimumSize = new System.Drawing.Size(610, 320);
             this.Name = "BPAEditorForm";
+            this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.ShowIcon = false;
             this.ShowInTaskbar = false;
             this.Text = "Edit Best Practice Rule";

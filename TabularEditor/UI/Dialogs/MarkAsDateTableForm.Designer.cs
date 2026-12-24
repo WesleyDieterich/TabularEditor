@@ -125,6 +125,7 @@
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.Name = "MarkAsDateTableForm";
+            this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.Text = "Mark as Date Table";
             this.groupBox1.ResumeLayout(false);
             this.groupBox1.PerformLayout();

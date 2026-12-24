@@ -1037,6 +1037,8 @@ namespace TabularEditor.UI.Dialogs
             Controls.Add(lblHeader);
             Controls.Add(bottomBar);
 
+            AcceptButton = btnApplyAndSave.Visible ? btnApplyAndSave : btnSave;
+            CancelButton = btnCancel;
             KeyPreview = true;
             KeyDown += (s, e) =>
             {
@@ -1151,6 +1153,7 @@ namespace TabularEditor.UI.Dialogs
             this.analysis = analysis;
             this.loadDifferencesAsync = loadDifferencesAsync;
             isRealConflict = analysis == null || analysis.Kind == SaveConflictKind.RealConflict;
+            btnPrimary.Destructive = isRealConflict;
 
             Text = isRealConflict ? "Change Conflict" : "External Changes on Service (No Conflict)";
             StartPosition = FormStartPosition.CenterParent;
@@ -1239,6 +1242,7 @@ namespace TabularEditor.UI.Dialogs
             Controls.Add(lblTitle);
             Controls.Add(bottomBar);
 
+            CancelButton = btnCancel;
             KeyPreview = true;
             KeyDown += (s, e) =>
             {
@@ -1566,6 +1570,8 @@ namespace TabularEditor.UI.Dialogs
             Controls.Add(lblSummary);
             Controls.Add(bottomBar);
 
+            AcceptButton = btnClose;
+            CancelButton = btnClose;
             KeyPreview = true;
             KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
 
@@ -1923,6 +1929,8 @@ namespace TabularEditor.UI.Dialogs
             Controls.Add(lblMessage);
             Controls.Add(bottomBar);
 
+            AcceptButton = btnRetry;
+            CancelButton = btnClose;
             KeyPreview = true;
             KeyDown += (s, e) =>
             {
@@ -2053,6 +2061,8 @@ namespace TabularEditor.UI.Dialogs
                 Close();
             };
 
+            AcceptButton = hasData ? btnCalculateAndData : btnCalculateOnly;
+            CancelButton = btnSkip;
             KeyPreview = true;
             KeyDown += (s, e) =>
             {

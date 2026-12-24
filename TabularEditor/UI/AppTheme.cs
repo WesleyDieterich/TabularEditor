@@ -27,8 +27,25 @@ namespace TabularEditor.UI
         internal static readonly Color LightAccent = Color.FromArgb(0, 103, 192);
         internal static readonly Color LightMuted = Color.FromArgb(95, 107, 122);
         internal static Color DividerColor => SystemInformation.HighContrast ? SystemColors.ControlDark : IsDark ? Border : LightBorder;
+        internal static Color ControlBorderColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(117, 133, 153) : Color.FromArgb(118, 130, 144);
         internal static Color PaneHeaderBackColor => SystemInformation.HighContrast ? SystemColors.Control : IsDark ? Surface : LightSurface;
         internal static Color AccentColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Accent : LightAccent;
+        internal static Color PrimaryButtonBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(40, 92, 148) : LightAccent;
+        internal static Color PrimaryButtonHoverBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(52, 110, 174) : Color.FromArgb(0, 90, 168);
+        internal static Color PrimaryButtonPressedBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(34, 78, 128) : Color.FromArgb(0, 74, 142);
+        internal static Color PrimaryButtonBorderColor => SystemInformation.HighContrast ? SystemColors.HighlightText : IsDark ? Color.FromArgb(86, 144, 206) : LightAccent;
+        internal static Color PrimaryButtonForeColor => SystemInformation.HighContrast ? SystemColors.HighlightText : Color.White;
+        internal static Color DestructiveButtonBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(158, 42, 43) : Color.FromArgb(180, 35, 24);
+        internal static Color DestructiveButtonHoverBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(184, 51, 53) : Color.FromArgb(145, 32, 24);
+        internal static Color DestructiveButtonPressedBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(130, 32, 34) : Color.FromArgb(122, 27, 20);
+        internal static Color DestructiveButtonBorderColor => SystemInformation.HighContrast ? SystemColors.HighlightText : IsDark ? Color.FromArgb(212, 92, 94) : Color.FromArgb(180, 35, 24);
+        internal static Color DestructiveButtonForeColor => SystemInformation.HighContrast ? SystemColors.HighlightText : Color.White;
+        internal static Color SuccessTextColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(124, 217, 146) : Color.FromArgb(20, 108, 56);
+        internal static Color WarningTextColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(138, 83, 0);
+        internal static Color ErrorTextColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(247, 138, 138) : Color.FromArgb(180, 35, 24);
+        internal static Color SuccessBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? Color.FromArgb(26, 54, 36) : Color.FromArgb(230, 246, 236);
+        internal static Color WarningBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? Color.FromArgb(62, 48, 22) : Color.FromArgb(255, 244, 206);
+        internal static Color ErrorBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? Color.FromArgb(68, 30, 34) : Color.FromArgb(253, 235, 236);
         internal static readonly SolidBrush SelectionBrush = new SolidBrush(Selection);
         internal static readonly SolidBrush RaisedBrush = new SolidBrush(Raised);
         internal static readonly Pen BorderPen = new Pen(Border);
@@ -265,14 +282,14 @@ namespace TabularEditor.UI
                     var isPrimary = button.FindForm()?.AcceptButton == button;
                     if (isPrimary)
                     {
-                        button.BackColor = Color.FromArgb(40, 92, 148);
-                        Set(button.FlatAppearance.BorderColor, value => button.FlatAppearance.BorderColor = value, Color.FromArgb(86, 144, 206));
-                        Set(button.FlatAppearance.MouseOverBackColor, value => button.FlatAppearance.MouseOverBackColor = value, Color.FromArgb(52, 110, 174));
-                        Set(button.FlatAppearance.MouseDownBackColor, value => button.FlatAppearance.MouseDownBackColor = value, Color.FromArgb(34, 78, 128));
+                        button.BackColor = PrimaryButtonBackColor;
+                        Set(button.FlatAppearance.BorderColor, value => button.FlatAppearance.BorderColor = value, PrimaryButtonBorderColor);
+                        Set(button.FlatAppearance.MouseOverBackColor, value => button.FlatAppearance.MouseOverBackColor = value, PrimaryButtonHoverBackColor);
+                        Set(button.FlatAppearance.MouseDownBackColor, value => button.FlatAppearance.MouseDownBackColor = value, PrimaryButtonPressedBackColor);
                     }
                     else
                     {
-                        Set(button.FlatAppearance.BorderColor, value => button.FlatAppearance.BorderColor = value, Border);
+                        Set(button.FlatAppearance.BorderColor, value => button.FlatAppearance.BorderColor = value, ControlBorderColor);
                         Set(button.FlatAppearance.MouseOverBackColor, value => button.FlatAppearance.MouseOverBackColor = value, Raised);
                         Set(button.FlatAppearance.MouseDownBackColor, value => button.FlatAppearance.MouseDownBackColor = value, Selection);
                     }
@@ -1085,6 +1102,7 @@ namespace TabularEditor.UI
             if (editorTabStyle)
             {
                 var dark = AppTheme.IsDark;
+                var highContrast = SystemInformation.HighContrast;
                 var stripBottom = TabCount > 0 ? GetTabRect(0).Bottom : DisplayRectangle.Top;
                 using (var borderPen = new Pen(AppTheme.DividerColor))
                     e.Graphics.DrawLine(borderPen, 0, stripBottom - 1, Width, stripBottom - 1);
@@ -1096,11 +1114,13 @@ namespace TabularEditor.UI
                         var tabBounds = new Rectangle(bounds.X, 0, bounds.Width, stripBottom);
                         var selected = i == SelectedIndex;
                         var hovered = !selected && i == hoveredTabIndex;
-                        var fill = selected
-                            ? (dark ? AppTheme.Window : SystemColors.Window)
-                            : hovered
-                                ? (dark ? AppTheme.Raised : AppTheme.LightHover)
-                                : DaxQueryTabs.TabBackColor(false);
+                        var fill = highContrast
+                            ? (selected ? SystemColors.Window : hovered ? SystemColors.Highlight : SystemColors.Control)
+                            : selected
+                                ? (dark ? AppTheme.Window : SystemColors.Window)
+                                : hovered
+                                    ? (dark ? AppTheme.Raised : AppTheme.LightHover)
+                                    : DaxQueryTabs.TabBackColor(false);
                         var fillBounds = new Rectangle(tabBounds.X, tabBounds.Y, tabBounds.Width, Math.Max(0, tabBounds.Height - (selected ? 0 : 1)));
                         using (var background = new SolidBrush(fill))
                             e.Graphics.FillRectangle(background, fillBounds);
@@ -1111,12 +1131,21 @@ namespace TabularEditor.UI
                                 e.Graphics.FillRectangle(accent, tabBounds.Left, tabBounds.Bottom - 2, tabBounds.Width, 2);
                         }
 
-                        var textColor = selected || hovered
-                            ? (dark ? AppTheme.Text : SystemColors.ControlText)
-                            : (dark ? AppTheme.Muted : AppTheme.LightMuted);
+                        var textColor = highContrast
+                            ? (hovered ? SystemColors.HighlightText : selected ? SystemColors.WindowText : SystemColors.ControlText)
+                            : selected || hovered
+                                ? (dark ? AppTheme.Text : SystemColors.ControlText)
+                                : (dark ? AppTheme.Muted : AppTheme.LightMuted);
                         TextRenderer.DrawText(e.Graphics, TabPages[i].Text, Font, tabBounds, textColor,
                             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
                             TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+
+                        if (selected && Focused && ShowFocusCues)
+                        {
+                            var focusRect = Rectangle.Inflate(tabBounds, -3, -4);
+                            if (focusRect.Width > 2 && focusRect.Height > 2)
+                                ControlPaint.DrawFocusRectangle(e.Graphics, focusRect, textColor, fill);
+                        }
 
                         if (!selected && i + 1 != SelectedIndex)
                             e.Graphics.DrawLine(separator, tabBounds.Right - 1, tabBounds.Top + 7, tabBounds.Right - 1, tabBounds.Bottom - 8);
@@ -1138,7 +1167,28 @@ namespace TabularEditor.UI
                 return;
             }
             for (var i = 0; i < TabCount; i++)
-                AppTheme.DrawTab(e.Graphics, this, i, GetTabRect(i));
+            {
+                var rect = GetTabRect(i);
+                AppTheme.DrawTab(e.Graphics, this, i, rect);
+                if (i == SelectedIndex && Focused && ShowFocusCues)
+                {
+                    var focusRect = Rectangle.Inflate(rect, -3, -3);
+                    if (focusRect.Width > 2 && focusRect.Height > 2)
+                        ControlPaint.DrawFocusRectangle(e.Graphics, focusRect, AppTheme.Text, AppTheme.Raised);
+                }
+            }
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            if (drawDarkBackground || editorTabStyle) Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            if (drawDarkBackground || editorTabStyle) Invalidate();
         }
 
         protected override void OnSelectedIndexChanged(EventArgs e)

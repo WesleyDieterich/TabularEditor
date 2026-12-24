@@ -486,9 +486,11 @@ namespace TabularEditor.UI
             }
         }
 
-        internal static Color TabBackColor(bool selected) => AppTheme.IsDark
-            ? (selected ? AppTheme.Window : AppTheme.Surface)
-            : (selected ? SystemColors.Window : AppTheme.LightSurface);
+        internal static Color TabBackColor(bool selected) => SystemInformation.HighContrast
+            ? (selected ? SystemColors.Window : SystemColors.Control)
+            : AppTheme.IsDark
+                ? (selected ? AppTheme.Window : AppTheme.Surface)
+                : (selected ? SystemColors.Window : AppTheme.LightSurface);
 
         internal static void StyleButton(Button button, bool selected = false)
         {

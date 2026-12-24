@@ -89,6 +89,8 @@ namespace TabularEditor.UI.Dialogs
             Controls.Add(lblTitle);
             Controls.Add(bottomBar);
 
+            AcceptButton = btnInstall;
+            CancelButton = btnLater;
             KeyPreview = true;
             KeyDown += (s, e) =>
             {

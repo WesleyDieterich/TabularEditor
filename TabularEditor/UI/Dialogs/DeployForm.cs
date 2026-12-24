@@ -38,9 +38,9 @@ namespace TabularEditor.UI.Dialogs
                 if (value >= Pages.Count) throw new ArgumentException();
 
                 Pages[_currentPage].Visible = false;
-                Steps[_currentPage].Font = new Font(lblStep1.Font, FontStyle.Regular);
+                Steps[_currentPage].Font = stepRegularFont;
                 _currentPage = value;
-                Steps[_currentPage].Font = new Font(lblStep1.Font, FontStyle.Bold);
+                Steps[_currentPage].Font = stepBoldFont;
                 Pages[_currentPage].Visible = true;
                 if (_currentPage == 1)
                 {
@@ -61,9 +61,19 @@ namespace TabularEditor.UI.Dialogs
 
         public string PreselectDb;
 
+        private Font stepRegularFont;
+        private Font stepBoldFont;
+
         public DeployForm()
         {
             InitializeComponent();
+            stepRegularFont = new Font(lblStep1.Font, FontStyle.Regular);
+            stepBoldFont = new Font(lblStep1.Font, FontStyle.Bold);
+            Disposed += (s, e) =>
+            {
+                stepRegularFont?.Dispose();
+                stepBoldFont?.Dispose();
+            };
 
             Pages.Add(page1);
             Pages.Add(page2);

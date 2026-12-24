@@ -16,11 +16,12 @@ namespace TabularEditor.UI
 {
     public partial class SchemaDiffDialog : Form
     {
+        private Font cachedItalicFont;
+
         public SchemaDiffDialog()
         {
             InitializeComponent();
-
-            
+            Disposed += (s, e) => cachedItalicFont?.Dispose();
         }
 
         MetadataChangeModel Model;
@@ -76,7 +77,12 @@ namespace TabularEditor.UI
             var change = e.Node.Tag as Change;
             if(change.MetadataChange?.ChangeType == MetadataChangeType.SourceColumnAdded)
             {
-                e.Font = new Font(e.Font, FontStyle.Italic);
+                if (cachedItalicFont == null || cachedItalicFont.Size != e.Font.Size || !string.Equals(cachedItalicFont.Name, e.Font.Name, StringComparison.Ordinal))
+                {
+                    cachedItalicFont?.Dispose();
+                    cachedItalicFont = new Font(e.Font, FontStyle.Italic);
+                }
+                e.Font = cachedItalicFont;
             }
             if(change.ChangeType == ChangeType.Table && change.IsTableError)
             {
@@ -171,7 +177,8 @@ namespace TabularEditor.UI
         {
             contextMenuStrip1.Items.Clear();
             var header = new ToolStripLabel("Map from Source Column:");
-            header.Font = new Font(header.Font, FontStyle.Bold);
+            if (cachedBoldHeaderFont == null) cachedBoldHeaderFont = new Font(header.Font, FontStyle.Bold);
+            header.Font = cachedBoldHeaderFont;
             contextMenuStrip1.Items.Add(header);
             contextMenuStrip1.Items.Add(new ToolStripSeparator());
 
@@ -204,7 +211,8 @@ namespace TabularEditor.UI
         {
             contextMenuStrip1.Items.Clear();
             var header = new ToolStripLabel("Map to Column:");
-            header.Font = new Font(header.Font, FontStyle.Bold);
+            if (cachedBoldHeaderFont == null) cachedBoldHeaderFont = new Font(header.Font, FontStyle.Bold);
+            header.Font = cachedBoldHeaderFont;
             contextMenuStrip1.Items.Add(header);
             contextMenuStrip1.Items.Add(new ToolStripSeparator());
 

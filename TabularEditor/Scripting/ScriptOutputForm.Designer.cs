@@ -184,6 +184,7 @@
             this.Controls.Add(this.btnClose);
             this.Controls.Add(this.chkDontShow);
             this.MinimizeBox = false;
+            this.MinimumSize = new System.Drawing.Size(380, 240);
             this.Name = "ScriptOutputForm";
             this.ShowIcon = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
