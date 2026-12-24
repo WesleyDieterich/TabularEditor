@@ -10,52 +10,141 @@ using TabularEditor.UIServices;
 
 namespace TabularEditor.UI
 {
+    internal enum StatusTone
+    {
+        Neutral,
+        Info,
+        Success,
+        Warning,
+        Error
+    }
+
     internal static class AppTheme
     {
-        internal static readonly Color Window = Color.FromArgb(27, 31, 36);
-        internal static readonly Color Surface = Color.FromArgb(35, 40, 47);
-        internal static readonly Color Raised = Color.FromArgb(44, 51, 60);
-        internal static readonly Color Border = Color.FromArgb(65, 76, 89);
-        internal static readonly Color Text = Color.FromArgb(231, 237, 244);
-        internal static readonly Color Muted = Color.FromArgb(166, 179, 195);
-        internal static readonly Color Selection = Color.FromArgb(48, 75, 103);
-        internal static readonly Color Accent = Color.FromArgb(133, 191, 250);
-        internal static readonly Color LightSurface = Color.FromArgb(245, 247, 250);
-        internal static readonly Color LightHover = Color.FromArgb(232, 238, 246);
-        internal static readonly Color LightSelection = Color.FromArgb(218, 233, 249);
-        internal static readonly Color LightBorder = Color.FromArgb(220, 225, 232);
-        internal static readonly Color LightAccent = Color.FromArgb(0, 103, 192);
-        internal static readonly Color LightMuted = Color.FromArgb(95, 107, 122);
+        // Design System Spacing & Geometry Constants (at 96 DPI)
+        internal const int CornerRadiusSmall = 4;   // Tabs, pills, badges
+        internal const int CornerRadiusMedium = 6;  // Buttons, inputs, dropdowns
+        internal const int CornerRadiusLarge = 8;   // Cards, popups, dialogs
+        internal const int DialogPadding = 20;
+        internal const int DialogSectionSpacing = 16;
+        internal const int InputHeight = 30;
+        internal const int ToolbarHeight = 34;
+        internal const int TopTabBarHeight = 34;
+        internal const int SubTabBarHeight = 30;
+        internal const int RowHeight = 26;
+
+        // Dark Theme Palette (Exact design-system-spec.md HEX values)
+        internal static readonly Color CanvasDark = Color.FromArgb(22, 25, 31);          // #16191F bg/canvas
+        internal static readonly Color Window = Color.FromArgb(29, 33, 41);              // #1D2129 bg/surface
+        internal static readonly Color Surface = Color.FromArgb(25, 29, 36);             // #191D24 bg/subtle
+        internal static readonly Color Raised = Color.FromArgb(36, 41, 51);              // #242933 bg/elevated
+        internal static readonly Color HoverDark = Color.FromArgb(42, 49, 61);           // #2A313D bg/hover
+        internal static readonly Color Selection = Color.FromArgb(31, 51, 74);           // #1F334A bg/selected
+        internal static readonly Color EditorDark = Color.FromArgb(23, 26, 33);          // #171A21 bg/editor
+        internal static readonly Color InputDark = Color.FromArgb(26, 30, 38);           // #1A1E26 bg/input
+        internal static readonly Color Border = Color.FromArgb(42, 48, 59);              // #2A303B border/subtle
+        internal static readonly Color ControlBorderDark = Color.FromArgb(54, 62, 76);   // #363E4C border/default
+        internal static readonly Color StrongBorderDark = Color.FromArgb(74, 85, 104);   // #4A5568 border/strong
+        internal static readonly Color Text = Color.FromArgb(230, 237, 243);             // #E6EDF3 text/primary
+        internal static readonly Color SecondaryDark = Color.FromArgb(165, 177, 194);    // #A5B1C2 text/secondary
+        internal static readonly Color Muted = Color.FromArgb(125, 136, 152);            // #7D8898 text/muted (WCAG AA+)
+        internal static readonly Color DisabledDark = Color.FromArgb(85, 95, 110);       // #555F6E text/disabled
+        internal static readonly Color Accent = Color.FromArgb(108, 182, 255);           // #6CB6FF text/accent & border/focus
+
+        // Light Theme Palette (Exact design-system-spec.md HEX values)
+        internal static readonly Color LightSurface = Color.FromArgb(246, 248, 250);     // #F6F8FA bg/canvas
+        internal static readonly Color SurfaceLight = Color.FromArgb(255, 255, 255);     // #FFFFFF bg/surface
+        internal static readonly Color SubtleLight = Color.FromArgb(238, 242, 246);      // #EEF2F6 bg/subtle
+        internal static readonly Color LightHover = Color.FromArgb(232, 238, 245);       // #E8EEF5 bg/hover
+        internal static readonly Color LightSelection = Color.FromArgb(230, 240, 251);   // #E6F0FB bg/selected
+        internal static readonly Color LightBorder = Color.FromArgb(228, 232, 238);      // #E4E8EE border/subtle
+        internal static readonly Color ControlBorderLight = Color.FromArgb(207, 214, 224); // #CFD6E0 border/default
+        internal static readonly Color StrongBorderLight = Color.FromArgb(180, 191, 206);  // #B4BFCE border/strong
+        internal static readonly Color TextPrimaryLight = Color.FromArgb(26, 32, 44);    // #1A202C text/primary
+        internal static readonly Color TextSecondaryLight = Color.FromArgb(74, 85, 104); // #4A5568 text/secondary
+        internal static readonly Color LightMuted = Color.FromArgb(107, 119, 136);       // #6B7788 text/muted (WCAG AA+)
+        internal static readonly Color TextDisabledLight = Color.FromArgb(154, 165, 180); // #9AA5B4 text/disabled
+        internal static readonly Color LightAccent = Color.FromArgb(9, 105, 218);        // #0969DA text/accent & border/focus
+
+        // Theme-Aware Surface Tokens (High-Contrast Safe)
+        internal static Color CanvasBackColor => SystemInformation.HighContrast ? SystemColors.Control : IsDark ? CanvasDark : LightSurface;
+        internal static Color SurfaceBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? Window : SurfaceLight;
+        internal static Color ElevatedBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? Raised : SurfaceLight;
+        internal static Color SubtleBackColor => SystemInformation.HighContrast ? SystemColors.Control : IsDark ? Surface : SubtleLight;
+        internal static Color HoverBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? HoverDark : LightHover;
+        internal static Color SelectionBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Selection : LightSelection;
+        internal static Color EditorBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? EditorDark : SurfaceLight;
+        internal static Color InputBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? InputDark : SurfaceLight;
+        internal static Color PaneHeaderBackColor => SubtleBackColor;
+
+        // Theme-Aware Border Tokens
         internal static Color DividerColor => SystemInformation.HighContrast ? SystemColors.ControlDark : IsDark ? Border : LightBorder;
-        internal static Color ControlBorderColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(117, 133, 153) : Color.FromArgb(118, 130, 144);
-        internal static Color PaneHeaderBackColor => SystemInformation.HighContrast ? SystemColors.Control : IsDark ? Surface : LightSurface;
+        internal static Color ControlBorderColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? ControlBorderDark : ControlBorderLight;
+        internal static Color StrongBorderColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? StrongBorderDark : StrongBorderLight;
+        internal static Color FocusBorderColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Accent : LightAccent;
+
+        // Theme-Aware Text Tokens
+        internal static Color TextPrimaryColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Text : TextPrimaryLight;
+        internal static Color TextSecondaryColor => SystemInformation.HighContrast ? SystemColors.ControlText : IsDark ? SecondaryDark : TextSecondaryLight;
+        internal static Color TextMutedColor => SystemInformation.HighContrast ? SystemColors.GrayText : IsDark ? Muted : LightMuted;
+        internal static Color TextDisabledColor => SystemInformation.HighContrast ? SystemColors.GrayText : IsDark ? DisabledDark : TextDisabledLight;
         internal static Color AccentColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Accent : LightAccent;
-        internal static Color PrimaryButtonBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(40, 92, 148) : LightAccent;
-        internal static Color PrimaryButtonHoverBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(52, 110, 174) : Color.FromArgb(0, 90, 168);
-        internal static Color PrimaryButtonPressedBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(34, 78, 128) : Color.FromArgb(0, 74, 142);
-        internal static Color PrimaryButtonBorderColor => SystemInformation.HighContrast ? SystemColors.HighlightText : IsDark ? Color.FromArgb(86, 144, 206) : LightAccent;
+
+        // Theme-Aware Button Tokens
+        internal static Color PrimaryButtonBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(47, 129, 247) : LightAccent;
+        internal static Color PrimaryButtonHoverBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(65, 143, 252) : Color.FromArgb(8, 94, 196);
+        internal static Color PrimaryButtonPressedBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(37, 111, 214) : Color.FromArgb(7, 78, 166);
+        internal static Color PrimaryButtonBorderColor => SystemInformation.HighContrast ? SystemColors.HighlightText : IsDark ? Color.FromArgb(78, 150, 250) : LightAccent;
         internal static Color PrimaryButtonForeColor => SystemInformation.HighContrast ? SystemColors.HighlightText : Color.White;
-        internal static Color DestructiveButtonBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(158, 42, 43) : Color.FromArgb(180, 35, 24);
-        internal static Color DestructiveButtonHoverBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(184, 51, 53) : Color.FromArgb(145, 32, 24);
-        internal static Color DestructiveButtonPressedBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(130, 32, 34) : Color.FromArgb(122, 27, 20);
-        internal static Color DestructiveButtonBorderColor => SystemInformation.HighContrast ? SystemColors.HighlightText : IsDark ? Color.FromArgb(212, 92, 94) : Color.FromArgb(180, 35, 24);
+        internal static Color DestructiveButtonBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(217, 56, 62) : Color.FromArgb(207, 34, 46);
+        internal static Color DestructiveButtonHoverBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(229, 72, 77) : Color.FromArgb(182, 28, 39);
+        internal static Color DestructiveButtonPressedBackColor => SystemInformation.HighContrast ? SystemColors.Highlight : IsDark ? Color.FromArgb(196, 43, 49) : Color.FromArgb(154, 22, 32);
+        internal static Color DestructiveButtonBorderColor => SystemInformation.HighContrast ? SystemColors.HighlightText : IsDark ? Color.FromArgb(234, 88, 92) : Color.FromArgb(207, 34, 46);
         internal static Color DestructiveButtonForeColor => SystemInformation.HighContrast ? SystemColors.HighlightText : Color.White;
-        internal static Color SuccessTextColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(124, 217, 146) : Color.FromArgb(20, 108, 56);
-        internal static Color WarningTextColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(138, 83, 0);
-        internal static Color ErrorTextColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(247, 138, 138) : Color.FromArgb(180, 35, 24);
-        internal static Color SuccessBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? Color.FromArgb(26, 54, 36) : Color.FromArgb(230, 246, 236);
-        internal static Color WarningBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? Color.FromArgb(62, 48, 22) : Color.FromArgb(255, 244, 206);
-        internal static Color ErrorBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? Color.FromArgb(68, 30, 34) : Color.FromArgb(253, 235, 236);
+
+        // Theme-Aware Semantic Status & Badge Tokens
+        internal static Color SuccessTextColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(86, 211, 100) : Color.FromArgb(21, 115, 71);
+        internal static Color WarningTextColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(227, 179, 65) : Color.FromArgb(154, 103, 0);
+        internal static Color ErrorTextColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(248, 113, 113) : Color.FromArgb(207, 34, 46);
+        internal static Color InfoTextColor => AccentColor;
+        internal static Color SuccessBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? Color.FromArgb(22, 51, 35) : Color.FromArgb(231, 246, 236);
+        internal static Color WarningBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? Color.FromArgb(59, 44, 18) : Color.FromArgb(255, 246, 224);
+        internal static Color ErrorBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? Color.FromArgb(61, 26, 30) : Color.FromArgb(253, 236, 236);
+        internal static Color InfoBackColor => SelectionBackColor;
+
+        // Theme-Aware DataGrid Tokens
+        internal static Color GridBackColor => SurfaceBackColor;
+        internal static Color GridAlternatingRowBackColor => SystemInformation.HighContrast ? SystemColors.Window : IsDark ? Surface : LightSurface;
+        internal static Color GridHeaderBackColor => SubtleBackColor;
+        internal static Color GridHeaderForeColor => TextSecondaryColor;
+        internal static Color GridLineColor => DividerColor;
+
+        // Theme-Aware Scintilla Syntax Tokens
+        internal static Color CodeKeywordColor => SystemInformation.HighContrast ? SystemColors.HotTrack : IsDark ? Accent : LightAccent;
+        internal static Color CodeFunctionColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(194, 151, 255) : Color.FromArgb(111, 66, 193);
+        internal static Color CodeCommentColor => SystemInformation.HighContrast ? SystemColors.GrayText : IsDark ? Color.FromArgb(126, 231, 135) : Color.FromArgb(34, 134, 58);
+        internal static Color CodeStringColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(242, 184, 128) : Color.FromArgb(179, 89, 0);
+        internal static Color CodeNumberColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(121, 192, 255) : Color.FromArgb(14, 116, 144);
+        internal static Color CodeTableColor => SystemInformation.HighContrast ? SystemColors.WindowText : IsDark ? Color.FromArgb(86, 212, 196) : Color.FromArgb(15, 118, 110);
+
+        // Theme-Aware Diagram / Lineage Tokens
+        internal static Color DiagramCanvasBackColor => CanvasBackColor;
+        internal static Color DiagramNodeBackColor => SurfaceBackColor;
+        internal static Color DiagramNodeHeaderBackColor => SubtleBackColor;
+        internal static Color DiagramNodeBorderColor => ControlBorderColor;
+        internal static Color DiagramEdgeColor => StrongBorderColor;
+        internal static Color DiagramActiveEdgeColor => AccentColor;
+
         internal static readonly SolidBrush SelectionBrush = new SolidBrush(Selection);
         internal static readonly SolidBrush RaisedBrush = new SolidBrush(Raised);
         internal static readonly Pen BorderPen = new Pen(Border);
         internal static readonly Pen AccentPen = new Pen(Accent);
         internal static readonly SolidBrush CodeText = new SolidBrush(Text);
         internal static readonly SolidBrush CodeKeyword = new SolidBrush(Accent);
-        internal static readonly SolidBrush CodeComment = new SolidBrush(Color.FromArgb(145, 198, 153));
-        internal static readonly SolidBrush CodeLiteral = new SolidBrush(Color.FromArgb(241, 181, 141));
-        internal static readonly SolidBrush CodeType = new SolidBrush(Color.FromArgb(130, 210, 200));
-        internal static readonly SolidBrush CodePunctuation = new SolidBrush(Muted);
+        internal static readonly SolidBrush CodeComment = new SolidBrush(Color.FromArgb(126, 231, 135));
+        internal static readonly SolidBrush CodeLiteral = new SolidBrush(Color.FromArgb(242, 184, 128));
+        internal static readonly SolidBrush CodeType = new SolidBrush(Color.FromArgb(86, 212, 196));
+        internal static readonly SolidBrush CodePunctuation = new SolidBrush(SecondaryDark);
         internal static bool IsDark => Preferences.Current.UseDarkTheme && !SystemInformation.HighContrast;
 
         private static readonly ConditionalWeakTable<Form, ThemeState> Themes = new ConditionalWeakTable<Form, ThemeState>();
@@ -122,12 +211,151 @@ namespace TabularEditor.UI
 
         internal static void ApplyContextMenu(ToolStripDropDown menu)
         {
+            if (menu == null || menu.IsDisposed) return;
             var dark = IsDark;
             menu.Renderer = dark ? Renderer : LightMenuRenderer;
-            menu.BackColor = dark ? Surface : SystemColors.Menu;
-            menu.ForeColor = dark ? Text : SystemColors.MenuText;
+            menu.BackColor = ElevatedBackColor;
+            menu.ForeColor = TextPrimaryColor;
             foreach (var item in menu.Items.OfType<ToolStripDropDownItem>())
                 if (item.HasDropDownItems) ApplyContextMenu(item.DropDown);
+        }
+
+        internal static Font CreateUiFont(float sizePt = 9f, FontStyle style = FontStyle.Regular)
+        {
+            var preferred = new Font("Segoe UI", sizePt, style);
+            return preferred;
+        }
+
+        internal static Font CreateCodeFont(float sizePt = 9.5f, FontStyle style = FontStyle.Regular)
+        {
+            var font = new Font("Cascadia Code", sizePt, style);
+            if (string.Equals(font.Name, "Cascadia Code", StringComparison.OrdinalIgnoreCase)) return font;
+            font.Dispose();
+            return new Font("Consolas", sizePt, style);
+        }
+
+        /// <summary>
+        /// Styles a modal dialog bottom footer bar with subtle surface fill and a 1px top hairline.
+        /// Safe to call repeatedly on theme changes.
+        /// </summary>
+        internal static void ApplyDialogFooter(Panel footer)
+        {
+            if (footer == null || footer.IsDisposed) return;
+            footer.BackColor = SubtleBackColor;
+            footer.ForeColor = TextPrimaryColor;
+            footer.Paint -= PaintDialogFooterTopBorder;
+            footer.Paint += PaintDialogFooterTopBorder;
+            footer.Invalidate();
+        }
+
+        private static void PaintDialogFooterTopBorder(object sender, PaintEventArgs e)
+        {
+            var panel = (Control)sender;
+            using (var pen = new Pen(DividerColor))
+                e.Graphics.DrawLine(pen, 0, 0, panel.Width, 0);
+        }
+
+        internal static void GetStatusColors(StatusTone tone, out Color backColor, out Color foreColor)
+        {
+            switch (tone)
+            {
+                case StatusTone.Success:
+                    backColor = SuccessBackColor;
+                    foreColor = SuccessTextColor;
+                    break;
+                case StatusTone.Warning:
+                    backColor = WarningBackColor;
+                    foreColor = WarningTextColor;
+                    break;
+                case StatusTone.Error:
+                    backColor = ErrorBackColor;
+                    foreColor = ErrorTextColor;
+                    break;
+                case StatusTone.Info:
+                    backColor = InfoBackColor;
+                    foreColor = InfoTextColor;
+                    break;
+                default:
+                    backColor = SubtleBackColor;
+                    foreColor = TextSecondaryColor;
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Paints a crisp 4px-radius semantic status badge (e.g., Completed, Failed, In Progress)
+        /// inside the given cell/container bounds.
+        /// </summary>
+        internal static void DrawStatusBadge(Graphics graphics, Rectangle bounds, string text, Font font, StatusTone tone)
+        {
+            if (graphics == null || string.IsNullOrEmpty(text) || bounds.Width <= 4 || bounds.Height <= 4) return;
+            GetStatusColors(tone, out var bg, out var fg);
+            var textSize = TextRenderer.MeasureText(graphics, text, font, new Size(Math.Max(1, bounds.Width - 8), bounds.Height),
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            var pillW = Math.Min(bounds.Width - 4, textSize.Width + 14);
+            var pillH = Math.Min(bounds.Height - 4, Math.Max(18, textSize.Height + 4));
+            var pillRect = new Rectangle(bounds.X + 4, bounds.Y + (bounds.Height - pillH) / 2, Math.Max(1, pillW), Math.Max(1, pillH));
+
+            var prev = graphics.SmoothingMode;
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            try
+            {
+                using (var path = CreateRoundedRect(pillRect, CornerRadiusSmall))
+                {
+                    using (var brush = new SolidBrush(bg))
+                        graphics.FillPath(brush, path);
+                    if (SystemInformation.HighContrast)
+                        using (var pen = new Pen(SystemColors.WindowText))
+                            graphics.DrawPath(pen, path);
+                }
+            }
+            finally
+            {
+                graphics.SmoothingMode = prev;
+            }
+
+            TextRenderer.DrawText(graphics, text, font, pillRect, fg,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        /// <summary>
+        /// Paints a subtle ghost/pill action button inside a DataGridView cell or inline bar
+        /// (replaces heavy Win32 boxed DataGridViewButtonCell borders).
+        /// </summary>
+        internal static void DrawSubtlePillButton(Graphics graphics, Rectangle bounds, string text, Font font, bool hovered, bool pressed = false)
+        {
+            if (graphics == null || bounds.Width <= 6 || bounds.Height <= 6) return;
+            var pillRect = new Rectangle(bounds.X + 4, bounds.Y + 3, Math.Max(1, bounds.Width - 9), Math.Max(1, bounds.Height - 7));
+            var fill = pressed ? SelectionBackColor : hovered ? HoverBackColor : Color.Transparent;
+            var border = pressed || hovered ? ControlBorderColor : DividerColor;
+            var fg = pressed || hovered ? AccentColor : TextSecondaryColor;
+            if (SystemInformation.HighContrast)
+            {
+                fill = pressed || hovered ? SystemColors.Highlight : SystemColors.Control;
+                border = SystemColors.WindowText;
+                fg = pressed || hovered ? SystemColors.HighlightText : SystemColors.ControlText;
+            }
+
+            var prev = graphics.SmoothingMode;
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            try
+            {
+                using (var path = CreateRoundedRect(pillRect, CornerRadiusSmall))
+                {
+                    if (fill != Color.Transparent)
+                        using (var brush = new SolidBrush(fill))
+                            graphics.FillPath(brush, path);
+                    using (var pen = new Pen(border))
+                        graphics.DrawPath(pen, path);
+                }
+            }
+            finally
+            {
+                graphics.SmoothingMode = prev;
+            }
+
+            TextRenderer.DrawText(graphics, text ?? string.Empty, font, pillRect, fg,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
         private static void UpdateTitleBar(object sender, EventArgs e)
@@ -137,7 +365,7 @@ namespace TabularEditor.UI
             if (!form.IsHandleCreated) return;
             var mode = IsDark ? 1 : 0;
             DwmSetWindowAttribute(form.Handle, immersiveDarkMode, ref mode, sizeof(int));
-            var caption = IsDark ? ColorTranslator.ToWin32(Surface) : -1;
+            var caption = IsDark ? ColorTranslator.ToWin32(CanvasDark) : -1;
             var text = IsDark ? ColorTranslator.ToWin32(Text) : -1;
             DwmSetWindowAttribute(form.Handle, captionColor, ref caption, sizeof(int));
             DwmSetWindowAttribute(form.Handle, textColor, ref text, sizeof(int));
@@ -244,8 +472,11 @@ namespace TabularEditor.UI
                     restore.Add(() => tabPage.UseVisualStyleBackColor = original);
                 }
 
-                var back = control is TextBoxBase || control is ComboBox || control is ListBox ||
-                    control is ListView || control is TreeView || control is Aga.Controls.Tree.TreeViewAdv ? Window : Surface;
+                var back = control is TextBoxBase || control is ComboBox ? InputDark
+                    : control is ListBox || control is ListView || control is TreeView || control is Aga.Controls.Tree.TreeViewAdv ? Window
+                    : control is MenuStrip || control is StatusStrip ? CanvasDark
+                    : control is ToolStripDropDown ? Raised
+                    : Surface;
                 if (control.Parent is DataGridView || control.Parent?.Parent is DataGridView)
                     back = Window;
                 Set(control.BackColor, value => control.BackColor = value, back);
@@ -269,13 +500,13 @@ namespace TabularEditor.UI
                     Set(properties.ViewBackColor, value => properties.ViewBackColor = value, Window);
                     Set(properties.ViewForeColor, value => properties.ViewForeColor = value, Text);
                     Set(properties.ViewBorderColor, value => properties.ViewBorderColor = value, Window);
-                    Set(properties.LineColor, value => properties.LineColor = value, Color.FromArgb(32, 37, 44));
+                    Set(properties.LineColor, value => properties.LineColor = value, Border);
                     Set(properties.CategorySplitterColor, value => properties.CategorySplitterColor = value, Surface);
                     Set(properties.CategoryForeColor, value => properties.CategoryForeColor = value, Accent);
                     Set(properties.HelpBackColor, value => properties.HelpBackColor = value, Surface);
-                    Set(properties.HelpForeColor, value => properties.HelpForeColor = value, Muted);
+                    Set(properties.HelpForeColor, value => properties.HelpForeColor = value, SecondaryDark);
                     Set(properties.HelpBorderColor, value => properties.HelpBorderColor = value, Border);
-                    Set(properties.CommandsBackColor, value => properties.CommandsBackColor = value, Raised);
+                    Set(properties.CommandsBackColor, value => properties.CommandsBackColor = value, Surface);
                     Set(properties.CommandsForeColor, value => properties.CommandsForeColor = value, Text);
                     Set(properties.CommandsLinkColor, value => properties.CommandsLinkColor = value, Accent);
                     Set(properties.CommandsActiveLinkColor, value => properties.CommandsActiveLinkColor = value, Accent);
@@ -292,8 +523,8 @@ namespace TabularEditor.UI
                     Set(grid.EnableHeadersVisualStyles, value => grid.EnableHeadersVisualStyles = value, false);
                     StyleGridCells(grid.DefaultCellStyle, Window);
                     StyleGridCells(grid.AlternatingRowsDefaultCellStyle, Surface);
-                    StyleGridCells(grid.ColumnHeadersDefaultCellStyle, Raised);
-                    StyleGridCells(grid.RowHeadersDefaultCellStyle, Raised);
+                    StyleGridCells(grid.ColumnHeadersDefaultCellStyle, Surface);
+                    StyleGridCells(grid.RowHeadersDefaultCellStyle, Surface);
                 }
                 else if (control is ScintillaCodeEditor editor)
                 {
@@ -445,19 +676,18 @@ namespace TabularEditor.UI
             var tabs = (TabControl)sender;
             if (e.Index < 0 || e.Index >= tabs.TabCount) return;
             DrawTab(e.Graphics, tabs, e.Index, e.Bounds);
-            e.DrawFocusRectangle();
         }
 
         internal static void DrawTab(Graphics graphics, TabControl tabs, int index, Rectangle bounds)
         {
             var selected = index == tabs.SelectedIndex;
-            using (var background = new SolidBrush(selected ? Raised : Surface))
+            using (var background = new SolidBrush(selected ? Window : Surface))
                 graphics.FillRectangle(background, bounds);
             if (selected)
                 using (var brush = new SolidBrush(Accent))
                     graphics.FillRectangle(brush, bounds.Left, bounds.Bottom - 2, bounds.Width, 2);
-            TextRenderer.DrawText(graphics, tabs.TabPages[index].Text, tabs.Font, bounds, selected ? Text : Muted,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(graphics, tabs.TabPages[index].Text, tabs.Font, bounds, selected ? Text : SecondaryDark,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
         private static void DrawComboItem(object sender, DrawItemEventArgs e)
@@ -643,32 +873,39 @@ namespace TabularEditor.UI
             protected override Color HoverFill => SystemInformation.HighContrast ? SystemColors.Highlight : LightHover;
             protected override Color PressedFill => SystemInformation.HighContrast ? SystemColors.Highlight : LightSelection;
             protected override Color CheckedFill => SystemInformation.HighContrast ? SystemColors.Highlight : LightSelection;
-            protected override Color HoverBorder => SystemInformation.HighContrast ? SystemColors.HighlightText : Color.FromArgb(204, 214, 226);
+            protected override Color HoverBorder => SystemInformation.HighContrast ? SystemColors.HighlightText : ControlBorderLight;
             protected override Color CheckedBorder => SystemInformation.HighContrast ? SystemColors.HighlightText : Color.FromArgb(166, 198, 232);
             protected override Color StripBorder => SystemInformation.HighContrast ? SystemColors.ControlDark : LightBorder;
             protected override Color SeparatorColor => SystemInformation.HighContrast ? SystemColors.ControlDark : LightBorder;
-            protected override Color CheckGlyphColor => SystemColors.ControlText;
+            protected override Color CheckGlyphColor => SystemInformation.HighContrast ? SystemColors.HighlightText : TextPrimaryLight;
+
+            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+            {
+                if (!SystemInformation.HighContrast && e.TextColor == SystemColors.ControlText)
+                    e.TextColor = e.Item.Enabled ? TextPrimaryLight : TextDisabledLight;
+                base.OnRenderItemText(e);
+            }
         }
 
         private sealed class LightColors : ProfessionalColorTable
         {
-            public override Color ToolStripGradientBegin => LightSurface;
-            public override Color ToolStripGradientMiddle => LightSurface;
-            public override Color ToolStripGradientEnd => LightSurface;
+            public override Color ToolStripGradientBegin => SubtleLight;
+            public override Color ToolStripGradientMiddle => SubtleLight;
+            public override Color ToolStripGradientEnd => SubtleLight;
             public override Color MenuStripGradientBegin => LightSurface;
             public override Color MenuStripGradientEnd => LightSurface;
             public override Color StatusStripGradientBegin => LightSurface;
             public override Color StatusStripGradientEnd => LightSurface;
-            public override Color ToolStripDropDownBackground => SystemColors.Window;
-            public override Color ImageMarginGradientBegin => SystemColors.Window;
-            public override Color ImageMarginGradientMiddle => SystemColors.Window;
-            public override Color ImageMarginGradientEnd => SystemColors.Window;
-            public override Color MenuBorder => LightBorder;
+            public override Color ToolStripDropDownBackground => SurfaceLight;
+            public override Color ImageMarginGradientBegin => SurfaceLight;
+            public override Color ImageMarginGradientMiddle => SurfaceLight;
+            public override Color ImageMarginGradientEnd => SurfaceLight;
+            public override Color MenuBorder => ControlBorderLight;
             public override Color ToolStripBorder => LightBorder;
             public override Color SeparatorDark => LightBorder;
-            public override Color SeparatorLight => LightSurface;
+            public override Color SeparatorLight => SubtleLight;
             public override Color MenuItemSelected => LightHover;
-            public override Color MenuItemBorder => LightBorder;
+            public override Color MenuItemBorder => Color.Transparent;
             public override Color MenuItemSelectedGradientBegin => LightHover;
             public override Color MenuItemSelectedGradientEnd => LightHover;
             public override Color MenuItemPressedGradientBegin => LightSelection;
@@ -681,7 +918,7 @@ namespace TabularEditor.UI
             public override Color ButtonSelectedGradientBegin => LightHover;
             public override Color ButtonSelectedGradientMiddle => LightHover;
             public override Color ButtonSelectedGradientEnd => LightHover;
-            public override Color ButtonSelectedBorder => Color.FromArgb(204, 214, 226);
+            public override Color ButtonSelectedBorder => ControlBorderLight;
             public override Color ButtonPressedGradientBegin => LightSelection;
             public override Color ButtonPressedGradientMiddle => LightSelection;
             public override Color ButtonPressedGradientEnd => LightSelection;
@@ -693,11 +930,11 @@ namespace TabularEditor.UI
 
             public DarkRenderer() : base(new DarkColors()) { }
 
-            protected override Color HoverFill => Raised;
+            protected override Color HoverFill => HoverDark;
             protected override Color PressedFill => Selection;
             protected override Color CheckedFill => Selection;
-            protected override Color HoverBorder => Border;
-            protected override Color CheckedBorder => Color.FromArgb(88, 128, 170);
+            protected override Color HoverBorder => ControlBorderDark;
+            protected override Color CheckedBorder => Color.FromArgb(62, 102, 146);
             protected override Color StripBorder => Border;
             protected override Color SeparatorColor => Border;
             protected override Color CheckGlyphColor => Text;
@@ -757,36 +994,36 @@ namespace TabularEditor.UI
             public override Color ToolStripGradientBegin => Surface;
             public override Color ToolStripGradientMiddle => Surface;
             public override Color ToolStripGradientEnd => Surface;
-            public override Color MenuStripGradientBegin => Surface;
-            public override Color MenuStripGradientEnd => Surface;
-            public override Color StatusStripGradientBegin => Surface;
-            public override Color StatusStripGradientEnd => Surface;
-            public override Color ToolStripDropDownBackground => Surface;
-            public override Color ImageMarginGradientBegin => Surface;
-            public override Color ImageMarginGradientMiddle => Surface;
-            public override Color ImageMarginGradientEnd => Surface;
-            public override Color MenuBorder => Border;
+            public override Color MenuStripGradientBegin => CanvasDark;
+            public override Color MenuStripGradientEnd => CanvasDark;
+            public override Color StatusStripGradientBegin => CanvasDark;
+            public override Color StatusStripGradientEnd => CanvasDark;
+            public override Color ToolStripDropDownBackground => Raised;
+            public override Color ImageMarginGradientBegin => Raised;
+            public override Color ImageMarginGradientMiddle => Raised;
+            public override Color ImageMarginGradientEnd => Raised;
+            public override Color MenuBorder => ControlBorderDark;
             public override Color ToolStripBorder => Border;
-            public override Color OverflowButtonGradientBegin => Raised;
-            public override Color OverflowButtonGradientMiddle => Raised;
-            public override Color OverflowButtonGradientEnd => Raised;
+            public override Color OverflowButtonGradientBegin => HoverDark;
+            public override Color OverflowButtonGradientMiddle => HoverDark;
+            public override Color OverflowButtonGradientEnd => HoverDark;
             public override Color SeparatorDark => Border;
             public override Color SeparatorLight => Surface;
-            public override Color MenuItemSelected => Raised;
-            public override Color MenuItemBorder => Border;
-            public override Color MenuItemSelectedGradientBegin => Raised;
-            public override Color MenuItemSelectedGradientEnd => Raised;
+            public override Color MenuItemSelected => HoverDark;
+            public override Color MenuItemBorder => Color.Transparent;
+            public override Color MenuItemSelectedGradientBegin => HoverDark;
+            public override Color MenuItemSelectedGradientEnd => HoverDark;
             public override Color MenuItemPressedGradientBegin => Selection;
             public override Color MenuItemPressedGradientMiddle => Selection;
             public override Color MenuItemPressedGradientEnd => Selection;
             public override Color ButtonCheckedGradientBegin => Selection;
             public override Color ButtonCheckedGradientMiddle => Selection;
             public override Color ButtonCheckedGradientEnd => Selection;
-            public override Color ButtonCheckedHighlightBorder => Border;
-            public override Color ButtonSelectedGradientBegin => Raised;
-            public override Color ButtonSelectedGradientMiddle => Raised;
-            public override Color ButtonSelectedGradientEnd => Raised;
-            public override Color ButtonSelectedBorder => Border;
+            public override Color ButtonCheckedHighlightBorder => ControlBorderDark;
+            public override Color ButtonSelectedGradientBegin => HoverDark;
+            public override Color ButtonSelectedGradientMiddle => HoverDark;
+            public override Color ButtonSelectedGradientEnd => HoverDark;
+            public override Color ButtonSelectedBorder => ControlBorderDark;
             public override Color ButtonPressedGradientBegin => Selection;
             public override Color ButtonPressedGradientMiddle => Selection;
             public override Color ButtonPressedGradientEnd => Selection;
@@ -844,7 +1081,7 @@ namespace TabularEditor.UI
         {
             editorTabStyle = true;
             var scale = DeviceDpi / 96.0;
-            ItemSize = new Size(0, (int)Math.Round(32 * scale));
+            ItemSize = new Size(0, (int)Math.Round(AppTheme.TopTabBarHeight * scale));
             Padding = new Point((int)Math.Round(14 * scale), (int)Math.Round(5 * scale));
             DrawDarkBackground = drawDarkBackground;
         }
@@ -854,8 +1091,8 @@ namespace TabularEditor.UI
             editorTabStyle = true;
             AllowTabReordering = false;
             var scale = DeviceDpi / 96.0;
-            ItemSize = new Size(0, (int)Math.Round(32 * scale));
-            Padding = new Point((int)Math.Round(14 * scale), (int)Math.Round(5 * scale));
+            ItemSize = new Size(0, (int)Math.Round(AppTheme.SubTabBarHeight * scale));
+            Padding = new Point((int)Math.Round(12 * scale), (int)Math.Round(4 * scale));
             DrawDarkBackground = drawDarkBackground;
         }
 
@@ -1125,7 +1362,7 @@ namespace TabularEditor.UI
 
         protected override void OnPaintBackground(PaintEventArgs e)
         {
-            if (editorTabStyle) e.Graphics.Clear(DaxQueryTabs.TabBackColor(false));
+            if (editorTabStyle) e.Graphics.Clear(AppTheme.SubtleBackColor);
             else if (drawDarkBackground) e.Graphics.Clear(AppTheme.Surface);
             else base.OnPaintBackground(e);
         }
@@ -1134,55 +1371,66 @@ namespace TabularEditor.UI
         {
             if (editorTabStyle)
             {
-                var dark = AppTheme.IsDark;
                 var highContrast = SystemInformation.HighContrast;
                 var stripBottom = TabCount > 0 ? GetTabRect(0).Bottom : DisplayRectangle.Top;
                 using (var borderPen = new Pen(AppTheme.DividerColor))
                     e.Graphics.DrawLine(borderPen, 0, stripBottom - 1, Width, stripBottom - 1);
 
-                using (var separator = new Pen(DaxQueryTabs.TabSeparatorColor))
-                    for (var i = 0; i < TabCount; i++)
+                for (var i = 0; i < TabCount; i++)
+                {
+                    var bounds = GetTabRect(i);
+                    var tabBounds = new Rectangle(bounds.X, 0, bounds.Width, stripBottom);
+                    var selected = i == SelectedIndex;
+                    var hovered = !selected && i == hoveredTabIndex;
+                    var fill = highContrast
+                        ? (selected ? SystemColors.Window : hovered ? SystemColors.Highlight : SystemColors.Control)
+                        : selected
+                            ? AppTheme.SurfaceBackColor
+                            : hovered
+                                ? AppTheme.HoverBackColor
+                                : AppTheme.SubtleBackColor;
+                    var fillBounds = new Rectangle(tabBounds.X, tabBounds.Y, tabBounds.Width, Math.Max(0, tabBounds.Height - (selected ? 0 : 1)));
+                    using (var background = new SolidBrush(fill))
+                        e.Graphics.FillRectangle(background, fillBounds);
+
+                    if (selected)
                     {
-                        var bounds = GetTabRect(i);
-                        var tabBounds = new Rectangle(bounds.X, 0, bounds.Width, stripBottom);
-                        var selected = i == SelectedIndex;
-                        var hovered = !selected && i == hoveredTabIndex;
-                        var fill = highContrast
-                            ? (selected ? SystemColors.Window : hovered ? SystemColors.Highlight : SystemColors.Control)
-                            : selected
-                                ? (dark ? AppTheme.Window : SystemColors.Window)
-                                : hovered
-                                    ? (dark ? AppTheme.Raised : AppTheme.LightHover)
-                                    : DaxQueryTabs.TabBackColor(false);
-                        var fillBounds = new Rectangle(tabBounds.X, tabBounds.Y, tabBounds.Width, Math.Max(0, tabBounds.Height - (selected ? 0 : 1)));
-                        using (var background = new SolidBrush(fill))
-                            e.Graphics.FillRectangle(background, fillBounds);
-
-                        if (selected)
-                        {
-                            using (var accent = new SolidBrush(AppTheme.AccentColor))
-                                e.Graphics.FillRectangle(accent, tabBounds.Left, tabBounds.Bottom - 2, tabBounds.Width, 2);
-                        }
-
-                        var textColor = highContrast
-                            ? (hovered ? SystemColors.HighlightText : selected ? SystemColors.WindowText : SystemColors.ControlText)
-                            : selected || hovered
-                                ? (dark ? AppTheme.Text : SystemColors.ControlText)
-                                : (dark ? AppTheme.Muted : AppTheme.LightMuted);
-                        TextRenderer.DrawText(e.Graphics, TabPages[i].Text, Font, tabBounds, textColor,
-                            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                            TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-
-                        if (selected && Focused && ShowFocusCues)
-                        {
-                            var focusRect = Rectangle.Inflate(tabBounds, -3, -4);
-                            if (focusRect.Width > 2 && focusRect.Height > 2)
-                                ControlPaint.DrawFocusRectangle(e.Graphics, focusRect, textColor, fill);
-                        }
-
-                        if (!selected && i + 1 != SelectedIndex)
-                            e.Graphics.DrawLine(separator, tabBounds.Right - 1, tabBounds.Top + 7, tabBounds.Right - 1, tabBounds.Bottom - 8);
+                        using (var accent = new SolidBrush(AppTheme.AccentColor))
+                            e.Graphics.FillRectangle(accent, tabBounds.Left, tabBounds.Bottom - 2, tabBounds.Width, 2);
                     }
+
+                    var textColor = highContrast
+                        ? (hovered ? SystemColors.HighlightText : selected ? SystemColors.WindowText : SystemColors.ControlText)
+                        : selected
+                            ? AppTheme.TextPrimaryColor
+                            : hovered
+                                ? AppTheme.TextPrimaryColor
+                                : AppTheme.TextSecondaryColor;
+                    TextRenderer.DrawText(e.Graphics, TabPages[i].Text, Font, tabBounds, textColor,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                        TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+
+                    // Clean keyboard focus ring without Win32 dotted focus rectangles
+                    if (selected && Focused && ShowFocusCues)
+                    {
+                        var focusRect = new Rectangle(tabBounds.Left + 2, tabBounds.Top + 2, Math.Max(1, tabBounds.Width - 5), Math.Max(1, tabBounds.Height - 6));
+                        if (focusRect.Width > 4 && focusRect.Height > 4)
+                        {
+                            var prev = e.Graphics.SmoothingMode;
+                            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                            try
+                            {
+                                using (var path = AppTheme.CreateRoundedRect(focusRect, AppTheme.CornerRadiusSmall))
+                                using (var focusPen = new Pen(AppTheme.FocusBorderColor, 1.25f))
+                                    e.Graphics.DrawPath(focusPen, path);
+                            }
+                            finally
+                            {
+                                e.Graphics.SmoothingMode = prev;
+                            }
+                        }
+                    }
+                }
                 if (dragging && dropInsertIndex >= 0 && TabCount > 0)
                 {
                     var refBounds = dropInsertIndex < TabCount
@@ -1205,9 +1453,10 @@ namespace TabularEditor.UI
                 AppTheme.DrawTab(e.Graphics, this, i, rect);
                 if (i == SelectedIndex && Focused && ShowFocusCues)
                 {
-                    var focusRect = Rectangle.Inflate(rect, -3, -3);
-                    if (focusRect.Width > 2 && focusRect.Height > 2)
-                        ControlPaint.DrawFocusRectangle(e.Graphics, focusRect, AppTheme.Text, AppTheme.Raised);
+                    var focusRect = new Rectangle(rect.Left + 2, rect.Top + 2, Math.Max(1, rect.Width - 5), Math.Max(1, rect.Height - 5));
+                    if (focusRect.Width > 4 && focusRect.Height > 4)
+                        using (var focusPen = new Pen(AppTheme.FocusBorderColor, 1f))
+                            e.Graphics.DrawRectangle(focusPen, focusRect);
                 }
             }
         }

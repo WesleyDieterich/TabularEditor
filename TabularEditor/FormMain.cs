@@ -301,16 +301,45 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             workspaceTabs.ApplyTheme();
             powerBiBrowser?.ApplyTheme();
             txtFilter.ApplyTheme();
+            propertyGrid1.ApplyTheme();
+            (tvModel as ModernTreeViewAdv)?.ApplyTheme();
+
+            if (!SystemInformation.HighContrast)
+            {
+                BackColor = AppTheme.CanvasBackColor;
+                menuStrip1.BackColor = AppTheme.CanvasBackColor;
+                toolStrip2.BackColor = AppTheme.SubtleBackColor;
+                toolModelSearch.BackColor = AppTheme.SubtleBackColor;
+                toolStrip3.BackColor = AppTheme.SubtleBackColor;
+                toolStrip4.BackColor = AppTheme.SubtleBackColor;
+                toolPropertiesPane.BackColor = AppTheme.SubtleBackColor;
+                statusStrip1.BackColor = AppTheme.CanvasBackColor;
+
+                lblModelPane.BackColor = AppTheme.SubtleBackColor;
+                lblModelPane.ForeColor = AppTheme.TextPrimaryColor;
+                lblPropertiesPane.ForeColor = AppTheme.TextPrimaryColor;
+                lblPropertyObject.BackColor = AppTheme.SurfaceBackColor;
+                lblPropertyObject.ForeColor = AppTheme.TextPrimaryColor;
+                lblPropertyContext.BackColor = AppTheme.SurfaceBackColor;
+                lblPropertyContext.ForeColor = AppTheme.TextMutedColor;
+                splitContainer1.BackColor = AppTheme.CanvasBackColor;
+                splitContainer2.BackColor = AppTheme.CanvasBackColor;
+            }
+
             ApplyModernIcons();
             var statusColor = SystemInformation.HighContrast
                 ? Color.Empty
-                : (AppTheme.IsDark ? AppTheme.Muted : AppTheme.LightMuted);
+                : AppTheme.TextMutedColor;
             foreach (ToolStripItem item in statusStrip1.Items)
                 item.ForeColor = statusColor;
             splitContainer1.Invalidate();
             splitContainer2.Invalidate();
             lblModelPane.Invalidate();
+            lblPropertyObject.Invalidate();
             lblPropertyContext.Invalidate();
+            subTabsQueriesData?.Invalidate();
+            subTabsModel?.Invalidate();
+            subTabsFabric?.Invalidate();
         }
 
         internal int ToolbarIconSize => Math.Max(18, (int)Math.Round(18 * DeviceDpi / 96.0));
@@ -642,7 +671,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             if (btnUpdateAvailable != null)
             {
                 btnUpdateAvailable.Image = ModernIcons.Get(IconKind.Update, iconSize);
-                btnUpdateAvailable.ForeColor = AppTheme.IsDark ? Color.FromArgb(118, 212, 132) : Color.FromArgb(16, 124, 16);
+                btnUpdateAvailable.ForeColor = AppTheme.SuccessTextColor;
             }
 
             tvModel.Invalidate();
@@ -1082,9 +1111,9 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private void StyleWorkspace()
         {
-            var workspaceFont = CreateWorkspaceFont("Segoe UI Variable Text", "Segoe UI", 9.5f);
+            var workspaceFont = CreateWorkspaceFont("Segoe UI Variable Text", "Segoe UI", 9.25f);
             var paneTitleFont = new Font(workspaceFont, FontStyle.Bold);
-            var codeFont = CreateWorkspaceFont("Cascadia Mono", "Consolas", 9.75f);
+            var codeFont = CreateWorkspaceFont("Cascadia Code", "Consolas", 9.5f);
             Font = workspaceFont;
             tvModel.Font = workspaceFont;
             txtExpression.Font = codeFont;
@@ -1098,27 +1127,28 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                 strip.Font = workspaceFont;
             }
 
-            menuStrip1.Padding = new Padding(8, 4, 8, 4);
-            statusStrip1.Padding = new Padding(12, 4, 12, 4);
+            var scale = DeviceDpi / 96.0;
+            menuStrip1.Padding = new Padding(8, 3, 8, 3);
+            statusStrip1.Padding = new Padding(10, 3, 10, 3);
 
             lblModelPane.Text = "Model Explorer";
             lblModelPane.Font = paneTitleFont;
-            lblModelPane.Height = (int)Math.Round(32 * DeviceDpi / 96.0);
+            lblModelPane.Height = (int)Math.Round(AppTheme.TopTabBarHeight * scale);
             lblModelPane.Padding = new Padding(12, 0, 8, 0);
             lblModelPane.Paint += PaintBottomDivider;
 
             toolPropertiesPane.AutoSize = false;
-            toolPropertiesPane.Height = (int)Math.Round(32 * DeviceDpi / 96.0);
+            toolPropertiesPane.Height = (int)Math.Round(AppTheme.TopTabBarHeight * scale);
             toolPropertiesPane.Padding = new Padding(10, 3, 10, 3);
             tabCodeEditors.HandleCreated += (sender, args) => SyncPaneHeaderHeights();
             tabCodeEditors.Layout += (sender, args) => SyncPaneHeaderHeights();
 
             lblPropertiesPane.Font = paneTitleFont;
             lblPropertyObject.Font = paneTitleFont;
-            lblPropertyObject.Height = (int)Math.Round(32 * DeviceDpi / 96.0);
-            lblPropertyObject.Padding = new Padding(12, 8, 12, 2);
-            lblPropertyContext.Height = (int)Math.Round(26 * DeviceDpi / 96.0);
-            lblPropertyContext.Padding = new Padding(12, 0, 12, 7);
+            lblPropertyObject.Height = (int)Math.Round(30 * scale);
+            lblPropertyObject.Padding = new Padding(12, 7, 12, 1);
+            lblPropertyContext.Height = (int)Math.Round(24 * scale);
+            lblPropertyContext.Padding = new Padding(12, 0, 12, 6);
             lblPropertyContext.Paint += PaintBottomDivider;
 
             Disposed += (sender, args) =>
@@ -1129,8 +1159,8 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             };
 
             tvModel.BorderStyle = BorderStyle.None;
-            tvModel.RowHeight = Math.Max(tvModel.RowHeight, (int)Math.Round(26 * DeviceDpi / 96.0));
-            lblModelPane.BackColor = AppTheme.LightSurface;
+            tvModel.RowHeight = Math.Max(tvModel.RowHeight, (int)Math.Round(AppTheme.RowHeight * scale));
+            lblModelPane.BackColor = AppTheme.SubtleBackColor;
             StyleSplitter(splitContainer1);
             StyleSplitter(splitContainer2);
             txtExpression.BorderStyle = BorderStyle.None;
@@ -1159,14 +1189,14 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
         private static void StyleSplitter(SplitContainer splitter)
         {
             splitter.SplitterWidth = 3;
-            splitter.BackColor = AppTheme.LightSurface;
+            splitter.BackColor = AppTheme.CanvasBackColor;
             splitter.Paint += (sender, e) =>
             {
                 var sc = (SplitContainer)sender;
                 var rect = sc.SplitterRectangle;
                 var bgColor = SystemInformation.HighContrast
                     ? SystemColors.Control
-                    : AppTheme.IsDark ? AppTheme.Window : SystemColors.Window;
+                    : AppTheme.SurfaceBackColor;
                 using (var bg = new SolidBrush(bgColor))
                     e.Graphics.FillRectangle(bg, rect);
                 using (var pen = new Pen(AppTheme.DividerColor))
@@ -1367,23 +1397,13 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
         private void ConfigurePropertiesPane()
         {
             propertyGrid1.ToolbarVisible = false;
-            propertyGrid1.ViewBorderColor = SystemColors.Window;
-            propertyGrid1.HelpBorderColor = SystemColors.ControlLight;
-            propertyGrid1.LineColor = SystemColors.ControlLightLight;
-            lblPropertyObject.BackColor = SystemColors.Window;
-            lblPropertyContext.BackColor = SystemColors.Window;
-
+            propertyGrid1.ApplyTheme();
+            lblPropertyObject.BackColor = AppTheme.SurfaceBackColor;
+            lblPropertyContext.BackColor = AppTheme.SurfaceBackColor;
             if (!SystemInformation.HighContrast)
             {
-                lblPropertyContext.ForeColor = AppTheme.LightMuted;
-                propertyGrid1.LineColor = Color.FromArgb(238, 241, 245);
-                propertyGrid1.CategorySplitterColor = AppTheme.LightSurface;
-                propertyGrid1.CategoryForeColor = AppTheme.LightAccent;
-                propertyGrid1.HelpBackColor = AppTheme.LightSurface;
-                propertyGrid1.HelpForeColor = AppTheme.LightMuted;
-                propertyGrid1.HelpBorderColor = AppTheme.LightBorder;
-                propertyGrid1.SelectedItemWithFocusBackColor = AppTheme.LightSelection;
-                propertyGrid1.SelectedItemWithFocusForeColor = SystemColors.WindowText;
+                lblPropertyObject.ForeColor = AppTheme.TextPrimaryColor;
+                lblPropertyContext.ForeColor = AppTheme.TextMutedColor;
             }
             Shown += (sender, args) => EnsureComfortablePropertiesPaneWidth();
 

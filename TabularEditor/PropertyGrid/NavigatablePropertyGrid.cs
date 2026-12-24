@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Drawing;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -22,6 +23,72 @@ namespace TabularEditor.PropertyGridExtension
             this.ContextMenuStrip = new ContextMenuStrip();
             UI.AppTheme.ApplyContextMenu(this.ContextMenuStrip);
             this.ContextMenuStrip.Opening += ContextMenuStrip_Opening;
+            this.HandleCreated += (s, e) => ApplyNestedScrollBarTheme(this);
+        }
+
+        public void ApplyTheme()
+        {
+            UI.AppTheme.ApplyContextMenu(this.ContextMenuStrip);
+
+            if (SystemInformation.HighContrast)
+            {
+                BackColor = SystemColors.Control;
+                ForeColor = SystemColors.ControlText;
+                ViewBackColor = SystemColors.Window;
+                ViewForeColor = SystemColors.WindowText;
+                ViewBorderColor = SystemColors.WindowFrame;
+                LineColor = SystemColors.ControlDark;
+                CategorySplitterColor = SystemColors.Control;
+                CategoryForeColor = SystemColors.ControlText;
+                HelpBackColor = SystemColors.Control;
+                HelpForeColor = SystemColors.ControlText;
+                HelpBorderColor = SystemColors.ControlDark;
+                DisabledItemForeColor = SystemColors.GrayText;
+                SelectedItemWithFocusBackColor = SystemColors.Highlight;
+                SelectedItemWithFocusForeColor = SystemColors.HighlightText;
+                CommandsBackColor = SystemColors.Control;
+                CommandsForeColor = SystemColors.ControlText;
+                CommandsLinkColor = SystemColors.HotTrack;
+                CommandsActiveLinkColor = SystemColors.HotTrack;
+                CommandsDisabledLinkColor = SystemColors.GrayText;
+                CommandsBorderColor = SystemColors.ControlDark;
+                Invalidate(true);
+                return;
+            }
+
+            BackColor = UI.AppTheme.SubtleBackColor;
+            ForeColor = UI.AppTheme.TextPrimaryColor;
+            ViewBackColor = UI.AppTheme.SurfaceBackColor;
+            ViewForeColor = UI.AppTheme.TextPrimaryColor;
+            ViewBorderColor = UI.AppTheme.SurfaceBackColor;
+            LineColor = UI.AppTheme.DividerColor;
+            CategorySplitterColor = UI.AppTheme.SubtleBackColor;
+            CategoryForeColor = UI.AppTheme.AccentColor;
+            HelpBackColor = UI.AppTheme.SubtleBackColor;
+            HelpForeColor = UI.AppTheme.TextSecondaryColor;
+            HelpBorderColor = UI.AppTheme.DividerColor;
+            DisabledItemForeColor = UI.AppTheme.TextMutedColor;
+            SelectedItemWithFocusBackColor = UI.AppTheme.SelectionBackColor;
+            SelectedItemWithFocusForeColor = UI.AppTheme.TextPrimaryColor;
+            CommandsBackColor = UI.AppTheme.SubtleBackColor;
+            CommandsForeColor = UI.AppTheme.TextPrimaryColor;
+            CommandsLinkColor = UI.AppTheme.AccentColor;
+            CommandsActiveLinkColor = UI.AppTheme.AccentColor;
+            CommandsDisabledLinkColor = UI.AppTheme.TextMutedColor;
+            CommandsBorderColor = UI.AppTheme.DividerColor;
+
+            ApplyNestedScrollBarTheme(this);
+            Invalidate(true);
+        }
+
+        private static void ApplyNestedScrollBarTheme(Control parent)
+        {
+            if (parent == null || parent.IsDisposed) return;
+            foreach (Control child in parent.Controls)
+            {
+                if (child is ScrollBar) UI.AppTheme.ApplyScrollBarTheme(child);
+                else ApplyNestedScrollBarTheme(child);
+            }
         }
 
         public override void Refresh()

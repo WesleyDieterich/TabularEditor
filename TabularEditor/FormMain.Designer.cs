@@ -157,7 +157,7 @@ namespace TabularEditor
             this.btnPropertiesPane = new System.Windows.Forms.ToolStripButton();
             this.menuPropertiesPane = new System.Windows.Forms.ToolStripMenuItem();
             this.splitContainer1 = new System.Windows.Forms.SplitContainer();
-            this.tvModel = new Aga.Controls.Tree.TreeViewAdv();
+            this.tvModel = new TabularEditor.UI.ModernTreeViewAdv();
             this._colName = new Aga.Controls.Tree.TreeColumn();
             this._colTable = new Aga.Controls.Tree.TreeColumn();
             this._colType = new Aga.Controls.Tree.TreeColumn();

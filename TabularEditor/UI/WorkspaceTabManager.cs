@@ -197,6 +197,8 @@ namespace TabularEditor.UI
                 if (pagesById.TryGetValue(id, out var page) && !page.IsDisposed)
                     AppTheme.ApplyWorkspaceControl(page);
             }
+            if (!tabControl.IsDisposed)
+                tabControl.Invalidate();
         }
 
         public void EnsureVisibleAndSelect(TabPage page)

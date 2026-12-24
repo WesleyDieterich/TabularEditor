@@ -13,7 +13,7 @@ namespace TabularEditor.UI
         private readonly List<ExpressionTab> expressionTabs = new List<ExpressionTab>();
         private readonly FlowLayoutPanel expressionTabStrip = new FlowLayoutPanel
         {
-            Dock = DockStyle.Top, WrapContents = false, AutoScroll = true, Visible = false, Height = 31
+            Dock = DockStyle.Top, WrapContents = false, AutoScroll = true, Visible = false, Height = AppTheme.SubTabBarHeight
         };
         private readonly ContextMenuStrip expressionTabMenu = new ContextMenuStrip();
         private ExpressionTab activeExpressionTab;
@@ -55,7 +55,7 @@ namespace TabularEditor.UI
 
         private void ApplyExpressionTabTheme()
         {
-            expressionTabStrip.BackColor = DaxQueryTabs.TabBackColor(false);
+            expressionTabStrip.BackColor = AppTheme.SubtleBackColor;
             AppTheme.ApplyScrollBarTheme(expressionTabStrip);
             expressionTabStrip.Invalidate();
             AppTheme.ApplyContextMenu(expressionTabMenu);
@@ -142,8 +142,9 @@ namespace TabularEditor.UI
         private void SizeExpressionTabStrip()
         {
             if (expressionTabStrip.Width < 1) return;
+            var baseHeight = (int)Math.Round(AppTheme.SubTabBarHeight * expressionTabStrip.DeviceDpi / 96.0);
             var overflow = expressionTabs.Sum(tab => tab.Header.Width + tab.Header.Margin.Horizontal) > expressionTabStrip.Width;
-            expressionTabStrip.Height = 31 + (overflow ? SystemInformation.HorizontalScrollBarHeight : 0);
+            expressionTabStrip.Height = Math.Max(AppTheme.SubTabBarHeight, baseHeight) + (overflow ? SystemInformation.HorizontalScrollBarHeight : 0);
         }
 
         private bool CanRenameExpressionTab(ExpressionTab tab) =>
