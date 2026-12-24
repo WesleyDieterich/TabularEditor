@@ -15,6 +15,7 @@ namespace TabularEditor.UI.Dialogs
         public NewModelDialog()
         {
             InitializeComponent();
+            DialogTheme.Apply(this);
         }
 
         private void NewModelDialog_Shown(object sender, EventArgs e)

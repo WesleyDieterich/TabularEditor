@@ -33,6 +33,7 @@ namespace TabularEditor.UI.Dialogs
             _multiSelect = multiSelect;
             _allowNoSelection = allowNoSelection;
             btnClear.Visible = _allowNoSelection || multiSelect;
+            DialogTheme.Apply(this);
         }
 
         private void ClearSelection()

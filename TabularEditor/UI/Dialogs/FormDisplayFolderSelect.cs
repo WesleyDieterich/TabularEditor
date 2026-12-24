@@ -18,6 +18,7 @@ namespace TabularEditor.UI.Dialogs
         {
             InitializeComponent();
             treeFolders.ImageList = FormMain.Singleton.tabularTreeImages;
+            DialogTheme.Apply(this);
         }
 
         public TreeNodeCollection FolderNodes { get { return treeFolders.Nodes; } }
@@ -113,6 +114,7 @@ namespace TabularEditor.UI.Dialogs
                 AddChildren(rootNode.Nodes, Folder.CreateFolder(table, ""));
 
                 treeFolders.SelectedNode = rootNode;
+                DialogTheme.Apply(this);
 
                 cancel = ShowDialog() == DialogResult.Cancel;
                 if (!cancel) value = SelectedFolder;

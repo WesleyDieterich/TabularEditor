@@ -22,6 +22,8 @@ namespace TabularEditor.UI
         {
             InitializeComponent();
             Disposed += (s, e) => cachedItalicFont?.Dispose();
+            treeViewAdv1.RowHeight = Math.Max(24, (int)Math.Round(AppTheme.RowHeight * DeviceDpi / 96.0));
+            DialogTheme.Apply(this);
         }
 
         MetadataChangeModel Model;
@@ -86,7 +88,7 @@ namespace TabularEditor.UI
             }
             if(change.ChangeType == ChangeType.Table && change.IsTableError)
             {
-                e.TextColor = Color.Red;
+                e.TextColor = AppTheme.ErrorTextColor;
             }
         }
 

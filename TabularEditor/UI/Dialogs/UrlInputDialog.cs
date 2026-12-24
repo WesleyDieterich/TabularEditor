@@ -15,6 +15,7 @@ namespace TabularEditor.UI.Dialogs
         public UrlInputDialog()
         {
             InitializeComponent();
+            DialogTheme.Apply(this);
         }
 
         static public bool Show(out string url)

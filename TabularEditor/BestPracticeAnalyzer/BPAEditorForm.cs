@@ -46,6 +46,7 @@ namespace TabularEditor.UI.Dialogs
             cmbCategory.Text = rule.Category?.Trim();
 
             initializing = false;
+            ApplyTheme();
             btnOK.Enabled = ValidateRule();
             txtExpression.Focus();
 
@@ -85,6 +86,7 @@ namespace TabularEditor.UI.Dialogs
             cmbCompatibility.SelectedIndex = 0;
 
             initializing = false;
+            ApplyTheme();
             btnOK.Enabled = ValidateRule();
 
             if (ShowDialog() == DialogResult.OK)
@@ -106,11 +108,58 @@ namespace TabularEditor.UI.Dialogs
                 return null;
         }
 
+        private Panel footerPanel;
+        private Font codeFont;
+
         public BPAEditorForm()
         {
             InitializeComponent();
             
             this.FormClosing += BPAEditorForm_FormClosing;
+            Disposed += (s, e) => codeFont?.Dispose();
+
+            codeFont = AppTheme.CreateCodeFont(9.5f);
+            txtExpression.Font = codeFont;
+            txtFixExpression.Font = codeFont;
+
+            pnlInfo.BorderStyle = BorderStyle.None;
+            pnlInfo.Height = 28;
+            pnlInfo.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(AppTheme.DividerColor))
+                    e.Graphics.DrawLine(pen, 0, pnlInfo.Height - 1, pnlInfo.Width, pnlInfo.Height - 1);
+            };
+
+            // Standardized full-width dialog footer:
+            footerPanel = new Panel { Dock = DockStyle.Bottom, Height = 52 };
+            panel1.Controls.Remove(label8);
+            panel1.Controls.Remove(cmbCompatibility);
+            panel1.Controls.Remove(btnOK);
+            panel1.Controls.Remove(btnCancel);
+            footerPanel.Controls.Add(label8);
+            footerPanel.Controls.Add(cmbCompatibility);
+            footerPanel.Controls.Add(btnOK);
+            footerPanel.Controls.Add(btnCancel);
+            Controls.Add(footerPanel);
+
+            ClientSize = new Size(ClientSize.Width, ClientSize.Height + 16);
+            tabControl1.Height = panel1.ClientSize.Height - tabControl1.Top - 12;
+
+            void LayoutFooter()
+            {
+                var btnH = AppTheme.InputHeight;
+                var btnW = 88;
+                var pad = 16;
+                var gap = 8;
+                var y = (footerPanel.Height - btnH) / 2;
+                btnCancel.SetBounds(footerPanel.Width - pad - btnW, y, btnW, btnH);
+                btnOK.SetBounds(btnCancel.Left - gap - btnW, y, btnW, btnH);
+                label8.Location = new Point(pad, (footerPanel.Height - label8.Height) / 2);
+                cmbCompatibility.Location = new Point(label8.Right + 8, (footerPanel.Height - cmbCompatibility.Height) / 2);
+                cmbCompatibility.Width = Math.Max(140, Math.Min(240, btnOK.Left - cmbCompatibility.Left - 16));
+            }
+            footerPanel.Resize += (s, e) => LayoutFooter();
+            LayoutFooter();
 
             lb = new CheckedListBox();
             lb.CheckOnClick = true;
@@ -127,6 +176,31 @@ namespace TabularEditor.UI.Dialogs
                 _scope = selection.Select(scope => RuleScopeHelper.GetScope(scope)).Combine();
             };
             customComboBox1.DropDownControl = lb;
+
+            AcceptButton = btnOK;
+            ApplyTheme();
+        }
+
+        private void ApplyTheme()
+        {
+            DialogTheme.Apply(this);
+            AppTheme.ApplyDialogFooter(footerPanel);
+            label8.BackColor = AppTheme.SubtleBackColor;
+            label8.ForeColor = AppTheme.TextSecondaryColor;
+            DialogTheme.StyleButton(btnOK, primary: true);
+            DialogTheme.StyleButton(btnCancel, primary: false);
+            DialogTheme.StyleBanner(pnlInfo, lblInfo, StatusTone.Error);
+            txtExpression.BackColor = AppTheme.EditorBackColor;
+            txtFixExpression.BackColor = AppTheme.EditorBackColor;
+            DialogTheme.EnsureScrollBarTheme(txtExpression);
+            DialogTheme.EnsureScrollBarTheme(txtFixExpression);
+            if (lb != null && !lb.IsDisposed)
+            {
+                lb.BackColor = AppTheme.ElevatedBackColor;
+                lb.ForeColor = AppTheme.TextPrimaryColor;
+                DialogTheme.EnsureScrollBarTheme(lb);
+            }
+            AppTheme.ApplyToolTip(toolTip1);
         }
 
         private void BPAEditorForm_FormClosing(object sender, FormClosingEventArgs e)

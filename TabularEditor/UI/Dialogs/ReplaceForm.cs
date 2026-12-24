@@ -25,6 +25,7 @@ namespace TabularEditor.UI.Dialogs
         public ReplaceForm()
         {
             InitializeComponent();
+            DialogTheme.Apply(this);
         }
 
         public string Pattern
@@ -67,6 +68,7 @@ namespace TabularEditor.UI.Dialogs
 
         private void ReplaceForm_Shown(object sender, EventArgs e)
         {
+            DialogTheme.Apply(this);
             txtPattern.Focus();
         }
     }

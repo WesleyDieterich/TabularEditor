@@ -20,8 +20,13 @@ namespace TabularEditor.UI.Dialogs
             Font = font;
             lblConnection.Font = titleFont;
             lblFavorites.Font = titleFont;
-            BackColor = SystemColors.Window;
-            favoritePane.BackColor = SystemColors.Control;
+            BackColor = AppTheme.ElevatedBackColor;
+            favoritePane.BackColor = AppTheme.SubtleBackColor;
+            favoritePane.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(AppTheme.DividerColor))
+                    e.Graphics.DrawLine(pen, favoritePane.Width - 1, 0, favoritePane.Width - 1, favoritePane.Height);
+            };
             favorites.BackColor = favoritePane.BackColor;
             favorites.DisplayMember = nameof(ConnectionFavorite.Address);
             favorites.ItemHeight = font.Height + 10;
@@ -34,7 +39,12 @@ namespace TabularEditor.UI.Dialogs
                 font.Dispose();
             };
             RefreshFavorites();
-            AppTheme.Apply(this);
+            DialogTheme.Apply(this);
+            favoritePane.BackColor = AppTheme.SubtleBackColor;
+            favorites.BackColor = AppTheme.SubtleBackColor;
+            emptyFavorites.BackColor = AppTheme.SubtleBackColor;
+            emptyFavorites.ForeColor = AppTheme.TextMutedColor;
+            DialogTheme.EnsureScrollBarTheme(favorites);
         }
 
         private List<ConnectionFavorite> SavedFavorites =>
@@ -85,16 +95,24 @@ namespace TabularEditor.UI.Dialogs
         private void DrawFavorite(object sender, DrawItemEventArgs e)
         {
             var selected = (e.State & DrawItemState.Selected) != 0;
-            e.DrawBackground();
-            if (AppTheme.IsDark && selected) e.Graphics.FillRectangle(AppTheme.SelectionBrush, e.Bounds);
+            var bg = SystemInformation.HighContrast
+                ? (selected ? SystemColors.Highlight : SystemColors.Window)
+                : (selected ? AppTheme.SelectionBackColor : AppTheme.SubtleBackColor);
+            using (var bgBrush = new SolidBrush(bg))
+                e.Graphics.FillRectangle(bgBrush, e.Bounds);
+            if (selected && !SystemInformation.HighContrast)
+                using (var accent = new SolidBrush(AppTheme.AccentColor))
+                    e.Graphics.FillRectangle(accent, e.Bounds.X, e.Bounds.Y + 2, 2, Math.Max(1, e.Bounds.Height - 4));
             if (e.Index < 0) return;
 
             var item = (ConnectionFavorite)favorites.Items[e.Index];
             var bounds = e.Bounds;
             bounds.Inflate(-8, 0);
-            TextRenderer.DrawText(e.Graphics, FavoriteName(item), e.Font, bounds, AppTheme.IsDark ? AppTheme.Text : e.ForeColor,
+            var fg = SystemInformation.HighContrast
+                ? (selected ? SystemColors.HighlightText : SystemColors.WindowText)
+                : AppTheme.TextPrimaryColor;
+            TextRenderer.DrawText(e.Graphics, FavoriteName(item), e.Font, bounds, fg,
                 TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            e.DrawFocusRectangle();
         }
 
         private void FavoriteSelected(object sender, EventArgs e)

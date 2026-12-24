@@ -39,8 +39,10 @@ namespace TabularEditor.UI.Dialogs
 
                 Pages[_currentPage].Visible = false;
                 Steps[_currentPage].Font = stepRegularFont;
+                Steps[_currentPage].ForeColor = AppTheme.TextSecondaryColor;
                 _currentPage = value;
                 Steps[_currentPage].Font = stepBoldFont;
+                Steps[_currentPage].ForeColor = AppTheme.AccentColor;
                 Pages[_currentPage].Visible = true;
                 if (_currentPage == 1)
                 {
@@ -91,6 +93,12 @@ namespace TabularEditor.UI.Dialogs
             modelHasSharedExpressions = Handler.Model.Expressions.Any();
             modelHasRoles = Handler.Model.Roles.Any();
             modelHasRoleMembers = Handler.Model.Roles.Any(mr => mr.Members.Any());
+
+            DialogTheme.Apply(this);
+            for (var i = 0; i < Steps.Count; i++)
+                Steps[i].ForeColor = i == _currentPage ? AppTheme.AccentColor : AppTheme.TextSecondaryColor;
+            lblHint.ForeColor = AppTheme.TextSecondaryColor;
+            DialogTheme.StyleButton(btnDeploy, primary: true);
         }
 
         private bool modelHasDataSources;

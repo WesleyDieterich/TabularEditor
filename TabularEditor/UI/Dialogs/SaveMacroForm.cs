@@ -49,6 +49,7 @@ namespace TabularEditor.UI.Dialogs
 
             chkListboxContexts.ColumnWidth = GetLargestItemWidth(chkListboxContexts) + 20;
             ValidateOK();
+            DialogTheme.Apply(this);
         }
 
         private int GetLargestItemWidth(CheckedListBox clb)

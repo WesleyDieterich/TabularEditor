@@ -14,6 +14,8 @@ namespace TabularEditor.UI.Dialogs
         public ImportTablesWizard()
         {
             InitializeComponent();
+            DialogTheme.Apply(this);
+            DialogTheme.StyleButton(btnImport, primary: true);
         }
 
         private int _currentPage;

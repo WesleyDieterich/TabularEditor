@@ -16,6 +16,7 @@ namespace TabularEditor.UI.Dialogs
         public MarkAsDateTableForm()
         {
             InitializeComponent();
+            DialogTheme.Apply(this);
         }
 
         private const string AnnotationKey = "TabularEditor_MarkAsDateKey";
@@ -35,6 +36,7 @@ namespace TabularEditor.UI.Dialogs
 
             chkDateTable.Enabled = cmbKeyColumn.Items.Count > 0;
             cmbKeyColumn.Enabled = chkDateTable.Checked;
+            DialogTheme.Apply(this);
 
             if (ShowDialog() == DialogResult.OK)
             {

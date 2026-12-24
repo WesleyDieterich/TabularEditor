@@ -27,6 +27,7 @@ namespace TabularEditor.UI.Dialogs
 
             listView1.VirtualListSize = cultures.Length;
             listView1.AutoResizeColumns(ColumnHeaderAutoResizeStyle.ColumnContent);
+            DialogTheme.Apply(this);
         }
 
         private void listView1_RetrieveVirtualItem(object sender, RetrieveVirtualItemEventArgs e)

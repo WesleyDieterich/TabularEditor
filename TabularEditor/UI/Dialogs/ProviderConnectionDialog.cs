@@ -69,24 +69,24 @@ namespace TabularEditor.UI.Dialogs
             MinimizeBox = false;
             ShowInTaskbar = false;
             Font = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 9f);
-            ClientSize = new Size(490, 368);
+            ClientSize = new Size(500, 386);
 
-            var lblProvider = new Label { Text = "Data Provider:", Location = new Point(16, 16), AutoSize = true };
+            var lblProvider = new Label { Text = "Data Provider:", Location = new Point(20, 18), AutoSize = true };
             cmbProvider = new ComboBox
             {
-                Location = new Point(120, 13),
-                Width = 354,
+                Location = new Point(124, 15),
+                Width = 356,
                 DropDownStyle = ComboBoxStyle.DropDownList
             };
             cmbProvider.Items.AddRange(Providers);
             cmbProvider.SelectedIndex = 0;
 
-            pnlSqlFields = new Panel { Location = new Point(16, 46), Size = new Size(458, 134) };
+            pnlSqlFields = new Panel { Location = new Point(20, 48), Size = new Size(460, 134) };
             var lblServer = new Label { Text = "Server:", Location = new Point(0, 6), AutoSize = true };
-            txtServer = new TextBox { Location = new Point(104, 3), Width = 354 };
+            txtServer = new TextBox { Location = new Point(104, 3), Width = 356 };
 
             var lblDatabase = new Label { Text = "Database:", Location = new Point(0, 36), AutoSize = true };
-            txtDatabase = new TextBox { Location = new Point(104, 33), Width = 354 };
+            txtDatabase = new TextBox { Location = new Point(104, 33), Width = 356 };
 
             chkIntegrated = new CheckBox
             {
@@ -100,31 +100,33 @@ namespace TabularEditor.UI.Dialogs
             txtUser = new TextBox { Location = new Point(104, 87), Width = 148, Enabled = false };
 
             var lblPwd = new Label { Text = "Password:", Location = new Point(262, 90), AutoSize = true };
-            txtPassword = new TextBox { Location = new Point(328, 87), Width = 130, UseSystemPasswordChar = true, Enabled = false };
+            txtPassword = new TextBox { Location = new Point(328, 87), Width = 132, UseSystemPasswordChar = true, Enabled = false };
 
             pnlSqlFields.Controls.AddRange(new Control[]
             {
                 lblServer, txtServer, lblDatabase, txtDatabase, chkIntegrated, lblUser, txtUser, lblPwd, txtPassword
             });
 
-            var lblConn = new Label { Text = "Connection String:", Location = new Point(16, 186), AutoSize = true };
+            var lblConn = new Label { Text = "Connection String:", Location = new Point(20, 188), AutoSize = true };
             txtConnectionString = new TextBox
             {
-                Location = new Point(16, 208),
-                Size = new Size(458, 104),
+                Location = new Point(20, 210),
+                Size = new Size(460, 108),
                 Multiline = true,
                 ScrollBars = ScrollBars.Vertical,
-                Font = FormMain.CreateWorkspaceFont("Cascadia Mono", "Consolas", 9f)
+                Font = AppTheme.CreateCodeFont(9f)
             };
             txtConnectionString.HandleCreated += (s, e) => AppTheme.ApplyScrollBarTheme(txtConnectionString);
 
-            btnTest = new Button { Text = "Test Connection", Location = new Point(16, 326), Size = new Size(124, 28) };
-            btnOk = new Button { Text = "OK", Location = new Point(310, 326), Size = new Size(78, 28), DialogResult = DialogResult.OK };
-            btnCancel = new Button { Text = "Cancel", Location = new Point(396, 326), Size = new Size(78, 28), DialogResult = DialogResult.Cancel };
+            var footerPanel = new Panel { Dock = DockStyle.Bottom, Height = 54 };
+            btnTest = new Button { Text = "Test Connection", Location = new Point(20, 12), Size = new Size(126, AppTheme.InputHeight) };
+            btnOk = new Button { Text = "OK", Location = new Point(312, 12), Size = new Size(80, AppTheme.InputHeight), DialogResult = DialogResult.OK };
+            btnCancel = new Button { Text = "Cancel", Location = new Point(400, 12), Size = new Size(80, AppTheme.InputHeight), DialogResult = DialogResult.Cancel };
+            footerPanel.Controls.AddRange(new Control[] { btnTest, btnOk, btnCancel });
 
             Controls.AddRange(new Control[]
             {
-                lblProvider, cmbProvider, pnlSqlFields, lblConn, txtConnectionString, btnTest, btnOk, btnCancel
+                lblProvider, cmbProvider, pnlSqlFields, lblConn, txtConnectionString, footerPanel
             });
 
             AcceptButton = btnOk;
@@ -147,7 +149,12 @@ namespace TabularEditor.UI.Dialogs
             SelectProvider(initialProvider);
             ConnectionString = initialConnectionString;
             UpdateProviderVisibility();
-            AppTheme.Apply(this);
+            DialogTheme.Apply(this);
+            AppTheme.ApplyDialogFooter(footerPanel);
+            DialogTheme.StyleButton(btnOk, primary: true);
+            DialogTheme.StyleButton(btnCancel, primary: false);
+            DialogTheme.StyleButton(btnTest, primary: false);
+            txtConnectionString.BackColor = AppTheme.EditorBackColor;
         }
 
         public void SelectProvider(ProviderType type)

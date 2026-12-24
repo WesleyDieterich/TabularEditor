@@ -18,9 +18,9 @@ namespace TabularEditor.UI.Dialogs
         private readonly ReleaseUpdateInfo release;
         private readonly bool alreadyDownloaded;
 
-        private readonly Label lblTitle = new Label { Dock = DockStyle.Top, AutoSize = true, UseMnemonic = false, Padding = new Padding(16, 12, 16, 4) };
-        private readonly Label lblSubtitle = new Label { Dock = DockStyle.Top, AutoSize = true, UseMnemonic = false, Padding = new Padding(16, 0, 16, 8) };
-        private readonly Panel notesHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 0, 16, 10) };
+        private readonly Label lblTitle = new Label { Dock = DockStyle.Top, AutoSize = true, UseMnemonic = false, Padding = new Padding(AppTheme.DialogPadding, AppTheme.DialogSectionSpacing, AppTheme.DialogPadding, 4) };
+        private readonly Label lblSubtitle = new Label { Dock = DockStyle.Top, AutoSize = true, UseMnemonic = false, Padding = new Padding(AppTheme.DialogPadding, 0, AppTheme.DialogPadding, 10) };
+        private readonly Panel notesHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(AppTheme.DialogPadding, 0, AppTheme.DialogPadding, 14) };
         private readonly Panel notesBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
         private readonly RichTextBox notesBox = new RichTextBox
         {
@@ -31,7 +31,7 @@ namespace TabularEditor.UI.Dialogs
             BorderStyle = BorderStyle.None,
             ScrollBars = RichTextBoxScrollBars.Vertical
         };
-        private readonly Panel bottomBar = new Panel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(16, 10, 16, 10) };
+        private readonly Panel bottomBar = new Panel { Dock = DockStyle.Bottom, Height = 54, Padding = new Padding(AppTheme.DialogPadding, 10, AppTheme.DialogPadding, 10) };
         private readonly ModernButton btnGitHub = new ModernButton("Open on GitHub", primary: false);
         private readonly ModernButton btnLater = new ModernButton("Later", primary: false);
         private readonly ModernButton btnInstall;
@@ -239,17 +239,16 @@ namespace TabularEditor.UI.Dialogs
         private void ApplyTheme()
         {
             AppTheme.Apply(this);
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.ElevatedBackColor;
             lblTitle.BackColor = BackColor;
-            lblTitle.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblTitle.ForeColor = AppTheme.TextPrimaryColor;
             lblSubtitle.BackColor = BackColor;
-            lblSubtitle.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblSubtitle.ForeColor = AppTheme.TextMutedColor;
             notesHost.BackColor = BackColor;
             notesBorder.BackColor = AppTheme.DividerColor;
-            notesBox.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            notesBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
-            bottomBar.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            notesBox.BackColor = AppTheme.SurfaceBackColor;
+            notesBox.ForeColor = AppTheme.TextPrimaryColor;
+            AppTheme.ApplyDialogFooter(bottomBar);
             btnGitHub.ApplyTheme();
             btnLater.ApplyTheme();
             btnInstall.ApplyTheme();

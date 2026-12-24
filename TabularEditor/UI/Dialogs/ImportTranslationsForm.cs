@@ -16,6 +16,7 @@ namespace TabularEditor.UI.Dialogs
         public ImportTranslationsForm()
         {
             InitializeComponent();
+            DialogTheme.Apply(this);
         }
 
         private void textBox1_TextChanged(object sender, EventArgs e)

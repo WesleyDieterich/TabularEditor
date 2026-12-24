@@ -18,11 +18,54 @@ namespace TabularEditor.BestPracticeAnalyzer
     public partial class BPAManager : Form
     {
         private Font cachedStrikeoutFont;
+        private Panel footerPanel;
 
         public BPAManager()
         {
             InitializeComponent();
             Disposed += (s, e) => cachedStrikeoutFont?.Dispose();
+
+            // Standardized full-width dialog footer:
+            footerPanel = new Panel { Dock = DockStyle.Bottom, Height = 52 };
+            Controls.Remove(lblNoModelWarning);
+            Controls.Remove(btnOK);
+            Controls.Remove(btnClose);
+            footerPanel.Controls.Add(lblNoModelWarning);
+            footerPanel.Controls.Add(btnOK);
+            footerPanel.Controls.Add(btnClose);
+            Controls.Add(footerPanel);
+
+            ClientSize = new Size(ClientSize.Width, ClientSize.Height + 12);
+            tabControl1.Height = ClientSize.Height - footerPanel.Height - tabControl1.Top - 10;
+
+            void LayoutFooter()
+            {
+                var btnH = AppTheme.InputHeight;
+                var btnW = 84;
+                var pad = 16;
+                var gap = 8;
+                var y = (footerPanel.Height - btnH) / 2;
+                btnClose.SetBounds(footerPanel.Width - pad - btnW, y, btnW, btnH);
+                btnOK.SetBounds(btnClose.Left - gap - btnW, y, btnW, btnH);
+                lblNoModelWarning.SetBounds(pad, 6, Math.Max(120, btnOK.Left - pad - 12), footerPanel.Height - 12);
+            }
+            footerPanel.Resize += (s, e) => LayoutFooter();
+            LayoutFooter();
+
+            tvRules.RowHeight = Math.Max(24, (int)Math.Round(AppTheme.RowHeight * DeviceDpi / 96.0));
+            tvRuleDefinitions.RowHeight = Math.Max(24, (int)Math.Round(AppTheme.RowHeight * DeviceDpi / 96.0));
+
+            ApplyTheme();
+        }
+
+        private void ApplyTheme()
+        {
+            DialogTheme.Apply(this);
+            AppTheme.ApplyDialogFooter(footerPanel);
+            lblNoModelWarning.BackColor = AppTheme.SubtleBackColor;
+            lblNoModelWarning.ForeColor = AppTheme.WarningTextColor;
+            DialogTheme.StyleButton(btnOK, primary: true);
+            DialogTheme.StyleButton(btnClose, primary: false);
         }
 
         Model Model;

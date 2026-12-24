@@ -18,6 +18,7 @@ namespace TabularEditor.UI.Dialogs
         public DeployingForm()
         {
             InitializeComponent();
+            DialogTheme.Apply(this);
         }
         public CancellationToken CancelToken => _cancellationTokenSource.Token;
 

@@ -21,6 +21,7 @@ namespace TabularEditor
             InitializeComponent();
 
             treeObjects.ImageList = FormMain.Singleton.tabularTreeImages;
+            UI.DialogTheme.Apply(this);
         }
 
         private int currentDepth = 0;
@@ -88,7 +89,7 @@ namespace TabularEditor
 
                         var img = UI.Tree.TabularIcon.GetIconIndex(dstTable);
                         var n = new TreeNode(prefix + dstTable.DaxObjectFullName, img, img) { Tag = new ObjectRel { Object = dstTable, Relationship = r } };
-                        if (!r.IsActive) n.ForeColor = Color.Silver;
+                        if (!r.IsActive) n.ForeColor = UI.AppTheme.TextMutedColor;
                         n.ToolTipText = r.Name;
                         node.Nodes.Add(n);
                         q.Enqueue(n);

@@ -56,7 +56,7 @@
             this.toolStripSeparator4 = new System.Windows.Forms.ToolStripSeparator();
             this.btnCollapseAll = new System.Windows.Forms.ToolStripButton();
             this.btnExpandAll = new System.Windows.Forms.ToolStripButton();
-            this.tvResults = new Aga.Controls.Tree.TreeViewAdv();
+            this.tvResults = new TabularEditor.UI.ModernTreeViewAdv();
             this.colObject = new Aga.Controls.Tree.TreeColumn();
             this.colType = new Aga.Controls.Tree.TreeColumn();
             this.colSeverity = new Aga.Controls.Tree.TreeColumn();
@@ -441,7 +441,7 @@
         private System.Windows.Forms.ToolStrip toolStrip1;
         private System.Windows.Forms.ToolStripButton btnRefresh;
         private System.Windows.Forms.ToolStripButton btnManageRules;
-        private Aga.Controls.Tree.TreeViewAdv tvResults;
+        private TabularEditor.UI.ModernTreeViewAdv tvResults;
         private Aga.Controls.Tree.TreeColumn colObject;
         private Aga.Controls.Tree.TreeColumn colType;
         private Aga.Controls.Tree.NodeControls.NodeTextBox txtObjectName;

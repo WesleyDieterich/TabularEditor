@@ -23,6 +23,7 @@ namespace TabularEditor.Scripting
         public ScriptOutputForm()
         {
             InitializeComponent();
+            UI.DialogTheme.Apply(this);
         }
 
         public static void ShowObject(object value, string caption, bool errorObjects = false)

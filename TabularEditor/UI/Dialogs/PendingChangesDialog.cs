@@ -32,7 +32,6 @@ namespace TabularEditor.UI.Dialogs
             MinimizeBox = false;
             ShowInTaskbar = false;
             AutoScaleMode = AutoScaleMode.Dpi;
-            Padding = new Padding(14);
 
             lblHeader = new Label
             {
@@ -101,20 +100,27 @@ namespace TabularEditor.UI.Dialogs
 
             btnClose.Click += (s, e) => Close();
 
+            var bodyHost = new Panel
+            {
+                Dock = DockStyle.Fill,
+                Padding = new Padding(AppTheme.DialogPadding, AppTheme.DialogSectionSpacing, AppTheme.DialogPadding, 12)
+            };
+            bodyHost.Controls.Add(inspector);
+            bodyHost.Controls.Add(lblLegend);
+            bodyHost.Controls.Add(lblHeader);
+
             footerPanel = new Panel
             {
                 Dock = DockStyle.Bottom,
-                Height = 44,
-                Padding = new Padding(0, 8, 0, 0)
+                Height = 54,
+                Padding = new Padding(AppTheme.DialogPadding, 0, AppTheme.DialogPadding, 0)
             };
             footerPanel.Controls.Add(btnUndoSelected);
             footerPanel.Controls.Add(btnRollback);
             footerPanel.Controls.Add(btnClose);
             footerPanel.Resize += (s, e) => LayoutFooter();
 
-            Controls.Add(inspector);
-            Controls.Add(lblLegend);
-            Controls.Add(lblHeader);
+            Controls.Add(bodyHost);
             Controls.Add(footerPanel);
 
             AcceptButton = btnClose;
@@ -126,14 +132,14 @@ namespace TabularEditor.UI.Dialogs
             };
 
             AppTheme.Apply(this);
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.ElevatedBackColor;
+            bodyHost.BackColor = BackColor;
             lblHeader.BackColor = BackColor;
-            lblHeader.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblHeader.ForeColor = AppTheme.TextPrimaryColor;
             lblLegend.BackColor = BackColor;
-            lblLegend.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblLegend.ForeColor = AppTheme.TextMutedColor;
             inspector.ApplyTheme();
-            footerPanel.BackColor = BackColor;
+            AppTheme.ApplyDialogFooter(footerPanel);
             btnUndoSelected.ApplyTheme();
             btnRollback.ApplyTheme();
             btnClose.ApplyTheme();
@@ -177,16 +183,17 @@ namespace TabularEditor.UI.Dialogs
         private void LayoutFooter()
         {
             var scale = DeviceDpi / 96.0;
-            var h = Math.Max(28, (int)Math.Round(30 * scale));
-            var y = Math.Max(4, (footerPanel.Height - h) / 2 + 2);
+            var h = Math.Max(28, (int)Math.Round(AppTheme.InputHeight * scale));
+            var y = (footerPanel.Height - h) / 2;
             var gap = Math.Max(6, (int)Math.Round(8 * scale));
+            var padX = footerPanel.Padding.Left;
             var undoSelW = btnUndoSelected.PreferredWidth();
             var rollbackW = btnRollback.PreferredWidth();
             var closeW = btnClose.PreferredWidth();
 
-            btnUndoSelected.SetBounds(0, y, undoSelW, h);
+            btnUndoSelected.SetBounds(padX, y, undoSelW, h);
             btnRollback.SetBounds(btnUndoSelected.Right + gap, y, rollbackW, h);
-            btnClose.SetBounds(footerPanel.Width - closeW, y, closeW, h);
+            btnClose.SetBounds(footerPanel.Width - footerPanel.Padding.Right - closeW, y, closeW, h);
         }
     }
 }

@@ -24,7 +24,10 @@ namespace TabularEditor.UI.Dialogs
             databasePage1.EnableColumnFilters();
             databasePage1.ModelListChanged += (sender, args) => UpdateModelCount();
             UpdateModelCount();
-            AppTheme.Apply(this);
+            DialogTheme.Apply(this);
+            databasePage1.StyleModelPicker();
+            lblTitle.ForeColor = AppTheme.TextPrimaryColor;
+            lblModelCount.ForeColor = AppTheme.TextMutedColor;
         }
 
         private void UpdateModelCount()

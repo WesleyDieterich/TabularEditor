@@ -19,6 +19,7 @@ namespace TabularEditor.BestPracticeAnalyzer
         public BPAManagerAddCollectionDialog()
         {
             InitializeComponent();
+            DialogTheme.Apply(this);
         }
 
         protected override void OnShown(EventArgs e)

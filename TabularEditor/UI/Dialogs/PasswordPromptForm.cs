@@ -15,6 +15,7 @@ namespace TabularEditor.UI.Dialogs
         public PasswordPromptForm()
         {
             InitializeComponent();
+            DialogTheme.Apply(this);
         }
 
         static public DialogResult Show(string dataSourceName, string username, out string password)

@@ -8,6 +8,8 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
+using TabularEditor.UI;
+
 namespace TabularEditor.BestPracticeAnalyzer
 {
     public partial class MoveToCollectionDialog : Form
@@ -15,6 +17,7 @@ namespace TabularEditor.BestPracticeAnalyzer
         public MoveToCollectionDialog()
         {
             InitializeComponent();
+            DialogTheme.Apply(this);
         }
 
         public static bool Show(BestPracticeCollection source, bool plural, Analyzer analyzer, out BestPracticeCollection destinationCollection, out bool clone)

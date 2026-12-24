@@ -428,24 +428,24 @@ namespace TabularEditor.UI.Dialogs
             if (e.ColumnIndex == offset)
             {
                 e.CellStyle.ForeColor = row.IsDraft
-                    ? (dark ? Color.FromArgb(245, 195, 85) : Color.FromArgb(170, 95, 0))
-                    : (dark ? Color.FromArgb(106, 209, 134) : Color.FromArgb(16, 124, 65));
+                    ? AppTheme.WarningTextColor
+                    : AppTheme.SuccessTextColor;
             }
             else if (e.ColumnIndex == offset + 1)
             {
                 switch (row.Action)
                 {
                     case "Added":
-                        e.CellStyle.ForeColor = dark ? Color.FromArgb(106, 209, 134) : Color.FromArgb(16, 124, 65);
+                        e.CellStyle.ForeColor = AppTheme.SuccessTextColor;
                         break;
                     case "Deleted":
-                        e.CellStyle.ForeColor = dark ? Color.FromArgb(236, 108, 108) : Color.FromArgb(196, 43, 28);
+                        e.CellStyle.ForeColor = AppTheme.ErrorTextColor;
                         break;
                     case "Renamed":
-                        e.CellStyle.ForeColor = dark ? Color.FromArgb(182, 149, 248) : Color.FromArgb(116, 77, 169);
+                        e.CellStyle.ForeColor = AppTheme.CodeFunctionColor;
                         break;
                     case "Unapplied Edit":
-                        e.CellStyle.ForeColor = dark ? Color.FromArgb(245, 195, 85) : Color.FromArgb(170, 95, 0);
+                        e.CellStyle.ForeColor = AppTheme.WarningTextColor;
                         break;
                     default:
                         e.CellStyle.ForeColor = AppTheme.AccentColor;
@@ -938,8 +938,7 @@ namespace TabularEditor.UI.Dialogs
 
         public void ApplyTheme()
         {
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.ElevatedBackColor;
             split.BackColor = AppTheme.DividerColor;
             split.Panel1.BackColor = BackColor;
             split.Panel2.BackColor = BackColor;
@@ -947,20 +946,20 @@ namespace TabularEditor.UI.Dialogs
                 split.Panel1.Controls[0].BackColor = AppTheme.DividerColor;
             diffHeaderBar.BackColor = BackColor;
             lblDiffTitle.BackColor = BackColor;
-            lblDiffTitle.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblDiffTitle.ForeColor = AppTheme.TextPrimaryColor;
             btnWrapDiff.ApplyTheme();
             btnExpandDiff.ApplyTheme();
             diffColumns.BackColor = BackColor;
-            lblBeforeHeader.BackColor = dark ? Color.FromArgb(52, 32, 36) : Color.FromArgb(252, 236, 236);
-            lblBeforeHeader.ForeColor = dark ? Color.FromArgb(244, 152, 152) : Color.FromArgb(164, 34, 34);
-            lblAfterHeader.BackColor = dark ? Color.FromArgb(28, 52, 36) : Color.FromArgb(232, 248, 236);
-            lblAfterHeader.ForeColor = dark ? Color.FromArgb(132, 224, 156) : Color.FromArgb(16, 120, 52);
+            lblBeforeHeader.BackColor = AppTheme.ErrorBackColor;
+            lblBeforeHeader.ForeColor = AppTheme.ErrorTextColor;
+            lblAfterHeader.BackColor = AppTheme.SuccessBackColor;
+            lblAfterHeader.ForeColor = AppTheme.SuccessTextColor;
             beforeHost.BackColor = AppTheme.DividerColor;
             afterHost.BackColor = AppTheme.DividerColor;
-            beforeBox.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            beforeBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
-            afterBox.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            afterBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+            beforeBox.BackColor = AppTheme.EditorBackColor;
+            beforeBox.ForeColor = AppTheme.TextPrimaryColor;
+            afterBox.BackColor = AppTheme.EditorBackColor;
+            afterBox.ForeColor = AppTheme.TextPrimaryColor;
             ModernUi.StyleGrid(grid, ref gridHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
             ShowSelectedRowDetails();
         }
@@ -1064,17 +1063,16 @@ namespace TabularEditor.UI.Dialogs
         private void ApplyTheme()
         {
             AppTheme.Apply(this);
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.ElevatedBackColor;
             lblHeader.BackColor = BackColor;
-            lblHeader.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblHeader.ForeColor = AppTheme.TextPrimaryColor;
             lblLegend.BackColor = BackColor;
-            lblLegend.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            lblDraftWarning.BackColor = dark ? Color.FromArgb(62, 48, 22) : Color.FromArgb(255, 244, 206);
-            lblDraftWarning.ForeColor = dark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(128, 72, 0);
+            lblLegend.ForeColor = AppTheme.TextMutedColor;
+            lblDraftWarning.BackColor = AppTheme.WarningBackColor;
+            lblDraftWarning.ForeColor = AppTheme.WarningTextColor;
             inspectorHost.BackColor = BackColor;
             inspector.ApplyTheme();
-            bottomBar.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            AppTheme.ApplyDialogFooter(bottomBar);
             btnCancel.ApplyTheme();
             btnSave.ApplyTheme();
             btnApplyAndSave.ApplyTheme();
@@ -1210,6 +1208,7 @@ namespace TabularEditor.UI.Dialogs
             foreach (DataGridViewColumn col in changesGrid.Columns)
                 col.SortMode = DataGridViewColumnSortMode.NotSortable;
             changesGrid.CellFormatting += FormatGridCell;
+            changesGrid.CellPainting += PaintStatusBadgeCell;
             changesGrid.SizeChanged += (s, e) => PendingChangeRowFormatter.AutoSizeColumns(changesGrid, DeviceDpi / 96.0);
             changesGrid.CellDoubleClick += async (s, e) =>
             {
@@ -1295,31 +1294,42 @@ namespace TabularEditor.UI.Dialogs
             }
         }
 
+        private void PaintStatusBadgeCell(object sender, DataGridViewCellPaintingEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex != 0 || e.Value == null) return;
+            var text = e.Value.ToString();
+            var tone = string.Equals(text, "Conflict", StringComparison.OrdinalIgnoreCase)
+                ? StatusTone.Error
+                : StatusTone.Info;
+            e.PaintBackground(e.CellBounds, true);
+            AppTheme.DrawStatusBadge(e.Graphics, e.CellBounds, text, e.CellStyle.Font ?? changesGrid.Font, tone);
+            e.Handled = true;
+        }
+
         private void FormatGridCell(object sender, DataGridViewCellFormattingEventArgs e)
         {
             if (e.RowIndex < 0 || e.Value == null) return;
-            var dark = AppTheme.IsDark;
             var text = e.Value.ToString();
 
             if (e.ColumnIndex == 0)
             {
                 if (string.Equals(text, "Conflict", StringComparison.OrdinalIgnoreCase))
-                    e.CellStyle.ForeColor = dark ? Color.FromArgb(245, 118, 118) : Color.FromArgb(196, 43, 28);
+                    e.CellStyle.ForeColor = AppTheme.ErrorTextColor;
                 else
-                    e.CellStyle.ForeColor = AppTheme.AccentColor;
+                    e.CellStyle.ForeColor = AppTheme.InfoTextColor;
             }
             else if (e.ColumnIndex == 1)
             {
                 switch (text)
                 {
                     case "Added":
-                        e.CellStyle.ForeColor = dark ? Color.FromArgb(118, 212, 132) : Color.FromArgb(16, 124, 16);
+                        e.CellStyle.ForeColor = AppTheme.SuccessTextColor;
                         break;
                     case "Deleted":
-                        e.CellStyle.ForeColor = dark ? Color.FromArgb(236, 108, 108) : Color.FromArgb(196, 43, 28);
+                        e.CellStyle.ForeColor = AppTheme.ErrorTextColor;
                         break;
                     case "Renamed":
-                        e.CellStyle.ForeColor = dark ? Color.FromArgb(182, 149, 248) : Color.FromArgb(116, 77, 169);
+                        e.CellStyle.ForeColor = AppTheme.CodeFunctionColor;
                         break;
                     default:
                         e.CellStyle.ForeColor = AppTheme.AccentColor;
@@ -1384,20 +1394,17 @@ namespace TabularEditor.UI.Dialogs
         private void ApplyTheme()
         {
             AppTheme.Apply(this);
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.ElevatedBackColor;
             lblTitle.BackColor = BackColor;
-            lblTitle.ForeColor = isRealConflict
-                ? (dark ? Color.FromArgb(245, 195, 85) : Color.FromArgb(156, 72, 0))
-                : (dark ? AppTheme.Text : SystemColors.ControlText);
+            lblTitle.ForeColor = isRealConflict ? AppTheme.WarningTextColor : AppTheme.TextPrimaryColor;
             lblSubtitle.BackColor = BackColor;
-            lblSubtitle.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblSubtitle.ForeColor = AppTheme.TextMutedColor;
             lblListHeader.BackColor = BackColor;
-            lblListHeader.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblListHeader.ForeColor = AppTheme.TextPrimaryColor;
             gridHost.BackColor = BackColor;
             gridBorder.BackColor = AppTheme.DividerColor;
             ModernUi.StyleGrid(changesGrid, ref gridHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
-            bottomBar.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            AppTheme.ApplyDialogFooter(bottomBar);
             btnCompare.ApplyTheme();
             btnPrimary.ApplyTheme();
             btnSaveLocal.ApplyTheme();
@@ -1853,27 +1860,26 @@ namespace TabularEditor.UI.Dialogs
         private void ApplyTheme()
         {
             AppTheme.Apply(this);
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.ElevatedBackColor;
             lblSummary.BackColor = BackColor;
-            lblSummary.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblSummary.ForeColor = AppTheme.TextPrimaryColor;
             mainSplit.BackColor = AppTheme.DividerColor;
             mainSplit.Panel1.BackColor = BackColor;
             mainSplit.Panel2.BackColor = BackColor;
             lblDiffTitle.BackColor = BackColor;
-            lblDiffTitle.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblDiffTitle.ForeColor = AppTheme.TextPrimaryColor;
             diffColumns.BackColor = BackColor;
-            lblLeftHeader.BackColor = dark ? Color.FromArgb(52, 32, 36) : Color.FromArgb(252, 236, 236);
-            lblLeftHeader.ForeColor = dark ? Color.FromArgb(244, 152, 152) : Color.FromArgb(164, 34, 34);
-            lblRightHeader.BackColor = dark ? Color.FromArgb(28, 52, 36) : Color.FromArgb(232, 248, 236);
-            lblRightHeader.ForeColor = dark ? Color.FromArgb(132, 224, 156) : Color.FromArgb(16, 120, 52);
+            lblLeftHeader.BackColor = AppTheme.ErrorBackColor;
+            lblLeftHeader.ForeColor = AppTheme.ErrorTextColor;
+            lblRightHeader.BackColor = AppTheme.SuccessBackColor;
+            lblRightHeader.ForeColor = AppTheme.SuccessTextColor;
             leftHost.BackColor = AppTheme.DividerColor;
             rightHost.BackColor = AppTheme.DividerColor;
-            leftBox.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            leftBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
-            rightBox.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            rightBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
-            bottomBar.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            leftBox.BackColor = AppTheme.EditorBackColor;
+            leftBox.ForeColor = AppTheme.TextPrimaryColor;
+            rightBox.BackColor = AppTheme.EditorBackColor;
+            rightBox.ForeColor = AppTheme.TextPrimaryColor;
+            AppTheme.ApplyDialogFooter(bottomBar);
             btnClose.ApplyTheme();
             ModernUi.StyleGrid(changesGrid, ref gridHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
         }
@@ -1949,11 +1955,10 @@ namespace TabularEditor.UI.Dialogs
         private void ApplyTheme()
         {
             AppTheme.Apply(this);
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.ElevatedBackColor;
             lblMessage.BackColor = BackColor;
-            lblMessage.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
-            bottomBar.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            lblMessage.ForeColor = AppTheme.TextPrimaryColor;
+            AppTheme.ApplyDialogFooter(bottomBar);
             btnSignInAgain.ApplyTheme();
             btnRetry.ApplyTheme();
             btnClose.ApplyTheme();
@@ -2106,15 +2111,14 @@ namespace TabularEditor.UI.Dialogs
         private void ApplyTheme()
         {
             AppTheme.Apply(this);
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.ElevatedBackColor;
             lblHeader.BackColor = BackColor;
-            lblHeader.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblHeader.ForeColor = AppTheme.TextPrimaryColor;
             contentHost.BackColor = BackColor;
-            contentBorder.BackColor = dark ? AppTheme.Border : AppTheme.LightBorder;
-            rtbTables.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            rtbTables.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
-            bottomBar.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            contentBorder.BackColor = AppTheme.DividerColor;
+            rtbTables.BackColor = AppTheme.SurfaceBackColor;
+            rtbTables.ForeColor = AppTheme.TextPrimaryColor;
+            AppTheme.ApplyDialogFooter(bottomBar);
             btnSkip.ApplyTheme();
             btnCalculateOnly.ApplyTheme();
             btnCalculateAndData.ApplyTheme();

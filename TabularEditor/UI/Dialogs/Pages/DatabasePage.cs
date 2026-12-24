@@ -48,14 +48,20 @@ namespace TabularEditor.UI.Dialogs.Pages
 
             if (!SystemInformation.HighContrast)
             {
-                var header = Color.FromArgb(232, 239, 247);
-                grid.ColumnHeadersDefaultCellStyle.BackColor = header;
-                grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = header;
-                grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(246, 249, 252);
-                grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(222, 235, 249);
-                grid.DefaultCellStyle.SelectionForeColor = SystemColors.WindowText;
-                grid.GridColor = Color.FromArgb(232, 239, 247);
+                grid.BackgroundColor = AppTheme.GridBackColor;
+                grid.DefaultCellStyle.BackColor = AppTheme.GridBackColor;
+                grid.DefaultCellStyle.ForeColor = AppTheme.TextPrimaryColor;
+                grid.ColumnHeadersDefaultCellStyle.BackColor = AppTheme.GridHeaderBackColor;
+                grid.ColumnHeadersDefaultCellStyle.ForeColor = AppTheme.GridHeaderForeColor;
+                grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = AppTheme.GridHeaderBackColor;
+                grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = AppTheme.GridHeaderForeColor;
+                grid.AlternatingRowsDefaultCellStyle.BackColor = AppTheme.GridAlternatingRowBackColor;
+                grid.AlternatingRowsDefaultCellStyle.ForeColor = AppTheme.TextPrimaryColor;
+                grid.DefaultCellStyle.SelectionBackColor = AppTheme.SelectionBackColor;
+                grid.DefaultCellStyle.SelectionForeColor = AppTheme.TextPrimaryColor;
+                grid.GridColor = AppTheme.GridLineColor;
             }
+            ModernUi.ApplyGridScrollBarTheme(grid);
 
             var scale = DeviceDpi / 96.0;
             grid.RowTemplate.Height = Math.Max(grid.Font.Height + 10, (int)Math.Round(28 * scale));
@@ -82,7 +88,8 @@ namespace TabularEditor.UI.Dialogs.Pages
                 var filter = new TextBox
                 {
                     AccessibleName = "Filter " + column.HeaderText,
-                    BackColor = filterPanel.BackColor,
+                    BackColor = AppTheme.InputBackColor,
+                    ForeColor = AppTheme.TextPrimaryColor,
                     BorderStyle = BorderStyle.None
                 };
                 columnFilters.Add(column, filter);

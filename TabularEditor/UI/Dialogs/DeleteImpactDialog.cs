@@ -515,7 +515,6 @@ namespace TabularEditor.UI.Dialogs
             MinimizeBox = false;
             ShowInTaskbar = false;
             AutoScaleMode = AutoScaleMode.Dpi;
-            Padding = new Padding(14);
 
             var lblHeader = new Label
             {
@@ -630,16 +629,31 @@ namespace TabularEditor.UI.Dialogs
                 Close();
             };
 
-            footerPanel = new Panel { Dock = DockStyle.Bottom, Height = 42, Padding = new Padding(0, 8, 0, 0) };
+            var gridBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
+            gridBorder.Controls.Add(impactGrid);
+
+            var bodyHost = new Panel
+            {
+                Dock = DockStyle.Fill,
+                Padding = new Padding(AppTheme.DialogPadding, AppTheme.DialogSectionSpacing, AppTheme.DialogPadding, 12)
+            };
+            bodyHost.Controls.Add(gridBorder);
+            bodyHost.Controls.Add(lblNote);
+            bodyHost.Controls.Add(lblHeader);
+
+            footerPanel = new Panel
+            {
+                Dock = DockStyle.Bottom,
+                Height = 54,
+                Padding = new Padding(AppTheme.DialogPadding, 0, AppTheme.DialogPadding, 0)
+            };
             footerPanel.Controls.AddRange(new Control[]
             {
                 btnSelectAll, btnClear, btnCancel, btnDeleteOnlySelected, btnDeleteWithChecked
             });
             footerPanel.Resize += (s, e) => LayoutFooter();
 
-            Controls.Add(impactGrid);
-            Controls.Add(lblNote);
-            Controls.Add(lblHeader);
+            Controls.Add(bodyHost);
             Controls.Add(footerPanel);
 
             CancelButton = btnCancel;
@@ -654,9 +668,14 @@ namespace TabularEditor.UI.Dialogs
             };
 
             AppTheme.Apply(this);
+            BackColor = AppTheme.ElevatedBackColor;
+            bodyHost.BackColor = BackColor;
+            lblHeader.BackColor = BackColor;
+            lblHeader.ForeColor = AppTheme.TextPrimaryColor;
+            gridBorder.BackColor = AppTheme.DividerColor;
             lblNote.BackColor = AppTheme.WarningBackColor;
             lblNote.ForeColor = AppTheme.WarningTextColor;
-            footerPanel.BackColor = BackColor;
+            AppTheme.ApplyDialogFooter(footerPanel);
             btnSelectAll.ApplyTheme();
             btnClear.ApplyTheme();
             btnCancel.ApplyTheme();
@@ -704,11 +723,11 @@ namespace TabularEditor.UI.Dialogs
         private void LayoutFooter()
         {
             var scale = DeviceDpi / 96.0;
-            var h = Math.Max(28, (int)Math.Round(30 * scale));
-            var y = Math.Max(4, (footerPanel.Height - h) / 2 + 2);
+            var h = Math.Max(28, (int)Math.Round(AppTheme.InputHeight * scale));
+            var y = (footerPanel.Height - h) / 2;
             var gap = Math.Max(6, (int)Math.Round(8 * scale));
 
-            var x = 0;
+            var x = footerPanel.Padding.Left;
             btnSelectAll.SetBounds(x, y, btnSelectAll.PreferredWidth(), h);
             x = btnSelectAll.Right + gap;
             btnClear.SetBounds(x, y, btnClear.PreferredWidth(), h);
@@ -717,7 +736,7 @@ namespace TabularEditor.UI.Dialogs
             var onlySelectedW = btnDeleteOnlySelected.PreferredWidth();
             var cancelW = btnCancel.PreferredWidth();
 
-            var rx = footerPanel.Width - withCheckedW;
+            var rx = footerPanel.Width - footerPanel.Padding.Right - withCheckedW;
             btnDeleteWithChecked.SetBounds(rx, y, withCheckedW, h);
             rx -= gap + onlySelectedW;
             btnDeleteOnlySelected.SetBounds(rx, y, onlySelectedW, h);

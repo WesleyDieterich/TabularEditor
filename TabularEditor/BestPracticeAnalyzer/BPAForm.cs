@@ -46,18 +46,120 @@ namespace TabularEditor.UI.Dialogs
         }
 
         private Font cachedBoldFont;
+        private Font cachedBadgeFont;
+
+        private sealed class SeverityBadgeControl : Aga.Controls.Tree.NodeControls.BindableControl
+        {
+            private readonly Func<Font> getBadgeFont;
+
+            public SeverityBadgeControl(Func<Font> getBadgeFont)
+            {
+                this.getBadgeFont = getBadgeFont;
+            }
+
+            public override Size MeasureSize(TreeNodeAdv node, DrawContext context)
+            {
+                return new Size(76, AppTheme.RowHeight);
+            }
+
+            public override void Draw(TreeNodeAdv node, DrawContext context)
+            {
+                int severity;
+                bool muted = false;
+                if (node.Tag is BestPracticeRule rule)
+                {
+                    severity = rule.Severity;
+                    muted = !rule.Enabled;
+                }
+                else if (node.Tag is AnalyzerResult result)
+                {
+                    severity = result.Rule?.Severity ?? 1;
+                    muted = result.Ignored;
+                }
+                else
+                {
+                    return;
+                }
+
+                StatusTone tone;
+                string label;
+                if (muted)
+                {
+                    tone = StatusTone.Neutral;
+                    label = severity >= 3 ? $"Error ({severity})" : severity == 2 ? "Warning" : "Info";
+                }
+                else if (severity >= 3)
+                {
+                    tone = StatusTone.Error;
+                    label = severity > 3 ? $"Error ({severity})" : "Error";
+                }
+                else if (severity == 2)
+                {
+                    tone = StatusTone.Warning;
+                    label = "Warning";
+                }
+                else
+                {
+                    tone = StatusTone.Info;
+                    label = "Info";
+                }
+
+                AppTheme.DrawStatusBadge(context.Graphics, context.Bounds, label, getBadgeFont(), tone);
+            }
+        }
 
         public BPAForm()
         {
             InitializeComponent();
-            Disposed += (s, e) => cachedBoldFont?.Dispose();
-            VisibleChanged += (s, e) => { if (Visible) ApplyModernIcons(); };
+            Disposed += (s, e) =>
+            {
+                cachedBoldFont?.Dispose();
+                cachedBadgeFont?.Dispose();
+            };
+
+            // Minimalist toolbar, status bar, and modern tree styling:
+            splitter1.Visible = false;
+            toolStrip1.AutoSize = false;
+            toolStrip1.GripStyle = ToolStripGripStyle.Hidden;
+            toolStrip1.Padding = new Padding(6, 0, 6, 0);
+            toolStrip1.Height = Math.Max(32, (int)Math.Round(AppTheme.ToolbarHeight * DeviceDpi / 96.0));
+            toolStrip1.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(AppTheme.DividerColor))
+                    e.Graphics.DrawLine(pen, 0, toolStrip1.Height - 1, toolStrip1.Width, toolStrip1.Height - 1);
+            };
+            statusStrip1.SizingGrip = false;
+            statusStrip1.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(AppTheme.DividerColor))
+                    e.Graphics.DrawLine(pen, 0, 0, statusStrip1.Width, 0);
+            };
+
+            tvResults.BorderStyle = BorderStyle.None;
+            tvResults.RowHeight = Math.Max(24, (int)Math.Round(AppTheme.RowHeight * DeviceDpi / 96.0));
+            colSeverity.Width = Math.Max(84, (int)Math.Round(86 * DeviceDpi / 96.0));
+
+            // Replace raw numeric severity text with crisp semantic status pills:
+            var badgeControl = new SeverityBadgeControl(() =>
+            {
+                if (cachedBadgeFont == null)
+                    cachedBadgeFont = AppTheme.CreateUiFont(7.75f, FontStyle.Bold);
+                return cachedBadgeFont;
+            })
+            {
+                ParentColumn = colSeverity,
+                LeftMargin = 2
+            };
+            tvResults.NodeControls.Remove(txtSeverity);
+            tvResults.NodeControls.Add(badgeControl);
+
+            VisibleChanged += (s, e) => { if (Visible) ApplyTheme(); };
             menContext.Opening += (s, e) =>
             {
                 ApplyModernIcons();
                 UI.AppTheme.ApplyContextMenu(menContext);
             };
-            ApplyModernIcons();
+            ApplyTheme();
 
             Analyzer = new Analyzer();
 
@@ -68,6 +170,17 @@ namespace TabularEditor.UI.Dialogs
             tvResults.DefaultToolTipProvider = new AnalyzerResultTooltip();
 
             tvResults.KeyDown += TvResults_KeyDown;
+        }
+
+        private void ApplyTheme()
+        {
+            DialogTheme.Apply(this);
+            tvResults.ApplyTheme();
+            UI.AppTheme.ApplyContextMenu(menContext);
+            ApplyModernIcons();
+            toolStrip1.Invalidate();
+            statusStrip1.Invalidate();
+            tvResults.Invalidate();
         }
 
         private void ApplyModernIcons()
@@ -281,6 +394,7 @@ namespace TabularEditor.UI.Dialogs
 
         public void ShowBPA()
         {
+            ApplyTheme();
             Show();
             BringToFront();
             RefreshUI();
@@ -298,9 +412,9 @@ namespace TabularEditor.UI.Dialogs
                 e.Font = cachedBoldFont;
 
                 if (!rule.Enabled)
-                    e.TextColor = e.Context.DrawSelection == DrawSelectionMode.None ? SystemColors.GrayText : Color.Silver;
+                    e.TextColor = AppTheme.TextMutedColor;
                 else if (rule.HasError)
-                    e.TextColor = e.Context.DrawSelection == DrawSelectionMode.None ? Color.Red : Color.Pink;
+                    e.TextColor = AppTheme.ErrorTextColor;
 
                 if (e.Control == txtObjectName)
                     e.FullRowDraw = true;
@@ -310,7 +424,7 @@ namespace TabularEditor.UI.Dialogs
             }
             else if (e.Node.Tag is AnalyzerResult result)
             {
-                if(result.Ignored) e.TextColor = e.Context.DrawSelection == DrawSelectionMode.None ? SystemColors.GrayText : Color.Silver;
+                if (result.Ignored) e.TextColor = AppTheme.TextMutedColor;
             }
         }
 
@@ -318,7 +432,7 @@ namespace TabularEditor.UI.Dialogs
         {
             if (e.Node.Tag is AnalyzerResult result)
             {
-                if (result.Ignored) e.TextColor = e.Context.DrawSelection == DrawSelectionMode.None ? SystemColors.GrayText : Color.Silver;
+                e.TextColor = result.Ignored ? AppTheme.TextMutedColor : AppTheme.TextSecondaryColor;
             }
         }
 

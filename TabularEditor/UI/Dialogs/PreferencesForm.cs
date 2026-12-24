@@ -61,9 +61,7 @@ namespace TabularEditor.UI.Dialogs
             e.Graphics.Clear(bg);
 
             var title = group.Text ?? string.Empty;
-            var textColor = SystemInformation.HighContrast
-                ? System.Drawing.SystemColors.ControlText
-                : AppTheme.IsDark ? AppTheme.Text : System.Drawing.SystemColors.ControlText;
+            var textColor = AppTheme.TextPrimaryColor;
             var titleSize = TextRenderer.MeasureText(e.Graphics, title, sectionHeaderFont,
                 new System.Drawing.Size(Math.Max(1, group.Width - 12), 32),
                 TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
@@ -82,15 +80,9 @@ namespace TabularEditor.UI.Dialogs
 
         private static System.Drawing.Color ResolveGroupBoxBackColor(GroupBox group)
         {
-            if (!AppTheme.IsDark && !SystemInformation.HighContrast && Application.RenderWithVisualStyles)
-            {
-                for (var p = group.Parent; p != null; p = p.Parent)
-                {
-                    if (p is TabPage page && page.UseVisualStyleBackColor)
-                        return System.Drawing.SystemColors.Window;
-                }
-            }
-            return group.Parent?.BackColor ?? group.BackColor;
+            if (SystemInformation.HighContrast)
+                return group.Parent?.BackColor ?? group.BackColor;
+            return AppTheme.ElevatedBackColor;
         }
 
         private void CmbIndentModeCM_SelectionChangeCommitted(object sender, EventArgs e)
@@ -149,7 +141,12 @@ namespace TabularEditor.UI.Dialogs
             Handler = handler;
 
             LoadSettings();
-            AppTheme.Apply(this);
+            DialogTheme.Apply(this);
+            if (!SystemInformation.HighContrast)
+            {
+                lblCurrentVersion.ForeColor = AppTheme.TextSecondaryColor;
+                lblAvailableVersion.ForeColor = AppTheme.AccentColor;
+            }
 
             var showCm = handler != null && (handler.HasSerializeOptions || !handler.IsConnected);
             SetCurrentModelTabVisible(showCm);
