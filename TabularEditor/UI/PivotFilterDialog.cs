@@ -20,16 +20,10 @@ namespace TabularEditor.UI
         private readonly Func<CancellationToken, Task<object[]>> loadValues;
         private readonly bool date;
         private readonly bool numeric;
-        private readonly ComboBox mode = Picker("Filter mode");
-        private readonly ComboBox operation = Picker("Filter operator");
-        private readonly TextBox operand = new TextBox { Dock = DockStyle.Top, AccessibleName = "Filter value" };
-        private readonly Panel searchHost = new Panel { Dock = DockStyle.Top, Height = 28 };
-        private readonly TextBox search = new TextBox
-        {
-            BorderStyle = BorderStyle.None,
-            Anchor = AnchorStyles.Left | AnchorStyles.Right,
-            AccessibleName = "Search filter values"
-        };
+        private readonly ModernDropdown mode = Picker("Filter mode");
+        private readonly ModernDropdown operation = Picker("Filter operator");
+        private readonly ModernSearchBox operand = new ModernSearchBox("Filter value...") { Dock = DockStyle.Top, Height = AppTheme.InputHeight };
+        private readonly ModernSearchBox search = new ModernSearchBox("Search values...") { Dock = DockStyle.Top, Height = AppTheme.InputHeight };
         private readonly Panel valuesFrame = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
         private readonly CheckedListBox values = new CheckedListBox
         {
@@ -54,8 +48,8 @@ namespace TabularEditor.UI
             LinkBehavior = LinkBehavior.HoverUnderline,
             Visible = false
         };
-        private readonly Label status = new Label { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 6, 0, 4) };
-        private readonly Button apply = new Button { Text = "Apply", AutoSize = true, MinimumSize = new Size(80, 28) };
+        private readonly Label status = new Label { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 8, 0, 4) };
+        private readonly ModernButton apply = new ModernButton("Apply", primary: true);
         private readonly Panel basic = new Panel { Dock = DockStyle.Fill };
         private readonly TableLayoutPanel condition = new TableLayoutPanel
         {
@@ -102,20 +96,13 @@ namespace TabularEditor.UI
                 Padding = new Padding(0, 0, 0, 8)
             };
 
-            mode.Items.AddRange(new object[] { "Basic (select values)", "Advanced (condition)" });
+            mode.SetItems(new[] { "Basic (select values)", "Advanced (condition)" }, 0);
             mode.Visible = loadValues != null;
-            operation.Items.AddRange(date
-                ? new object[] { "On", "Before", "After", "On or before", "On or after", "Between" }
+            operation.SetItems(date
+                ? new[] { "On", "Before", "After", "On or before", "On or after", "Between" }
                 : numeric
-                    ? new object[] { "Equals", "Does not equal", "Greater than", "Greater than or equal", "Less than", "Less than or equal" }
-                    : new object[] { "Equals", "Contains", "Starts with", "Ends with", "Does not equal", "Does not contain" });
-            operation.SelectedIndex = 0;
-
-            searchHost.Controls.Add(search);
-            searchHost.Paint += PaintSearchHost;
-            searchHost.Resize += (s, e) => CenterSearchBox();
-            search.FontChanged += (s, e) => CenterSearchBox();
-            CenterSearchBox();
+                    ? new[] { "Equals", "Does not equal", "Greater than", "Greater than or equal", "Less than", "Less than or equal" }
+                    : new[] { "Equals", "Contains", "Starts with", "Ends with", "Does not equal", "Does not contain" }, 0);
 
             var selectBar = new Panel { Dock = DockStyle.Top, Height = 28 };
             selectBar.Controls.Add(all);
@@ -132,16 +119,15 @@ namespace TabularEditor.UI
             valuesFrame.Controls.Add(values);
             values.HandleCreated += (s, e) => AppTheme.ApplyScrollBarTheme(values);
 
-            var searchSpacer = new Panel { Dock = DockStyle.Top, Height = 4 };
+            var searchSpacer = new Panel { Dock = DockStyle.Top, Height = 6 };
             basic.Controls.Add(valuesFrame);
             basic.Controls.Add(selectBar);
             basic.Controls.Add(searchSpacer);
-            basic.Controls.Add(searchHost);
+            basic.Controls.Add(search);
 
-            search.HandleCreated += (s, e) => search.SetCueBanner("Search values...");
-            operand.HandleCreated += (s, e) => operand.SetCueBanner("Filter value");
             condition.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             condition.Controls.Add(operation);
+            condition.Controls.Add(new Panel { Height = 6, Margin = Padding.Empty });
             if (date)
             {
                 var format = DaxQueryEditor.NormalizeModelDateFormat(DaxQueryEditor.DisplayFormat(column.FormatString ?? ""));
@@ -166,39 +152,41 @@ namespace TabularEditor.UI
             }
             else condition.Controls.Add(operand);
 
-            var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 0) };
+            var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 10, 0, 0) };
             body.Controls.Add(basic);
             body.Controls.Add(condition);
-            var actions = new FlowLayoutPanel
+
+            var footer = new Panel { Dock = DockStyle.Bottom, Height = 54, Padding = new Padding(AppTheme.DialogPadding, 0, AppTheme.DialogPadding, 0) };
+            var cancel = new ModernButton("Cancel", primary: false) { DialogResult = DialogResult.Cancel };
+            footer.Controls.AddRange(new Control[] { cancel, apply });
+            footer.Resize += (s, e) =>
             {
-                Dock = DockStyle.Fill,
-                AutoSize = true,
-                FlowDirection = FlowDirection.RightToLeft,
-                WrapContents = false,
-                Padding = new Padding(0, 4, 0, 0)
+                var btnH = AppTheme.InputHeight;
+                var y = (footer.Height - btnH) / 2;
+                var aw = Math.Max(82, apply.PreferredWidth());
+                var cw = Math.Max(78, cancel.PreferredWidth());
+                apply.SetBounds(footer.Width - footer.Padding.Right - aw, y, aw, btnH);
+                cancel.SetBounds(apply.Left - 8 - cw, y, cw, btnH);
             };
-            var cancel = new Button { Text = "Cancel", AutoSize = true, MinimumSize = new Size(76, 28), DialogResult = DialogResult.Cancel };
-            actions.Controls.AddRange(new Control[] { cancel, apply });
 
             var layout = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
-                RowCount = 5,
-                Padding = new Padding(14)
+                RowCount = 4,
+                Padding = new Padding(AppTheme.DialogPadding, 16, AppTheme.DialogPadding, 8)
             };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.Controls.Add(subtitle, 0, 0);
             layout.Controls.Add(mode, 0, 1);
             layout.Controls.Add(body, 0, 2);
             layout.Controls.Add(status, 0, 3);
-            layout.Controls.Add(actions, 0, 4);
             Controls.Add(layout);
+            Controls.Add(footer);
             CancelButton = cancel;
             AcceptButton = apply;
 
@@ -232,7 +220,7 @@ namespace TabularEditor.UI
                 }
                 else
                 {
-                    operation.SelectedItem = previous.Operation;
+                    operation.SelectItem(previous.Operation);
                     if (previous.FirstDate.HasValue) start?.SetDate(previous.FirstDate.Value);
                     if (previous.LastDate.HasValue) end?.SetDate(previous.LastDate.Value);
                     operand.Text = previous.Operand ?? "";
@@ -240,20 +228,35 @@ namespace TabularEditor.UI
             }
             mode.SelectedIndex = loadValues != null && (previous == null || previous.SelectedValues != null) ? 0 : 1;
             AppTheme.Apply(this);
-            var dark = AppTheme.IsDark;
-            subtitle.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            selectionCount.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            status.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            BackColor = AppTheme.SurfaceBackColor;
+            layout.BackColor = AppTheme.SurfaceBackColor;
+            body.BackColor = AppTheme.SurfaceBackColor;
+            basic.BackColor = AppTheme.SurfaceBackColor;
+            condition.BackColor = AppTheme.SurfaceBackColor;
+            selectBar.BackColor = AppTheme.SurfaceBackColor;
+            searchSpacer.BackColor = AppTheme.SurfaceBackColor;
+            subtitle.BackColor = AppTheme.SurfaceBackColor;
+            subtitle.ForeColor = AppTheme.TextMutedColor;
+            selectionCount.BackColor = AppTheme.SurfaceBackColor;
+            selectionCount.ForeColor = AppTheme.TextMutedColor;
+            status.BackColor = AppTheme.SurfaceBackColor;
+            status.ForeColor = AppTheme.TextMutedColor;
+            all.BackColor = AppTheme.SurfaceBackColor;
+            AppTheme.ApplyCheckBoxTheme(all);
+            clearSelection.BackColor = AppTheme.SurfaceBackColor;
             clearSelection.LinkColor = AppTheme.AccentColor;
             clearSelection.ActiveLinkColor = AppTheme.AccentColor;
-            searchHost.BackColor = dark ? AppTheme.Surface : SystemColors.Control;
-            search.BackColor = dark ? AppTheme.Window : SystemColors.Window;
-            search.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
-            valuesFrame.BackColor = dark ? AppTheme.Window : SystemColors.Window;
-            values.BackColor = dark ? AppTheme.Window : SystemColors.Window;
-            values.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+            valuesFrame.BackColor = AppTheme.InputBackColor;
+            values.BackColor = AppTheme.InputBackColor;
+            values.ForeColor = AppTheme.TextPrimaryColor;
             AppTheme.ApplyScrollBarTheme(values);
-            CenterSearchBox();
+            AppTheme.ApplyDialogFooter(footer);
+            mode.ApplyTheme();
+            operation.ApplyTheme();
+            search.ApplyTheme();
+            operand.ApplyTheme();
+            apply.ApplyTheme();
+            cancel.ApplyTheme();
             LayoutSelectBar(selectBar);
             calendar?.ApplyPalette();
             Shown += async (sender, args) => await LoadChoicesAsync();
@@ -262,14 +265,6 @@ namespace TabularEditor.UI
                 var cancellation = loading;
                 if (cancellation != null) cancelLoading = Task.Run(() => cancellation.Cancel());
             };
-        }
-
-        private void CenterSearchBox()
-        {
-            const int padX = 8;
-            var tbHeight = search.PreferredHeight;
-            var y = Math.Max(2, (searchHost.Height - tbHeight) / 2);
-            search.SetBounds(padX, y, Math.Max(20, searchHost.Width - padX * 2), tbHeight);
         }
 
         private void LayoutSelectBar(Panel bar)
@@ -287,41 +282,19 @@ namespace TabularEditor.UI
             selectionCount.Location = new Point(Math.Max(all.Right + 8, right - sc.Width), (bar.Height - sc.Height) / 2);
         }
 
-        private void PaintSearchHost(object sender, PaintEventArgs e)
-        {
-            var dark = AppTheme.IsDark;
-            var rect = new Rectangle(0, 0, Math.Max(1, searchHost.Width - 1), Math.Max(1, searchHost.Height - 1));
-            var prev = e.Graphics.SmoothingMode;
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            try
-            {
-                using (var path = AppTheme.CreateRoundedRect(rect, 4))
-                {
-                    using (var fill = new SolidBrush(dark ? AppTheme.Window : SystemColors.Window))
-                        e.Graphics.FillPath(fill, path);
-                    using (var pen = new Pen(AppTheme.DividerColor))
-                        e.Graphics.DrawPath(pen, path);
-                }
-            }
-            finally
-            {
-                e.Graphics.SmoothingMode = prev;
-            }
-        }
-
         private void PaintValuesFrame(object sender, PaintEventArgs e)
         {
-            using (var pen = new Pen(AppTheme.DividerColor))
+            using (var pen = new Pen(AppTheme.ControlBorderColor))
                 e.Graphics.DrawRectangle(pen, 0, 0, Math.Max(0, valuesFrame.Width - 1), Math.Max(0, valuesFrame.Height - 1));
         }
 
         public Filter Result { get; private set; }
         private bool IsBasic => mode.SelectedIndex == 0;
 
-        private static ComboBox Picker(string name) => new ComboBox
+        private static ModernDropdown Picker(string name) => new ModernDropdown
         {
             Dock = DockStyle.Top,
-            DropDownStyle = ComboBoxStyle.DropDownList,
+            Height = AppTheme.InputHeight,
             AccessibleName = name
         };
 
@@ -329,7 +302,7 @@ namespace TabularEditor.UI
         {
             if (loadValues == null)
             {
-                operand.Focus();
+                operand.Input.Focus();
                 return;
             }
 
@@ -342,7 +315,7 @@ namespace TabularEditor.UI
                 SetChoices(data.Concat(selected).Distinct().OrderByDescending(value => selected.Contains(value)));
                 loadStatus = choices.Length == 0 ? "No values found." : "";
                 UpdateMode();
-                if (IsBasic) search.Focus();
+                if (IsBasic) search.Input.Focus();
             }
             catch (Exception error)
             {
@@ -419,10 +392,11 @@ namespace TabularEditor.UI
             condition.Visible = !IsBasic;
             if (date)
             {
-                end.Visible = operation.Text == "Between";
+                end.Visible = operation.SelectedText == "Between";
                 calendar.Visible = !IsBasic && calendarTarget != null;
                 calendar.ApplyPalette();
             }
+            status.ForeColor = AppTheme.TextMutedColor;
             status.Text = IsBasic ? loadStatus : "";
             apply.Enabled = !IsBasic || (loaded && selected.Count > 0);
         }
@@ -451,19 +425,21 @@ namespace TabularEditor.UI
             {
                 if (!start.TryRead(out var first))
                 {
+                    status.ForeColor = AppTheme.ErrorTextColor;
                     status.Text = "Enter a valid date.";
                     start.Input.Focus();
                     return;
                 }
-                var between = operation.Text == "Between";
+                var between = operation.SelectedText == "Between";
                 var last = first;
                 if (between && (!end.TryRead(out last) || last.Date < first.Date))
                 {
+                    status.ForeColor = AppTheme.ErrorTextColor;
                     status.Text = "Enter an end date on or after the start date.";
                     end.Input.Focus();
                     return;
                 }
-                Result = DateFilter(operation.Text, first.Date, last.Date, culture);
+                Result = DateFilter(operation.SelectedText, first.Date, last.Date, culture);
                 Result.FirstDate = first.Date;
                 Result.LastDate = between ? last.Date : (DateTime?)null;
             }
@@ -475,24 +451,26 @@ namespace TabularEditor.UI
                 if (!decimal.TryParse(operand.Text, style, culture, out var number) ||
                     (integral && (number < long.MinValue || number > long.MaxValue)))
                 {
+                    status.ForeColor = AppTheme.ErrorTextColor;
                     status.Text = integral ? "Enter a valid whole number." : "Enter a valid number.";
-                    operand.Focus();
+                    operand.Input.Focus();
                     return;
                 }
-                Result = NumberFilter(operation.Text, operand.Text, number);
+                Result = NumberFilter(operation.SelectedText, operand.Text, number);
             }
             else
             {
-                if (operand.Text.Length == 0 && operation.Text != "Equals")
+                if (operand.Text.Length == 0 && operation.SelectedText != "Equals")
                 {
+                    status.ForeColor = AppTheme.ErrorTextColor;
                     status.Text = "Enter a value.";
-                    operand.Focus();
+                    operand.Input.Focus();
                     return;
                 }
-                Result = TextFilter(operation.Text, operand.Text);
+                Result = TextFilter(operation.SelectedText, operand.Text);
             }
             Result.LoadModelValues = loadValues != null;
-            Result.Operation = operation.Text;
+            Result.Operation = operation.SelectedText;
             Result.Operand = operand.Text;
             DialogResult = DialogResult.OK;
         }

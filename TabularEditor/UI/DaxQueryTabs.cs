@@ -14,7 +14,7 @@ namespace TabularEditor.UI
         private readonly Func<TabularModelHandler> getHandler;
         private readonly bool previewOnly;
         private readonly List<QueryTab> tabs = new List<QueryTab>();
-        private readonly Panel bar = new Panel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(3, 3, 3, 0) };
+        private readonly Panel bar = new Panel { Dock = DockStyle.Top, Height = AppTheme.SubTabBarHeight, Padding = new Padding(4, 2, 4, 0) };
         private readonly FlowLayoutPanel strip = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill, WrapContents = false, AutoScroll = true
@@ -96,8 +96,8 @@ namespace TabularEditor.UI
             BackColor = bar.BackColor = strip.BackColor = TabBackColor(false);
             if (emptyPrompt != null)
             {
-                emptyPrompt.BackColor = AppTheme.IsDark ? AppTheme.Window : SystemColors.Window;
-                emptyPrompt.ForeColor = AppTheme.IsDark ? AppTheme.Muted : SystemColors.GrayText;
+                emptyPrompt.BackColor = AppTheme.SurfaceBackColor;
+                emptyPrompt.ForeColor = AppTheme.TextMutedColor;
             }
             bar.Invalidate();
             AppTheme.ApplyScrollBarTheme(strip);
@@ -401,19 +401,50 @@ namespace TabularEditor.UI
         {
             using (var dialog = new Form
             {
-                Text = title, ClientSize = new Size(330, 84), StartPosition = FormStartPosition.CenterParent,
-                FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false
+                Text = title, ClientSize = new Size(360, 128), StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false,
+                AutoScaleMode = AutoScaleMode.Dpi
             })
             {
-                var name = new TextBox { Text = currentName, MaxLength = 100, Bounds = new Rectangle(12, 12, 306, 24) };
-                var save = new Button { Text = "Rename", DialogResult = DialogResult.OK, Location = new Point(162, 45) };
-                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(243, 45) };
-                dialog.Controls.AddRange(new Control[] { name, save, cancel });
+                var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(AppTheme.DialogPadding, 16, AppTheme.DialogPadding, 12) };
+                var label = new Label { Text = "Query name", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 6) };
+                var name = new ModernSearchBox("Query name") { Dock = DockStyle.Top, Height = AppTheme.InputHeight };
+                name.Input.MaxLength = 100;
+                name.Text = currentName ?? string.Empty;
+                body.Controls.Add(name);
+                body.Controls.Add(label);
+
+                var footer = new Panel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(AppTheme.DialogPadding, 0, AppTheme.DialogPadding, 0) };
+                var save = new ModernButton("Rename", primary: true) { DialogResult = DialogResult.OK };
+                var cancel = new ModernButton("Cancel", primary: false) { DialogResult = DialogResult.Cancel };
+                footer.Controls.AddRange(new Control[] { save, cancel });
+                footer.Resize += (s, e) =>
+                {
+                    var btnH = AppTheme.InputHeight;
+                    var y = (footer.Height - btnH) / 2;
+                    var cw = Math.Max(76, cancel.PreferredWidth());
+                    var sw = Math.Max(84, save.PreferredWidth());
+                    cancel.SetBounds(footer.Width - footer.Padding.Right - cw, y, cw, btnH);
+                    save.SetBounds(cancel.Left - 8 - sw, y, sw, btnH);
+                };
+
+                dialog.Controls.Add(body);
+                dialog.Controls.Add(footer);
                 dialog.AcceptButton = save;
                 dialog.CancelButton = cancel;
                 name.TextChanged += (sender, args) => save.Enabled = !string.IsNullOrWhiteSpace(name.Text);
-                name.SelectAll();
+                save.Enabled = !string.IsNullOrWhiteSpace(name.Text);
+
                 AppTheme.Apply(dialog);
+                dialog.BackColor = AppTheme.SurfaceBackColor;
+                body.BackColor = AppTheme.SurfaceBackColor;
+                label.BackColor = AppTheme.SurfaceBackColor;
+                label.ForeColor = AppTheme.TextSecondaryColor;
+                AppTheme.ApplyDialogFooter(footer);
+                name.ApplyTheme();
+                save.ApplyTheme();
+                cancel.ApplyTheme();
+                dialog.Shown += (s, e) => { name.Input.SelectAll(); name.Input.Focus(); };
                 return dialog.ShowDialog(owner) == DialogResult.OK && !string.IsNullOrWhiteSpace(name.Text)
                     ? name.Text.Trim() : null;
             }
@@ -422,9 +453,10 @@ namespace TabularEditor.UI
         private void SizeTabStrip()
         {
             if (strip.Width < 1) return;
+            var baseHeight = Math.Max(28, (int)Math.Round(AppTheme.SubTabBarHeight * DeviceDpi / 96.0));
             var needsScroll = tabs.Sum(tab => tab.Header.Width + tab.Header.Margin.Horizontal) +
                 (addButton == null ? 0 : addButton.Width + addButton.Margin.Horizontal) > strip.Width;
-            bar.Height = 34 + (needsScroll ? SystemInformation.HorizontalScrollBarHeight : 0);
+            bar.Height = baseHeight + (needsScroll ? SystemInformation.HorizontalScrollBarHeight : 0);
         }
 
         private void StyleTab(QueryTab tab)
@@ -455,14 +487,14 @@ namespace TabularEditor.UI
 
         internal static Label CreateDirtyIndicator() => new Label
         {
-            Text = "●", TextAlign = ContentAlignment.MiddleCenter, Size = new Size(14, 27),
+            Text = "●", TextAlign = ContentAlignment.MiddleCenter, Size = new Size(14, 24),
             Margin = Padding.Empty, AccessibleName = "Unsaved changes", Visible = false
         };
 
         internal static void StyleDirtyIndicator(Label indicator, bool selected)
         {
             indicator.BackColor = TabBackColor(selected);
-            indicator.ForeColor = AppTheme.IsDark ? AppTheme.Muted : SystemColors.ControlText;
+            indicator.ForeColor = selected ? AppTheme.AccentColor : AppTheme.TextMutedColor;
         }
 
         internal static Color TabSeparatorColor => AppTheme.DividerColor;
@@ -486,30 +518,24 @@ namespace TabularEditor.UI
             }
         }
 
-        internal static Color TabBackColor(bool selected) => SystemInformation.HighContrast
-            ? (selected ? SystemColors.Window : SystemColors.Control)
-            : AppTheme.IsDark
-                ? (selected ? AppTheme.Window : AppTheme.Surface)
-                : (selected ? SystemColors.Window : AppTheme.LightSurface);
+        internal static Color TabBackColor(bool selected) => selected
+            ? AppTheme.SurfaceBackColor
+            : AppTheme.SubtleBackColor;
 
         internal static void StyleButton(Button button, bool selected = false)
         {
-            var dark = AppTheme.IsDark;
             button.BackColor = TabBackColor(selected);
-            button.ForeColor = selected
-                ? (dark ? AppTheme.Text : SystemColors.ControlText)
-                : (dark ? AppTheme.Muted : AppTheme.LightMuted);
-            button.FlatAppearance.MouseOverBackColor = selected
-                ? (dark ? AppTheme.Raised : AppTheme.LightHover)
-                : (dark ? AppTheme.Raised : AppTheme.LightHover);
-            button.FlatAppearance.MouseDownBackColor = dark ? AppTheme.Selection : AppTheme.LightSelection;
+            button.ForeColor = selected ? AppTheme.TextPrimaryColor : AppTheme.TextSecondaryColor;
+            button.FlatAppearance.MouseOverBackColor = AppTheme.HoverBackColor;
+            button.FlatAppearance.MouseDownBackColor = AppTheme.SelectionBackColor;
         }
 
         internal static Button HeaderButton(string text, string description) =>
-            new Button
+            new NoFocusCueButton
             {
                 Text = text, AccessibleName = description, FlatStyle = FlatStyle.Flat,
-                Size = new Size(27, 29), Margin = Padding.Empty, UseVisualStyleBackColor = false
+                Size = new Size(26, 26), Margin = Padding.Empty, UseVisualStyleBackColor = false,
+                Cursor = Cursors.Hand
             };
 
         internal static FlowLayoutPanel CreateTabHeader()
@@ -527,8 +553,9 @@ namespace TabularEditor.UI
             new TabTitleButton
             {
                 Text = name, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                FlatStyle = FlatStyle.Flat, MinimumSize = new Size(56, 29), MaximumSize = new Size(220, 29),
-                AutoEllipsis = true, Margin = Padding.Empty, UseMnemonic = false, UseVisualStyleBackColor = false
+                FlatStyle = FlatStyle.Flat, MinimumSize = new Size(56, 26), MaximumSize = new Size(220, 26),
+                AutoEllipsis = true, Margin = Padding.Empty, UseMnemonic = false, UseVisualStyleBackColor = false,
+                Cursor = Cursors.Hand
             };
 
         private sealed class QueryTab
@@ -582,7 +609,12 @@ namespace TabularEditor.UI
             }
         }
 
-        private sealed class TabTitleButton : Button
+        private class NoFocusCueButton : Button
+        {
+            protected override bool ShowFocusCues => false;
+        }
+
+        private sealed class TabTitleButton : NoFocusCueButton
         {
             public TabTitleButton() => SetStyle(ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, true);
         }

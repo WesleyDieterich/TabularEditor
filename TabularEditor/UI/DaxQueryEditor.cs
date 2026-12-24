@@ -77,7 +77,7 @@ namespace TabularEditor.UI
             Font codeFont = null;
             if (previewQuery == null)
             {
-                codeFont = FormMain.CreateWorkspaceFont("Cascadia Mono", "Consolas", 9.75f);
+                codeFont = AppTheme.CreateCodeFont(9.5f);
                 editor = new CodeEditor
                 {
                     Dock = DockStyle.Fill, BorderStyle = BorderStyle.None,
@@ -125,14 +125,14 @@ namespace TabularEditor.UI
                 IconKind = previewQuery == null ? IconKind.Run : IconKind.Refresh
             };
             runButton.Click += async (sender, args) => await ExecuteAsync();
-            cancelButton = new ModernButton("Cancel", primary: false) { Enabled = false, IconKind = IconKind.Cancel };
+            cancelButton = new ModernButton("Cancel", primary: false) { Enabled = false, Ghost = true, IconKind = IconKind.Cancel };
             cancelButton.Click += (sender, args) => CancelExecution();
 
             if (previewQuery == null)
             {
-                formatButton = new ModernButton("Format DAX", primary: false) { IconKind = IconKind.FormatDax };
+                formatButton = new ModernButton("Format DAX", primary: false) { Ghost = true, IconKind = IconKind.FormatDax };
                 formatButton.Click += (sender, args) => FormatDax();
-                saveScriptButton = new ModernButton("Save Script", primary: false) { IconKind = IconKind.Save };
+                saveScriptButton = new ModernButton("Save Script", primary: false) { Ghost = true, IconKind = IconKind.Save };
                 saveScriptButton.Click += (sender, args) => SaveRequested?.Invoke(this, EventArgs.Empty);
                 editorCommands = new ModernCommandBar();
                 editorCommands.Controls.AddRange(new Control[] { runButton, cancelButton, formatButton, saveScriptButton });
@@ -144,12 +144,11 @@ namespace TabularEditor.UI
             collapsedResultsCommands = new ModernCommandBar
             {
                 Dock = DockStyle.Bottom,
-                Height = 36,
                 DrawTopBorder = true,
                 DrawBottomBorder = false,
                 Visible = false
             };
-            showResultsButton = new ModernButton("Show results", primary: false);
+            showResultsButton = new ModernButton("Show results", primary: false) { SubtlePill = true };
             showResultsButton.Click += (sender, args) => ShowResultsPane();
             collapsedResultsCommands.Controls.Add(showResultsButton);
             collapsedResultsCommands.Resize += (s, e) => LayoutCollapsedResultsBar();
@@ -195,7 +194,7 @@ namespace TabularEditor.UI
             };
             rowCount = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleLeft };
             resultCommands = new ModernCommandBar { DrawTopBorder = previewQuery == null, DrawBottomBorder = true };
-            exportButton = new ModernButton("Export to Excel", primary: false) { Enabled = false, IconKind = IconKind.ExportExcel };
+            exportButton = new ModernButton("Export to Excel", primary: false) { Enabled = false, Ghost = true, IconKind = IconKind.ExportExcel };
             exportButton.Click += (sender, args) => Export();
 
             if (previewQuery != null)
@@ -210,7 +209,7 @@ namespace TabularEditor.UI
             resultCommands.Controls.Add(rowCount);
             if (previewQuery == null)
             {
-                hideResultsButton = new ModernButton("Hide results", primary: false);
+                hideResultsButton = new ModernButton("Hide results", primary: false) { SubtlePill = true };
                 hideResultsButton.Click += (sender, args) =>
                 {
                     split.Panel2Collapsed = true;
@@ -248,7 +247,7 @@ namespace TabularEditor.UI
         {
             if (editorCommands == null) return;
             var scale = DeviceDpi / 96.0;
-            var btnH = Math.Max(26, (int)Math.Round(28 * scale));
+            var btnH = Math.Max(24, (int)Math.Round(26 * scale));
             var y = (editorCommands.Height - btnH) / 2;
             var x = editorCommands.Padding.Left;
             var gap = Math.Max(6, (int)Math.Round(8 * scale));
@@ -283,7 +282,7 @@ namespace TabularEditor.UI
         {
             if (resultCommands == null) return;
             var scale = DeviceDpi / 96.0;
-            var btnH = Math.Max(26, (int)Math.Round(28 * scale));
+            var btnH = Math.Max(24, (int)Math.Round(26 * scale));
             var y = (resultCommands.Height - btnH) / 2;
             var x = resultCommands.Padding.Left;
             var gap = Math.Max(6, (int)Math.Round(8 * scale));
@@ -319,11 +318,10 @@ namespace TabularEditor.UI
 
         public void ApplyTheme()
         {
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            BackColor = AppTheme.CanvasBackColor;
             split.BackColor = AppTheme.DividerColor;
-            split.Panel1.BackColor = dark ? AppTheme.Window : SystemColors.Window;
-            split.Panel2.BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            split.Panel1.BackColor = AppTheme.SurfaceBackColor;
+            split.Panel2.BackColor = AppTheme.SurfaceBackColor;
 
             editorCommands?.ApplyTheme();
             resultCommands?.ApplyTheme();
@@ -338,12 +336,12 @@ namespace TabularEditor.UI
             resultSelector?.ApplyTheme();
 
             rowCount.BackColor = resultCommands.BackColor;
-            rowCount.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            ModernUi.StyleGrid(grid, ref gridHeaderFont);
+            rowCount.ForeColor = AppTheme.TextMutedColor;
+            ModernUi.StyleGrid(grid, ref gridHeaderFont, minRowHeight: AppTheme.RowHeight);
 
             intelliSense?.ApplyTheme();
-            typeToolTip.BackColor = dark ? AppTheme.Raised : SystemColors.Info;
-            typeToolTip.ForeColor = dark ? AppTheme.Text : SystemColors.InfoText;
+            typeToolTip.BackColor = AppTheme.ElevatedBackColor;
+            typeToolTip.ForeColor = AppTheme.TextPrimaryColor;
             if (editor != null)
             {
                 editor.ApplyTheme();
@@ -1062,13 +1060,13 @@ namespace TabularEditor.UI
             var type = GetResultType(table.Columns[column]);
             var dateColumn = IsDate(type);
 
-            var mode = new ModernDropdown { Dock = DockStyle.Top, Height = 28 };
+            var mode = new ModernDropdown { Dock = DockStyle.Top, Height = AppTheme.InputHeight };
             var modeItems = new List<string> { "Basic" };
             if (numeric || dateColumn || type == typeof(string)) modeItems.Add("Advanced");
             mode.SetItems(modeItems, 0);
             mode.Visible = modeItems.Count > 1;
 
-            var search = new ModernSearchBox("Search values...") { Dock = DockStyle.Top, Height = 28 };
+            var search = new ModernSearchBox("Search values...") { Dock = DockStyle.Top, Height = AppTheme.InputHeight };
             var all = new CheckBox { Text = "(Select all)", AutoSize = true, AutoCheck = false, ThreeState = true };
             var countLabel = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
             var selectBar = new Panel { Dock = DockStyle.Top, Height = 26 };
@@ -1085,7 +1083,7 @@ namespace TabularEditor.UI
             var listFrame = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
             listFrame.Paint += (s, e) =>
             {
-                using (var pen = new Pen(AppTheme.DividerColor))
+                using (var pen = new Pen(AppTheme.ControlBorderColor))
                     e.Graphics.DrawRectangle(pen, 0, 0, Math.Max(0, listFrame.Width - 1), Math.Max(0, listFrame.Height - 1));
             };
             var list = new CheckedListBox
@@ -1102,7 +1100,7 @@ namespace TabularEditor.UI
             basic.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 4 });
             basic.Controls.Add(search);
 
-            var operation = new ModernDropdown { Dock = DockStyle.Top, Height = 28 };
+            var operation = new ModernDropdown { Dock = DockStyle.Top, Height = AppTheme.InputHeight };
             if (dateColumn)
                 operation.SetItems(new[] { "On", "Before", "After", "On or before", "On or after", "Between" }, 0);
             else if (numeric)
@@ -1110,7 +1108,7 @@ namespace TabularEditor.UI
             else
                 operation.SetItems(new[] { "Contains", "Equals", "Does not contain", "Does not equal", "Starts with", "Ends with" }, 0);
 
-            var operand = dateColumn ? null : new ModernSearchBox("Filter value...") { Dock = DockStyle.Top, Height = 28 };
+            var operand = dateColumn ? null : new ModernSearchBox("Filter value...") { Dock = DockStyle.Top, Height = AppTheme.InputHeight };
             var startDate = dateColumn ? new FilterDateField(culture, style.Format, "Filter date") : null;
             var endDate = dateColumn ? new FilterDateField(culture, style.Format, "End date") : null;
             var calendar = dateColumn ? new FilterCalendar(culture) : null;
@@ -1126,14 +1124,14 @@ namespace TabularEditor.UI
             if (calendar != null) advanced.Controls.Add(calendar);
             advanced.Controls.Add(validation);
 
-            var footer = new Panel { Dock = DockStyle.Bottom, Height = 38, Padding = new Padding(0, 10, 0, 0) };
+            var footer = new Panel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(0, 10, 0, 0) };
             var apply = new ModernButton("Apply", primary: true);
             var cancel = new ModernButton("Cancel", primary: false);
-            var clear = new ModernButton("Clear", primary: false) { Visible = previous != null || currentCondition != null, IconKind = IconKind.Clear };
+            var clear = new ModernButton("Clear", primary: false) { Visible = previous != null || currentCondition != null, Ghost = true, IconKind = IconKind.Clear };
             footer.Controls.AddRange(new Control[] { clear, cancel, apply });
             void LayoutFooter()
             {
-                var h = 28;
+                var h = AppTheme.InputHeight;
                 var y = footer.Height - h;
                 var aw = Math.Max(68, apply.PreferredWidth());
                 var cw = Math.Max(64, cancel.PreferredWidth());
@@ -1176,7 +1174,7 @@ namespace TabularEditor.UI
             };
             popup.Paint += (s, e) =>
             {
-                using (var pen = new Pen(AppTheme.DividerColor))
+                using (var pen = new Pen(AppTheme.ControlBorderColor))
                     e.Graphics.DrawRectangle(pen, 0, 0, popup.ClientSize.Width - 1, popup.ClientSize.Height - 1);
             };
             popup.Padding = new Padding(1);
@@ -1396,7 +1394,7 @@ namespace TabularEditor.UI
 
             RefreshValues();
             AppTheme.Apply(popup);
-            popup.BackColor = dark ? AppTheme.Surface : SystemColors.Window;
+            popup.BackColor = AppTheme.ElevatedBackColor;
             panel.BackColor = popup.BackColor;
             bodyContainer.BackColor = popup.BackColor;
             basic.BackColor = popup.BackColor;
@@ -1404,14 +1402,14 @@ namespace TabularEditor.UI
             footer.BackColor = popup.BackColor;
             selectBar.BackColor = popup.BackColor;
             titleLabel.BackColor = popup.BackColor;
-            titleLabel.ForeColor = dark ? AppTheme.Text : Color.FromArgb(28, 34, 42);
+            titleLabel.ForeColor = AppTheme.TextPrimaryColor;
             all.BackColor = popup.BackColor;
-            all.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            AppTheme.ApplyCheckBoxTheme(all);
             countLabel.BackColor = popup.BackColor;
-            countLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            listFrame.BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            countLabel.ForeColor = AppTheme.TextMutedColor;
+            listFrame.BackColor = AppTheme.InputBackColor;
             list.BackColor = listFrame.BackColor;
-            list.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+            list.ForeColor = AppTheme.TextPrimaryColor;
             AppTheme.ApplyScrollBarTheme(list);
             mode.ApplyTheme();
             operation.ApplyTheme();
@@ -1421,7 +1419,7 @@ namespace TabularEditor.UI
             cancel.ApplyTheme();
             clear.ApplyTheme();
             calendar?.ApplyPalette();
-            validation.ForeColor = dark ? Color.FromArgb(244, 130, 120) : Color.FromArgb(196, 43, 28);
+            validation.ForeColor = AppTheme.ErrorTextColor;
             SetFilterLayout();
             // Let the grid finish handling the mouse press before activating the filter.
             BeginInvoke((MethodInvoker)(() =>
@@ -1563,21 +1561,27 @@ namespace TabularEditor.UI
                 }
 
                 Dock = DockStyle.Fill;
-                Height = 25;
+                Height = AppTheme.InputHeight;
                 Input = new MaskedTextBox
                 {
                     Mask = mask, Culture = culture, TextMaskFormat = MaskFormat.IncludeLiterals,
                     Dock = DockStyle.Fill, AccessibleName = $"{label} ({pattern})"
                 };
                 if (mask.Length == 0) Input.SetCueBanner(DateTime.Today.ToString(pattern, culture), showWhileFocused: true);
-                CalendarButton = new Button
+                CalendarButton = new CalendarPickerButton
                 {
-                    Dock = DockStyle.Right, Width = 28, FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
-                    AccessibleName = $"Choose {label.ToLowerInvariant()} from the calendar"
+                    Dock = DockStyle.Right, Width = AppTheme.InputHeight, FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
+                    Cursor = Cursors.Hand, AccessibleName = $"Choose {label.ToLowerInvariant()} from the calendar"
                 };
+                CalendarButton.FlatAppearance.BorderColor = AppTheme.ControlBorderColor;
                 CalendarButton.Paint += PaintCalendarIcon;
                 Controls.Add(Input);
                 Controls.Add(CalendarButton);
+            }
+
+            private sealed class CalendarPickerButton : Button
+            {
+                protected override bool ShowFocusCues => false;
             }
 
             private static string DateInputPattern(string format, CultureInfo culture)

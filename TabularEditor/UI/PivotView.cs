@@ -36,11 +36,10 @@ namespace TabularEditor.UI
             Padding = new Padding(10, 10, 10, 8),
             Margin = Padding.Empty
         };
-        private readonly Panel commandBar = new Panel
+        private readonly ModernCommandBar commandBar = new ModernCommandBar
         {
-            Dock = DockStyle.Top,
-            Height = 42,
-            Padding = new Padding(14, 0, 14, 0)
+            DrawTopBorder = true,
+            DrawBottomBorder = true
         };
         private readonly MatrixGrid grid = new MatrixGrid
         {
@@ -60,8 +59,8 @@ namespace TabularEditor.UI
             EnableHeadersVisualStyles = false
         };
         private readonly ModernButton run = new ModernButton("Calculate", primary: true) { IconKind = IconKind.Run };
-        private readonly ModernButton cancel = new ModernButton("Cancel", primary: false) { Enabled = false, IconKind = IconKind.Cancel };
-        private readonly ModernButton clearAll = new ModernButton("Clear", primary: false) { IconKind = IconKind.Clear };
+        private readonly ModernButton cancel = new ModernButton("Cancel", primary: false) { Enabled = false, Ghost = true, IconKind = IconKind.Cancel };
+        private readonly ModernButton clearAll = new ModernButton("Clear", primary: false) { Ghost = true, IconKind = IconKind.Clear };
         private readonly CheckBox useLocalMeasures = new CheckBox
         {
             Text = "Use local measure expressions",
@@ -70,7 +69,8 @@ namespace TabularEditor.UI
         };
         private readonly Label status = new Label
         {
-            AutoSize = true,
+            AutoSize = false,
+            AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft
         };
         private readonly ToolTip toolTip = new ToolTip();
@@ -99,7 +99,6 @@ namespace TabularEditor.UI
             toolTip.SetToolTip(cancel, "Cancel running query");
             toolTip.SetToolTip(clearAll, "Clear all fields and results");
 
-            commandBar.Paint += PaintCommandBar;
             commandBar.Resize += (s, e) => LayoutCommandBar();
             commandBar.Controls.AddRange(new Control[] { run, cancel, clearAll, useLocalMeasures, status });
 
@@ -129,19 +128,10 @@ namespace TabularEditor.UI
             UpdateButtons();
         }
 
-        private void PaintCommandBar(object sender, PaintEventArgs e)
-        {
-            using (var pen = new Pen(AppTheme.DividerColor))
-            {
-                e.Graphics.DrawLine(pen, 0, 0, commandBar.Width, 0);
-                e.Graphics.DrawLine(pen, 0, commandBar.Height - 1, commandBar.Width, commandBar.Height - 1);
-            }
-        }
-
         private void LayoutCommandBar()
         {
             var scale = DeviceDpi / 96.0;
-            var btnH = Math.Max(26, (int)Math.Round(28 * scale));
+            var btnH = Math.Max(24, (int)Math.Round(26 * scale));
             var y = (commandBar.Height - btnH) / 2;
             var x = commandBar.Padding.Left;
             var gap = Math.Max(6, (int)Math.Round(8 * scale));
@@ -159,20 +149,20 @@ namespace TabularEditor.UI
             useLocalMeasures.SetBounds(x, (commandBar.Height - cbSize.Height) / 2, cbSize.Width, cbSize.Height);
             x = useLocalMeasures.Right + gap * 2;
 
-            var statusSize = status.PreferredSize;
-            status.Location = new Point(x, (commandBar.Height - statusSize.Height) / 2);
+            var statusH = Math.Max(18, status.PreferredHeight);
+            var statusW = Math.Max(0, commandBar.Width - commandBar.Padding.Right - x);
+            status.SetBounds(x, (commandBar.Height - statusH) / 2, statusW, statusH);
         }
 
         public void ApplyTheme()
         {
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
-            shelves.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            commandBar.BackColor = dark ? AppTheme.PaneHeaderBackColor : AppTheme.LightSurface;
+            BackColor = AppTheme.CanvasBackColor;
+            ForeColor = AppTheme.TextPrimaryColor;
+            shelves.BackColor = AppTheme.CanvasBackColor;
+            commandBar.ApplyTheme();
             useLocalMeasures.BackColor = commandBar.BackColor;
             AppTheme.ApplyCheckBoxTheme(useLocalMeasures);
-            status.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            status.ForeColor = AppTheme.TextMutedColor;
             status.BackColor = commandBar.BackColor;
 
             foreach (var shelf in new[] { rows, columns, filters, measures })
@@ -726,34 +716,8 @@ namespace TabularEditor.UI
 
             public void ApplyTheme()
             {
-                var dark = AppTheme.IsDark;
-                headerFont?.Dispose();
-                headerFont = new Font(Font, FontStyle.Bold);
-
-                BackgroundColor = dark ? AppTheme.Window : SystemColors.Window;
-                GridColor = dark ? Color.FromArgb(48, 54, 64) : Color.FromArgb(228, 232, 238);
-                EnableHeadersVisualStyles = false;
-
-                DefaultCellStyle.BackColor = dark ? AppTheme.Window : SystemColors.Window;
-                DefaultCellStyle.ForeColor = dark ? AppTheme.Text : Color.FromArgb(28, 34, 42);
-                DefaultCellStyle.SelectionBackColor = dark ? AppTheme.Selection : AppTheme.LightSelection;
-                DefaultCellStyle.SelectionForeColor = dark ? AppTheme.Text : Color.FromArgb(20, 26, 34);
-                DefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
-
-                AlternatingRowsDefaultCellStyle.BackColor = dark ? Color.FromArgb(30, 34, 40) : Color.FromArgb(248, 250, 252);
-                AlternatingRowsDefaultCellStyle.ForeColor = DefaultCellStyle.ForeColor;
-                AlternatingRowsDefaultCellStyle.SelectionBackColor = DefaultCellStyle.SelectionBackColor;
-                AlternatingRowsDefaultCellStyle.SelectionForeColor = DefaultCellStyle.SelectionForeColor;
-
-                ColumnHeadersDefaultCellStyle.BackColor = dark ? AppTheme.Raised : Color.FromArgb(241, 244, 248);
-                ColumnHeadersDefaultCellStyle.ForeColor = dark ? AppTheme.Text : Color.FromArgb(38, 46, 58);
-                ColumnHeadersDefaultCellStyle.SelectionBackColor = ColumnHeadersDefaultCellStyle.BackColor;
-                ColumnHeadersDefaultCellStyle.SelectionForeColor = ColumnHeadersDefaultCellStyle.ForeColor;
-                ColumnHeadersDefaultCellStyle.Font = headerFont;
-                ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
-
-                RowTemplate.Height = Math.Max(26, Font.Height + 10);
-                ModernUi.ApplyGridScrollBarTheme(this);
+                ModernUi.StyleGrid(this, ref headerFont, minRowHeight: AppTheme.RowHeight, minHeaderHeight: 28);
+                CellBorderStyle = DataGridViewCellBorderStyle.Single;
                 SetColumnLevels(levels, rowAxisCount);
                 Invalidate();
             }
@@ -819,8 +783,7 @@ namespace TabularEditor.UI
                     var bounds = ordered.Select(column => GetCellDisplayRectangle(column.Index, -1, true)).ToArray();
                     var style = ColumnHeadersDefaultCellStyle;
                     var font = style.Font ?? Font;
-                    var dark = AppTheme.IsDark;
-                    var groupBg = dark ? AppTheme.PaneHeaderBackColor : Color.FromArgb(234, 239, 245);
+                    var groupBg = AppTheme.SubtleBackColor;
                     using (var background = new SolidBrush(style.BackColor))
                     using (var groupBackground = new SolidBrush(groupBg))
                     using (var border = new Pen(GridColor))
@@ -975,7 +938,7 @@ namespace TabularEditor.UI
                 AccessibleRole = AccessibleRole.ComboBox;
                 SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
                 Cursor = Cursors.Hand;
-                Height = Math.Max(26, (int)Math.Round(27 * DeviceDpi / 96.0));
+                Height = Math.Max(28, (int)Math.Round(AppTheme.InputHeight * DeviceDpi / 96.0));
                 TabStop = true;
 
                 searchBox = new TextBox
@@ -987,9 +950,11 @@ namespace TabularEditor.UI
                 searchHost = new Panel
                 {
                     Dock = DockStyle.Top,
-                    Height = 28
+                    Height = AppTheme.InputHeight
                 };
                 searchHost.Controls.Add(searchBox);
+                searchBox.GotFocus += (s, e) => searchHost.Invalidate();
+                searchBox.LostFocus += (s, e) => searchHost.Invalidate();
                 searchHost.Paint += PaintSearchHost;
                 searchHost.Resize += (s, e) => CenterSearchBox();
                 searchBox.FontChanged += (s, e) => CenterSearchBox();
@@ -1078,15 +1043,14 @@ namespace TabularEditor.UI
 
             public void ApplyTheme()
             {
-                var dark = AppTheme.IsDark;
-                popup.BackColor = AppTheme.DividerColor;
-                popupContent.BackColor = dark ? AppTheme.Surface : SystemColors.Window;
+                popup.BackColor = AppTheme.ControlBorderColor;
+                popupContent.BackColor = AppTheme.ElevatedBackColor;
                 searchHost.BackColor = popupContent.BackColor;
-                searchBox.BackColor = dark ? AppTheme.Window : SystemColors.Window;
-                searchBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+                searchBox.BackColor = AppTheme.InputBackColor;
+                searchBox.ForeColor = AppTheme.TextPrimaryColor;
                 CenterSearchBox();
-                listBox.BackColor = dark ? AppTheme.Surface : SystemColors.Window;
-                listBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+                listBox.BackColor = AppTheme.ElevatedBackColor;
+                listBox.ForeColor = AppTheme.TextPrimaryColor;
                 AppTheme.ApplyScrollBarTheme(listBox);
                 searchBox.SetCueBanner("Search fields...");
                 Invalidate();
@@ -1130,26 +1094,25 @@ namespace TabularEditor.UI
 
             protected override void OnPaint(PaintEventArgs e)
             {
-                var dark = AppTheme.IsDark;
                 var highContrast = SystemInformation.HighContrast;
                 var bg = !Enabled
-                    ? (highContrast ? SystemColors.Control : dark ? AppTheme.Surface : AppTheme.LightSurface)
+                    ? (highContrast ? SystemColors.Control : AppTheme.SubtleBackColor)
                     : (popup.Visible || hovered)
-                        ? (highContrast ? SystemColors.Highlight : dark ? AppTheme.Raised : AppTheme.LightHover)
-                        : (highContrast ? SystemColors.Window : dark ? AppTheme.Surface : Color.FromArgb(248, 250, 252));
+                        ? (highContrast ? SystemColors.Highlight : AppTheme.HoverBackColor)
+                        : AppTheme.InputBackColor;
                 var border = (popup.Visible || Focused)
-                    ? AppTheme.AccentColor
+                    ? AppTheme.FocusBorderColor
                     : hovered
-                        ? (highContrast ? SystemColors.HighlightText : AppTheme.AccentColor)
+                        ? (highContrast ? SystemColors.HighlightText : AppTheme.StrongBorderColor)
                         : AppTheme.ControlBorderColor;
 
-                e.Graphics.Clear(Parent?.BackColor ?? (dark ? AppTheme.Window : SystemColors.Window));
+                e.Graphics.Clear(Parent?.BackColor ?? AppTheme.SurfaceBackColor);
                 var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
                 var prev = e.Graphics.SmoothingMode;
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 try
                 {
-                    using (var path = AppTheme.CreateRoundedRect(rect, 4))
+                    using (var path = AppTheme.CreateRoundedRect(rect, AppTheme.CornerRadiusMedium))
                     {
                         using (var fill = new SolidBrush(bg))
                             e.Graphics.FillPath(fill, path);
@@ -1157,20 +1120,11 @@ namespace TabularEditor.UI
                             e.Graphics.DrawPath(pen, path);
                     }
 
-                    if (Focused && ShowFocusCues && Enabled && !popup.Visible)
-                    {
-                        var focusRect = Rectangle.Inflate(rect, -2, -2);
-                        if (focusRect.Width > 2 && focusRect.Height > 2)
-                            ControlPaint.DrawFocusRectangle(e.Graphics, focusRect);
-                    }
-
                     var arrowColor = !Enabled
-                        ? (highContrast ? SystemColors.GrayText : dark ? AppTheme.Muted : AppTheme.LightMuted)
+                        ? AppTheme.TextDisabledColor
                         : (highContrast && (popup.Visible || hovered))
                             ? SystemColors.HighlightText
-                            : highContrast
-                                ? SystemColors.WindowText
-                                : (dark ? AppTheme.Muted : Color.FromArgb(90, 100, 114));
+                            : AppTheme.TextSecondaryColor;
                     var cx = Width - 13;
                     var cy = Height / 2;
                     using (var pen = new Pen(arrowColor, 1.35f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
@@ -1182,12 +1136,10 @@ namespace TabularEditor.UI
                 }
 
                 var textColor = !Enabled
-                    ? (highContrast ? SystemColors.GrayText : dark ? AppTheme.Muted : AppTheme.LightMuted)
+                    ? AppTheme.TextDisabledColor
                     : (highContrast && (popup.Visible || hovered))
                         ? SystemColors.HighlightText
-                        : highContrast
-                            ? SystemColors.WindowText
-                            : (dark ? AppTheme.Muted : AppTheme.LightMuted);
+                        : AppTheme.TextMutedColor;
                 var textBounds = new Rectangle(8, 1, Math.Max(0, Width - 26), Math.Max(0, Height - 2));
                 TextRenderer.DrawText(e.Graphics, placeholder, Font, textBounds, textColor,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
@@ -1298,10 +1250,8 @@ namespace TabularEditor.UI
 
             private void OnDrawListItem(object sender, DrawItemEventArgs e)
             {
-                var dark = AppTheme.IsDark;
                 var highContrast = SystemInformation.HighContrast;
-                var bg = highContrast ? SystemColors.Window : dark ? AppTheme.Surface : SystemColors.Window;
-                using (var clear = new SolidBrush(bg))
+                using (var clear = new SolidBrush(AppTheme.ElevatedBackColor))
                     e.Graphics.FillRectangle(clear, e.Bounds);
 
                 if (e.Index < 0 || e.Index >= filteredItems.Count) return;
@@ -1313,14 +1263,14 @@ namespace TabularEditor.UI
                     var fill = highContrast
                         ? SystemColors.Highlight
                         : isSelected
-                            ? (dark ? AppTheme.Selection : AppTheme.LightSelection)
-                            : (dark ? AppTheme.Raised : AppTheme.LightHover);
+                            ? AppTheme.SelectionBackColor
+                            : AppTheme.HoverBackColor;
                     var pill = new Rectangle(e.Bounds.X + 2, e.Bounds.Y + 1, Math.Max(1, e.Bounds.Width - 5), Math.Max(1, e.Bounds.Height - 2));
                     var prev = e.Graphics.SmoothingMode;
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                     try
                     {
-                        using (var path = AppTheme.CreateRoundedRect(pill, 4))
+                        using (var path = AppTheme.CreateRoundedRect(pill, AppTheme.CornerRadiusSmall))
                         using (var brush = new SolidBrush(fill))
                             e.Graphics.FillPath(brush, path);
                     }
@@ -1332,7 +1282,7 @@ namespace TabularEditor.UI
 
                 var textColor = highContrast
                     ? ((isSelected || isHovered) ? SystemColors.HighlightText : SystemColors.WindowText)
-                    : (dark ? AppTheme.Text : SystemColors.WindowText);
+                    : AppTheme.TextPrimaryColor;
                 var textRect = new Rectangle(e.Bounds.X + 8, e.Bounds.Y, Math.Max(0, e.Bounds.Width - 14), e.Bounds.Height);
                 TextRenderer.DrawText(e.Graphics, filteredItems[e.Index].Label, Font, textRect, textColor,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
@@ -1348,17 +1298,17 @@ namespace TabularEditor.UI
 
             private void PaintSearchHost(object sender, PaintEventArgs e)
             {
-                var dark = AppTheme.IsDark;
                 var rect = new Rectangle(0, 0, Math.Max(1, searchHost.Width - 1), Math.Max(1, searchHost.Height - 1));
+                var border = searchBox.Focused ? AppTheme.FocusBorderColor : AppTheme.ControlBorderColor;
                 var prev = e.Graphics.SmoothingMode;
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 try
                 {
-                    using (var path = AppTheme.CreateRoundedRect(rect, 4))
+                    using (var path = AppTheme.CreateRoundedRect(rect, AppTheme.CornerRadiusMedium))
                     {
-                        using (var fill = new SolidBrush(dark ? AppTheme.Window : SystemColors.Window))
+                        using (var fill = new SolidBrush(AppTheme.InputBackColor))
                             e.Graphics.FillPath(fill, path);
-                        using (var pen = new Pen(AppTheme.DividerColor))
+                        using (var pen = new Pen(border, searchBox.Focused ? 1.5f : 1f))
                             e.Graphics.DrawPath(pen, path);
                     }
                 }
@@ -1460,9 +1410,8 @@ namespace TabularEditor.UI
 
             public void ApplyTheme()
             {
-                var dark = AppTheme.IsDark;
-                BackColor = dark ? AppTheme.Window : SystemColors.Window;
-                ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+                BackColor = AppTheme.SurfaceBackColor;
+                ForeColor = AppTheme.TextPrimaryColor;
                 list.BackColor = BackColor;
                 list.ForeColor = ForeColor;
                 foreach (Control c in Controls)
@@ -1474,8 +1423,7 @@ namespace TabularEditor.UI
 
             protected override void OnPaint(PaintEventArgs e)
             {
-                var dark = AppTheme.IsDark;
-                var outerBg = Parent?.BackColor ?? (dark ? AppTheme.Surface : AppTheme.LightSurface);
+                var outerBg = Parent?.BackColor ?? AppTheme.CanvasBackColor;
                 e.Graphics.Clear(outerBg);
 
                 var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
@@ -1483,11 +1431,11 @@ namespace TabularEditor.UI
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 try
                 {
-                    using (var path = AppTheme.CreateRoundedRect(rect, 6))
+                    using (var path = AppTheme.CreateRoundedRect(rect, AppTheme.CornerRadiusLarge))
                     {
                         using (var fill = new SolidBrush(BackColor))
                             e.Graphics.FillPath(fill, path);
-                        using (var pen = new Pen(AppTheme.DividerColor))
+                        using (var pen = new Pen(AppTheme.ControlBorderColor))
                             e.Graphics.DrawPath(pen, path);
                     }
                 }
@@ -1500,7 +1448,7 @@ namespace TabularEditor.UI
                 var headerRect = new Rectangle(10, 6, Math.Max(0, Width - 20), 20);
                 using (var titleFont = new Font(Font, FontStyle.Bold))
                 {
-                    var titleColor = dark ? AppTheme.Text : Color.FromArgb(38, 46, 58);
+                    var titleColor = AppTheme.TextPrimaryColor;
                     TextRenderer.DrawText(e.Graphics, title, titleFont, headerRect, titleColor,
                         TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
 
@@ -1511,17 +1459,17 @@ namespace TabularEditor.UI
                         var pillW = Math.Max(18, TextRenderer.MeasureText(countText, Font).Width + 6);
                         var pillRect = new Rectangle(headerRect.Left + titleSize.Width + 2, headerRect.Top + 2, pillW, 16);
                         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                        using (var pillPath = AppTheme.CreateRoundedRect(pillRect, 8))
-                        using (var pillBrush = new SolidBrush(dark ? AppTheme.Selection : AppTheme.LightSelection))
+                        using (var pillPath = AppTheme.CreateRoundedRect(pillRect, AppTheme.CornerRadiusSmall))
+                        using (var pillBrush = new SolidBrush(AppTheme.SelectionBackColor))
                             e.Graphics.FillPath(pillBrush, pillPath);
                         e.Graphics.SmoothingMode = prev;
                         TextRenderer.DrawText(e.Graphics, countText, Font, pillRect,
-                            dark ? AppTheme.AccentColor : Color.FromArgb(30, 95, 168),
+                            AppTheme.AccentColor,
                             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
 
                         var clearSize = TextRenderer.MeasureText("Clear", Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
                         clearBounds = new Rectangle(headerRect.Right - clearSize.Width - 2, headerRect.Top, clearSize.Width + 2, headerRect.Height);
-                        var clearColor = clearHovered ? AppTheme.AccentColor : (dark ? AppTheme.Muted : AppTheme.LightMuted);
+                        var clearColor = clearHovered ? AppTheme.AccentColor : AppTheme.TextMutedColor;
                         TextRenderer.DrawText(e.Graphics, "Clear", Font, clearBounds, clearColor,
                             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
                     }
@@ -1558,8 +1506,7 @@ namespace TabularEditor.UI
             {
                 if (list.Items.Count > 0) return;
                 var hint = isFilter ? "No filters applied" : "No fields selected";
-                var color = AppTheme.IsDark ? Color.FromArgb(100, 110, 124) : Color.FromArgb(152, 162, 176);
-                TextRenderer.DrawText(g, hint, Font, list.ClientRectangle, color,
+                TextRenderer.DrawText(g, hint, Font, list.ClientRectangle, AppTheme.TextMutedColor,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
             }
 
@@ -1591,20 +1538,20 @@ namespace TabularEditor.UI
                 var hovered = args.Index == hoveredIndex;
                 var chip = ChipBounds(args.Bounds);
                 var chipFill = selected
-                    ? (dark ? AppTheme.Selection : AppTheme.LightSelection)
+                    ? AppTheme.SelectionBackColor
                     : hovered
-                        ? (dark ? AppTheme.Raised : AppTheme.LightHover)
-                        : (dark ? AppTheme.Surface : Color.FromArgb(245, 247, 250));
+                        ? AppTheme.HoverBackColor
+                        : AppTheme.SubtleBackColor;
                 var chipBorder = selected
-                    ? AppTheme.AccentColor
+                    ? AppTheme.FocusBorderColor
                     : AppTheme.DividerColor;
-                var foreground = dark ? AppTheme.Text : Color.FromArgb(28, 34, 42);
+                var foreground = AppTheme.TextPrimaryColor;
 
                 var prev = args.Graphics.SmoothingMode;
                 args.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 try
                 {
-                    using (var path = AppTheme.CreateRoundedRect(chip, 4))
+                    using (var path = AppTheme.CreateRoundedRect(chip, AppTheme.CornerRadiusSmall))
                     {
                         using (var fill = new SolidBrush(chipFill))
                             args.Graphics.FillPath(fill, path);
@@ -1629,12 +1576,12 @@ namespace TabularEditor.UI
 
                 if (hovered && hoveredAction == 1)
                 {
-                    using (var hoverBrush = new SolidBrush(dark ? Color.FromArgb(90, 220, 76, 76) : Color.FromArgb(35, 210, 50, 50)))
+                    using (var hoverBrush = new SolidBrush(AppTheme.ErrorBackColor))
                         args.Graphics.FillRectangle(hoverBrush, remove);
                 }
                 var removeColor = (hovered && hoveredAction == 1)
-                    ? (dark ? Color.FromArgb(255, 130, 130) : Color.FromArgb(196, 43, 28))
-                    : (dark ? AppTheme.Muted : AppTheme.LightMuted);
+                    ? AppTheme.ErrorTextColor
+                    : AppTheme.TextMutedColor;
                 TextRenderer.DrawText(args.Graphics, "×", args.Font, remove, removeColor,
                     textFlags | TextFormatFlags.HorizontalCenter);
 
@@ -1642,12 +1589,12 @@ namespace TabularEditor.UI
                 {
                     if (hovered && hoveredAction == 2)
                     {
-                        using (var hoverBrush = new SolidBrush(dark ? Color.FromArgb(70, 86, 156, 214) : Color.FromArgb(30, 0, 103, 192)))
+                        using (var hoverBrush = new SolidBrush(AppTheme.InfoBackColor))
                             args.Graphics.FillRectangle(hoverBrush, edit);
                     }
                     var editColor = (hovered && hoveredAction == 2)
                         ? AppTheme.AccentColor
-                        : (dark ? AppTheme.Muted : AppTheme.LightMuted);
+                        : AppTheme.TextMutedColor;
                     TextRenderer.DrawText(args.Graphics, "✎", args.Font, edit, editColor,
                         textFlags | TextFormatFlags.HorizontalCenter);
                 }

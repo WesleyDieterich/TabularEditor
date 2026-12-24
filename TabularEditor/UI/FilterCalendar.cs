@@ -148,12 +148,15 @@ namespace TabularEditor.UI
 
         public void ApplyPalette()
         {
-            var dark = AppTheme.IsDark;
-            var surface = dark ? AppTheme.Window : SystemColors.Window;
-            var text = dark ? AppTheme.Text : SystemColors.WindowText;
-            var muted = dark ? AppTheme.Muted : SystemColors.GrayText;
-            var accent = dark ? AppTheme.Accent : SystemColors.HotTrack;
-            var hover = dark ? AppTheme.Raised : SystemColors.ControlLight;
+            var highContrast = SystemInformation.HighContrast;
+            var surface = AppTheme.ElevatedBackColor;
+            var text = AppTheme.TextPrimaryColor;
+            var muted = AppTheme.TextMutedColor;
+            var accent = AppTheme.AccentColor;
+            var hover = AppTheme.HoverBackColor;
+            var selectedBg = AppTheme.SelectionBackColor;
+            var selectedFg = highContrast ? SystemColors.HighlightText : AppTheme.AccentColor;
+
             BackColor = surface;
             foreach (Control section in Controls) section.BackColor = surface;
             monthLabel.BackColor = surface;
@@ -171,8 +174,8 @@ namespace TabularEditor.UI
                 var date = button.Tag as DateTime?;
                 var isSelected = date.HasValue && date == selected;
                 var isToday = date == DateTime.Today;
-                StyleButton(button, isSelected ? (dark ? AppTheme.Selection : SystemColors.Highlight) : surface,
-                    isSelected && !dark ? SystemColors.HighlightText : date?.Month == month.Month ? text : muted,
+                StyleButton(button, isSelected ? selectedBg : surface,
+                    isSelected ? selectedFg : date?.Month == month.Month ? text : muted,
                     hover);
                 button.FlatAppearance.BorderSize = isToday && !isSelected ? 1 : 0;
                 button.FlatAppearance.BorderColor = accent;
@@ -191,11 +194,29 @@ namespace TabularEditor.UI
             }
         }
 
-        private static Button MakeButton(string text, string accessibleName) => new Button
+        private static Button MakeButton(string text, string accessibleName) => new CalendarButton
         {
             Text = text, AccessibleName = accessibleName, FlatStyle = FlatStyle.Flat,
-            Margin = Padding.Empty, UseVisualStyleBackColor = false
+            Margin = Padding.Empty, UseVisualStyleBackColor = false, Cursor = Cursors.Hand
         };
+
+        private sealed class CalendarButton : Button
+        {
+            protected override bool ShowFocusCues => false;
+
+            protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+            protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+            protected override void OnPaint(PaintEventArgs pevent)
+            {
+                base.OnPaint(pevent);
+                if (Focused && Enabled)
+                {
+                    using (var pen = new Pen(AppTheme.FocusBorderColor, 1.5f))
+                        pevent.Graphics.DrawRectangle(pen, 1, 1, Math.Max(0, Width - 3), Math.Max(0, Height - 3));
+                }
+            }
+        }
 
         private static void StyleButton(Button button, Color background, Color foreground, Color hover)
         {

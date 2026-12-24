@@ -53,11 +53,10 @@ namespace TabularEditor.UI
             AccessibleName = "Color picker";
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            BackColor = AppTheme.IsDark ? AppTheme.Surface : SystemColors.Window;
+            BackColor = AppTheme.ElevatedBackColor;
             // Point sizes already follow the monitor DPI, unlike the pixel layout below.
-            pickerFont = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+            pickerFont = AppTheme.CreateUiFont(9f);
             Font = pickerFont;
-            Disposed += (s, e) => pickerFont.Dispose();
             LayoutParts();
         }
 
@@ -90,7 +89,8 @@ namespace TabularEditor.UI
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            var border = AppTheme.IsDark ? AppTheme.Border : SystemColors.ControlDark;
+            var border = AppTheme.ControlBorderColor;
+            var innerBorder = AppTheme.DividerColor;
 
             // Header: new color with its hex code, original color on the right.
             if (Color.A < 255 || original.A < 255) g.FillRectangle(Checkers, header);
@@ -126,12 +126,13 @@ namespace TabularEditor.UI
             }
 
             using (var pen = new Pen(border))
+            using (var innerPen = new Pen(innerBorder))
             {
                 g.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
-                g.DrawLine(pen, header.Left, header.Bottom, header.Right, header.Bottom);
-                g.DrawRectangle(pen, square.X - 1, square.Y - 1, square.Width + 1, square.Height + 1);
-                g.DrawRectangle(pen, hueBar.X - 1, hueBar.Y - 1, hueBar.Width + 1, hueBar.Height + 1);
-                if (showAlpha) g.DrawRectangle(pen, alphaBar.X - 1, alphaBar.Y - 1, alphaBar.Width + 1, alphaBar.Height + 1);
+                g.DrawLine(innerPen, header.Left, header.Bottom, header.Right, header.Bottom);
+                g.DrawRectangle(innerPen, square.X - 1, square.Y - 1, square.Width + 1, square.Height + 1);
+                g.DrawRectangle(innerPen, hueBar.X - 1, hueBar.Y - 1, hueBar.Width + 1, hueBar.Height + 1);
+                if (showAlpha) g.DrawRectangle(innerPen, alphaBar.X - 1, alphaBar.Y - 1, alphaBar.Width + 1, alphaBar.Height + 1);
             }
 
             // Markers.
@@ -245,7 +246,7 @@ namespace TabularEditor.UI
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) Font.Dispose();
+            if (disposing) pickerFont?.Dispose();
             base.Dispose(disposing);
         }
 

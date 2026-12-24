@@ -14,14 +14,14 @@ namespace TabularEditor.UI
         private readonly TextBox txtFind;
         private readonly Panel replaceBoxHost;
         private readonly TextBox txtReplace;
-        private readonly Button btnMatchCase;
-        private readonly Button btnWholeWord;
+        private readonly FindBarButton btnMatchCase;
+        private readonly FindBarButton btnWholeWord;
         private readonly Label lblStatus;
-        private readonly Button btnFindPrev;
-        private readonly Button btnFindNext;
-        private readonly Button btnClose;
-        private readonly Button btnReplace;
-        private readonly Button btnReplaceAll;
+        private readonly FindBarButton btnFindPrev;
+        private readonly FindBarButton btnFindNext;
+        private readonly FindBarButton btnClose;
+        private readonly FindBarButton btnReplace;
+        private readonly FindBarButton btnReplaceAll;
         private readonly ToolTip toolTip = new ToolTip();
 
         private Control attachedParent;
@@ -35,7 +35,7 @@ namespace TabularEditor.UI
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             Visible = false;
             TabStop = false;
-            Font = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 9f);
+            Font = AppTheme.CreateUiFont(9f);
 
             findBoxHost = new Panel { Padding = new Padding(1) };
             txtFind = new TextBox { BorderStyle = BorderStyle.None, AccessibleName = "Find" };
@@ -65,14 +65,14 @@ namespace TabularEditor.UI
             btnMatchCase.Click += (s, e) =>
             {
                 matchCase = !matchCase;
-                UpdateToggleButtonStyle(btnMatchCase, matchCase);
+                btnMatchCase.Active = matchCase;
                 UpdateMatchCount();
                 if (!string.IsNullOrEmpty(txtFind.Text)) Find(forward: true, fromCurrentSelection: true);
             };
             btnWholeWord.Click += (s, e) =>
             {
                 wholeWord = !wholeWord;
-                UpdateToggleButtonStyle(btnWholeWord, wholeWord);
+                btnWholeWord.Active = wholeWord;
                 UpdateMatchCount();
                 if (!string.IsNullOrEmpty(txtFind.Text)) Find(forward: true, fromCurrentSelection: true);
             };
@@ -123,20 +123,9 @@ namespace TabularEditor.UI
             ApplyTheme();
         }
 
-        private Button CreateIconButton(string text, string tip, string accessibleName)
+        private FindBarButton CreateIconButton(string text, string tip, string accessibleName)
         {
-            var btn = new Button
-            {
-                Text = text,
-                AccessibleName = accessibleName ?? tip,
-                FlatStyle = FlatStyle.Flat,
-                Cursor = Cursors.Hand,
-                TabStop = true,
-                TextAlign = ContentAlignment.MiddleCenter,
-                Padding = Padding.Empty,
-                Margin = Padding.Empty
-            };
-            btn.FlatAppearance.BorderSize = 0;
+            var btn = new FindBarButton(text, accessibleName ?? tip);
             toolTip.SetToolTip(btn, tip);
             return btn;
         }
@@ -258,12 +247,13 @@ namespace TabularEditor.UI
         private void LayoutControls()
         {
             var scale = DeviceDpi / 96.0;
-            var pad = Math.Max(6, (int)Math.Round(6 * scale));
-            var gap = Math.Max(3, (int)Math.Round(4 * scale));
-            var rowH = Math.Max(24, (int)Math.Round(24 * scale));
-            var btnSz = rowH;
-            var inputW = Math.Max(160, (int)Math.Round(185 * scale));
-            var statusW = Math.Max(60, (int)Math.Round(68 * scale));
+            var pad = Math.Max(8, (int)Math.Round(8 * scale));
+            var gap = Math.Max(4, (int)Math.Round(4 * scale));
+            var rowH = Math.Max(28, (int)Math.Round(AppTheme.InputHeight * scale));
+            var btnSz = Math.Max(26, (int)Math.Round(28 * scale));
+            var btnY = pad + (rowH - btnSz) / 2;
+            var inputW = Math.Max(164, (int)Math.Round(190 * scale));
+            var statusW = Math.Max(62, (int)Math.Round(70 * scale));
 
             var x = pad;
             var y = pad;
@@ -272,38 +262,39 @@ namespace TabularEditor.UI
             CenterTextBox(findBoxHost, txtFind);
             x = findBoxHost.Right + gap;
 
-            var matchCaseW = Math.Max(btnSz + 6, TextRenderer.MeasureText(btnMatchCase.Text, Font).Width + 10);
-            btnMatchCase.SetBounds(x, y, matchCaseW, rowH);
+            var matchCaseW = Math.Max(btnSz + 4, TextRenderer.MeasureText(btnMatchCase.Text, Font).Width + 12);
+            btnMatchCase.SetBounds(x, btnY, matchCaseW, btnSz);
             x = btnMatchCase.Right + 2;
 
-            var wholeWordW = Math.Max(btnSz, TextRenderer.MeasureText(btnWholeWord.Text, Font).Width + 10);
-            btnWholeWord.SetBounds(x, y, wholeWordW, rowH);
+            var wholeWordW = Math.Max(btnSz, TextRenderer.MeasureText(btnWholeWord.Text, Font).Width + 12);
+            btnWholeWord.SetBounds(x, btnY, wholeWordW, btnSz);
             x = btnWholeWord.Right + gap;
 
             lblStatus.SetBounds(x, y, statusW, rowH);
             x = lblStatus.Right + gap;
 
-            btnFindPrev.SetBounds(x, y, btnSz, rowH);
+            btnFindPrev.SetBounds(x, btnY, btnSz, btnSz);
             x = btnFindPrev.Right + 2;
 
-            btnFindNext.SetBounds(x, y, btnSz, rowH);
+            btnFindNext.SetBounds(x, btnY, btnSz, btnSz);
             x = btnFindNext.Right + 2;
 
-            btnClose.SetBounds(x, y, btnSz, rowH);
+            btnClose.SetBounds(x, btnY, btnSz, btnSz);
             var totalW = btnClose.Right + pad;
             var totalH = y + rowH + pad;
 
             if (replaceMode)
             {
-                var y2 = y + rowH + Math.Max(5, (int)Math.Round(5 * scale));
+                var y2 = y + rowH + Math.Max(6, (int)Math.Round(6 * scale));
+                var btnY2 = y2 + (rowH - btnSz) / 2;
                 replaceBoxHost.SetBounds(pad, y2, inputW, rowH);
                 CenterTextBox(replaceBoxHost, txtReplace);
 
                 var rx = replaceBoxHost.Right + gap;
-                var repW = Math.Max(58, (int)Math.Round(62 * scale));
-                var allW = Math.Max(36, (int)Math.Round(40 * scale));
-                btnReplace.SetBounds(rx, y2, repW, rowH);
-                btnReplaceAll.SetBounds(btnReplace.Right + gap, y2, allW, rowH);
+                var repW = Math.Max(60, (int)Math.Round(64 * scale));
+                var allW = Math.Max(38, (int)Math.Round(42 * scale));
+                btnReplace.SetBounds(rx, btnY2, repW, btnSz);
+                btnReplaceAll.SetBounds(btnReplace.Right + gap, btnY2, allW, btnSz);
 
                 totalH = y2 + rowH + pad;
             }
@@ -331,37 +322,65 @@ namespace TabularEditor.UI
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            var dark = AppTheme.IsDark;
-            var bg = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            var border = AppTheme.DividerColor;
+            var outerBg = AppTheme.EditorBackColor;
+            var bg = AppTheme.ElevatedBackColor;
+            var border = AppTheme.ControlBorderColor;
 
-            e.Graphics.Clear(bg);
-            using (var pen = new Pen(border))
-                e.Graphics.DrawRectangle(pen, 0, 0, Math.Max(0, Width - 1), Math.Max(0, Height - 1));
+            e.Graphics.Clear(outerBg);
+            var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            var prev = e.Graphics.SmoothingMode;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            try
+            {
+                using (var path = AppTheme.CreateRoundedRect(rect, AppTheme.CornerRadiusMedium))
+                {
+                    using (var fill = new SolidBrush(bg))
+                        e.Graphics.FillPath(fill, path);
+                    using (var pen = new Pen(border))
+                        e.Graphics.DrawPath(pen, path);
+                }
+            }
+            finally
+            {
+                e.Graphics.SmoothingMode = prev;
+            }
         }
 
         private void PaintInputBorder(Panel host, TextBox box, Graphics g)
         {
-            var dark = AppTheme.IsDark;
-            var bg = dark ? AppTheme.Window : SystemColors.Window;
-            var border = box.Focused ? AppTheme.AccentColor : AppTheme.DividerColor;
-            g.Clear(bg);
-            using (var pen = new Pen(border))
-                g.DrawRectangle(pen, 0, 0, Math.Max(0, host.Width - 1), Math.Max(0, host.Height - 1));
+            var bg = AppTheme.InputBackColor;
+            var border = box.Focused ? AppTheme.FocusBorderColor : AppTheme.ControlBorderColor;
+            g.Clear(AppTheme.ElevatedBackColor);
+            var rect = new Rectangle(0, 0, Math.Max(1, host.Width - 1), Math.Max(1, host.Height - 1));
+            var prev = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            try
+            {
+                using (var path = AppTheme.CreateRoundedRect(rect, AppTheme.CornerRadiusMedium))
+                {
+                    using (var fill = new SolidBrush(bg))
+                        g.FillPath(fill, path);
+                    using (var pen = new Pen(border, box.Focused ? 1.5f : 1f))
+                        g.DrawPath(pen, path);
+                }
+            }
+            finally
+            {
+                g.SmoothingMode = prev;
+            }
         }
 
         public void ApplyTheme()
         {
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            BackColor = AppTheme.ElevatedBackColor;
+            ForeColor = AppTheme.TextPrimaryColor;
 
-            var inputBg = dark ? AppTheme.Window : SystemColors.Window;
-            var inputFg = dark ? AppTheme.Text : SystemColors.WindowText;
-            findBoxHost.BackColor = inputBg;
+            var inputBg = AppTheme.InputBackColor;
+            var inputFg = AppTheme.TextPrimaryColor;
+            findBoxHost.BackColor = BackColor;
             txtFind.BackColor = inputBg;
             txtFind.ForeColor = inputFg;
-            replaceBoxHost.BackColor = inputBg;
+            replaceBoxHost.BackColor = BackColor;
             txtReplace.BackColor = inputBg;
             txtReplace.ForeColor = inputFg;
 
@@ -369,46 +388,15 @@ namespace TabularEditor.UI
             txtReplace.SetCueBanner("Replace...");
 
             lblStatus.BackColor = BackColor;
-            lblStatus.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblStatus.ForeColor = AppTheme.TextMutedColor;
 
-            StyleButton(btnFindPrev);
-            StyleButton(btnFindNext);
-            StyleButton(btnClose);
-            StyleButton(btnReplace);
-            StyleButton(btnReplaceAll);
-            UpdateToggleButtonStyle(btnMatchCase, matchCase);
-            UpdateToggleButtonStyle(btnWholeWord, wholeWord);
+            btnMatchCase.Active = matchCase;
+            btnWholeWord.Active = wholeWord;
+            foreach (var btn in new[] { btnMatchCase, btnWholeWord, btnFindPrev, btnFindNext, btnClose, btnReplace, btnReplaceAll })
+                btn.Invalidate();
 
             AppTheme.ApplyToolTip(toolTip);
             Invalidate(true);
-        }
-
-        private void StyleButton(Button btn)
-        {
-            var dark = AppTheme.IsDark;
-            btn.BackColor = BackColor;
-            btn.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
-            btn.FlatAppearance.MouseOverBackColor = dark ? AppTheme.Raised : AppTheme.LightHover;
-            btn.FlatAppearance.MouseDownBackColor = dark ? AppTheme.Selection : AppTheme.LightSelection;
-            btn.FlatAppearance.BorderSize = 0;
-        }
-
-        private void UpdateToggleButtonStyle(Button btn, bool active)
-        {
-            var dark = AppTheme.IsDark;
-            if (active)
-            {
-                btn.BackColor = dark ? AppTheme.Selection : AppTheme.LightSelection;
-                btn.ForeColor = AppTheme.AccentColor;
-                btn.FlatAppearance.BorderSize = 1;
-                btn.FlatAppearance.BorderColor = AppTheme.AccentColor;
-                btn.FlatAppearance.MouseOverBackColor = btn.BackColor;
-                btn.FlatAppearance.MouseDownBackColor = btn.BackColor;
-            }
-            else
-            {
-                StyleButton(btn);
-            }
         }
 
         private SearchFlags CurrentFlags
@@ -428,7 +416,7 @@ namespace TabularEditor.UI
             if (string.IsNullOrEmpty(term))
             {
                 lblStatus.Text = string.Empty;
-                lblStatus.ForeColor = AppTheme.IsDark ? AppTheme.Muted : AppTheme.LightMuted;
+                lblStatus.ForeColor = AppTheme.TextMutedColor;
                 return;
             }
 
@@ -464,14 +452,14 @@ namespace TabularEditor.UI
             }
             else
             {
-                lblStatus.ForeColor = AppTheme.IsDark ? AppTheme.Muted : AppTheme.LightMuted;
+                lblStatus.ForeColor = AppTheme.TextMutedColor;
                 lblStatus.Text = currentIndex > 0 ? $"{currentIndex} of {total}" : $"{total} found";
             }
         }
 
         private void SetNoMatchesStatus()
         {
-            lblStatus.ForeColor = AppTheme.IsDark ? Color.FromArgb(240, 128, 128) : Color.FromArgb(196, 43, 28);
+            lblStatus.ForeColor = AppTheme.ErrorTextColor;
             lblStatus.Text = "No results";
         }
 
@@ -574,8 +562,104 @@ namespace TabularEditor.UI
             }
             else
             {
-                lblStatus.ForeColor = AppTheme.IsDark ? AppTheme.Muted : AppTheme.LightMuted;
+                lblStatus.ForeColor = AppTheme.TextMutedColor;
                 lblStatus.Text = $"{count} replaced";
+            }
+        }
+
+        private sealed class FindBarButton : Control
+        {
+            private bool hovered;
+            private bool pressed;
+            private bool active;
+
+            public bool Active
+            {
+                get => active;
+                set
+                {
+                    if (active == value) return;
+                    active = value;
+                    Invalidate();
+                }
+            }
+
+            public FindBarButton(string text, string accessibleName)
+            {
+                Text = text;
+                AccessibleName = accessibleName;
+                AccessibleRole = AccessibleRole.PushButton;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+                Cursor = Cursors.Hand;
+                TabStop = true;
+            }
+
+            protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+            protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hovered = true; Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovered = false; pressed = false; Invalidate(); }
+            protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { pressed = true; Invalidate(); } }
+            protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (pressed) { pressed = false; Invalidate(); } }
+            protected override void OnKeyDown(KeyEventArgs e)
+            {
+                base.OnKeyDown(e);
+                if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
+                {
+                    OnClick(EventArgs.Empty);
+                    e.Handled = true;
+                }
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var highContrast = SystemInformation.HighContrast;
+                var parentBg = Parent?.BackColor ?? AppTheme.ElevatedBackColor;
+                e.Graphics.Clear(parentBg);
+
+                Color fill, border, fg;
+                if (active)
+                {
+                    fill = highContrast ? SystemColors.Highlight : AppTheme.SelectionBackColor;
+                    border = highContrast ? SystemColors.HighlightText : AppTheme.FocusBorderColor;
+                    fg = highContrast ? SystemColors.HighlightText : AppTheme.AccentColor;
+                }
+                else
+                {
+                    fill = highContrast
+                        ? (pressed || hovered ? SystemColors.Highlight : SystemColors.Control)
+                        : pressed ? AppTheme.SelectionBackColor
+                        : hovered ? AppTheme.HoverBackColor
+                        : Color.Transparent;
+                    border = Focused
+                        ? AppTheme.FocusBorderColor
+                        : (pressed || hovered) ? AppTheme.ControlBorderColor : Color.Transparent;
+                    fg = highContrast
+                        ? (pressed || hovered ? SystemColors.HighlightText : SystemColors.ControlText)
+                        : (pressed || hovered ? AppTheme.TextPrimaryColor : AppTheme.TextSecondaryColor);
+                }
+
+                var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+                var prev = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                try
+                {
+                    using (var path = AppTheme.CreateRoundedRect(rect, AppTheme.CornerRadiusSmall))
+                    {
+                        if (fill != Color.Transparent)
+                            using (var brush = new SolidBrush(fill))
+                                e.Graphics.FillPath(brush, path);
+                        if (border != Color.Transparent)
+                            using (var pen = new Pen(border, Focused ? 1.5f : 1f))
+                                e.Graphics.DrawPath(pen, path);
+                    }
+                }
+                finally
+                {
+                    e.Graphics.SmoothingMode = prev;
+                }
+
+                TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(0, 0, Width, Height), fg,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
             }
         }
     }

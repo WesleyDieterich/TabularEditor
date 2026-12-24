@@ -61,8 +61,8 @@ namespace TabularEditor.UI
                 BorderStyle = BorderStyle.None,
                 DrawMode = DrawMode.OwnerDrawFixed,
                 IntegralHeight = false,
-                Font = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 9f),
-                ItemHeight = (int)Math.Round(22 * editor.DeviceDpi / 96.0)
+                Font = AppTheme.CreateUiFont(9f),
+                ItemHeight = (int)Math.Round(AppTheme.RowHeight * editor.DeviceDpi / 96.0)
             };
             listBox.HandleCreated += (s, e) => AppTheme.ApplyScrollBarTheme(listBox);
             listBox.DrawItem += OnDrawItem;
@@ -251,10 +251,9 @@ namespace TabularEditor.UI
         public void ApplyTheme()
         {
             if (disposed) return;
-            var dark = AppTheme.IsDark;
-            dropDown.BackColor = dark ? AppTheme.Border : AppTheme.LightBorder;
-            listBox.BackColor = dark ? AppTheme.Surface : SystemColors.Window;
-            listBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+            dropDown.BackColor = AppTheme.ControlBorderColor;
+            listBox.BackColor = AppTheme.ElevatedBackColor;
+            listBox.ForeColor = AppTheme.TextPrimaryColor;
             if (listBox.IsHandleCreated)
                 AppTheme.ApplyScrollBarTheme(listBox);
             AppTheme.ApplyToolTip(itemTip);
@@ -267,18 +266,31 @@ namespace TabularEditor.UI
             var item = (EditorCompletionItem)listBox.Items[e.Index];
             var selected = (e.State & DrawItemState.Selected) != 0;
             var dark = AppTheme.IsDark;
+            var highContrast = SystemInformation.HighContrast;
 
-            var back = selected
-                ? (dark ? AppTheme.Selection : AppTheme.LightSelection)
-                : (dark ? AppTheme.Surface : SystemColors.Window);
-            var fore = selected
-                ? (dark ? AppTheme.Text : SystemColors.WindowText)
-                : (dark ? AppTheme.Text : SystemColors.WindowText);
+            using (var clear = new SolidBrush(AppTheme.ElevatedBackColor))
+                e.Graphics.FillRectangle(clear, e.Bounds);
 
-            using (var brush = new SolidBrush(back))
-                e.Graphics.FillRectangle(brush, e.Bounds);
+            if (selected)
+            {
+                var pill = new Rectangle(e.Bounds.X + 2, e.Bounds.Y + 1, Math.Max(1, e.Bounds.Width - 5), Math.Max(1, e.Bounds.Height - 2));
+                var prevSmooth = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                try
+                {
+                    using (var path = AppTheme.CreateRoundedRect(pill, AppTheme.CornerRadiusSmall))
+                    using (var brush = new SolidBrush(AppTheme.SelectionBackColor))
+                        e.Graphics.FillPath(brush, path);
+                }
+                finally
+                {
+                    e.Graphics.SmoothingMode = prevSmooth;
+                }
+            }
 
-            var textLeft = e.Bounds.Left + 6;
+            var fore = selected && highContrast ? SystemColors.HighlightText : AppTheme.TextPrimaryColor;
+
+            var textLeft = e.Bounds.Left + 8;
             if (imageList != null && item.ImageIndex >= 0 && item.ImageIndex < imageList.Images.Count)
             {
                 var imgY = e.Bounds.Top + (e.Bounds.Height - imageList.ImageSize.Height) / 2;
@@ -289,16 +301,16 @@ namespace TabularEditor.UI
             {
                 var scale = editor.DeviceDpi / 96f;
                 var badgeW = (int)Math.Round(30 * scale);
-                var badgeH = Math.Max(14, e.Bounds.Height - 6);
+                var badgeH = Math.Max(16, e.Bounds.Height - 8);
                 var badgeRect = new Rectangle(textLeft, e.Bounds.Top + (e.Bounds.Height - badgeH) / 2, badgeW, badgeH);
-                var accent = item.KindColor ?? (dark ? AppTheme.Accent : AppTheme.LightAccent);
+                var accent = item.KindColor ?? AppTheme.AccentColor;
                 var badgeFill = Color.FromArgb(dark ? 44 : 28, accent);
 
                 var prevSmooth = e.Graphics.SmoothingMode;
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 try
                 {
-                    using (var path = AppTheme.CreateRoundedRect(badgeRect, 3))
+                    using (var path = AppTheme.CreateRoundedRect(badgeRect, AppTheme.CornerRadiusSmall))
                     using (var fill = new SolidBrush(badgeFill))
                         e.Graphics.FillPath(fill, path);
                 }
@@ -312,10 +324,10 @@ namespace TabularEditor.UI
                 textLeft = badgeRect.Right + 6;
             }
 
-            var rightEdge = e.Bounds.Right - 6;
+            var rightEdge = e.Bounds.Right - 8;
             if (!string.IsNullOrEmpty(item.SecondaryText))
             {
-                var secColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+                var secColor = selected && highContrast ? SystemColors.HighlightText : AppTheme.TextMutedColor;
                 var secSize = TextRenderer.MeasureText(item.SecondaryText, secondaryFont, Size.Empty, TextFormatFlags.NoPrefix);
                 var maxSecW = Math.Max(40, (e.Bounds.Width - (textLeft - e.Bounds.Left)) / 3);
                 var secW = Math.Min(secSize.Width + 4, maxSecW);

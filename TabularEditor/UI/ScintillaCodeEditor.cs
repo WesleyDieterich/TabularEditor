@@ -104,12 +104,15 @@ namespace TabularEditor.UI
         private readonly List<EditorColorSpan> colorSpans = new List<EditorColorSpan>();
         private EditorFindReplaceDialog findReplaceDialog;
         private readonly ContextMenuStrip editorContextMenu = new ContextMenuStrip();
+        private readonly Font defaultCodeFont;
 
         public event EventHandler<EditorContextMenuOpeningEventArgs> EditorContextMenuOpening;
 
         public ScintillaCodeEditor()
         {
             BorderStyle = BorderStyle.None;
+            defaultCodeFont = AppTheme.CreateCodeFont(9.5f);
+            Font = defaultCodeFont;
             AllowDrop = true;
             BufferedDraw = true;
             ScrollWidth = 1;
@@ -139,7 +142,7 @@ namespace TabularEditor.UI
 
             // Error squiggle indicator (used by C# Script errors)
             Indicators[ErrorIndicatorIndex].Style = IndicatorStyle.Squiggle;
-            Indicators[ErrorIndicatorIndex].ForeColor = Color.FromArgb(235, 77, 75);
+            Indicators[ErrorIndicatorIndex].ForeColor = AppTheme.ErrorTextColor;
             Indicators[ErrorIndicatorIndex].Under = true;
 
             // Clear Scintilla default Ctrl+letter bindings that insert ASCII control characters
@@ -157,6 +160,7 @@ namespace TabularEditor.UI
             Disposed += (s, e) =>
             {
                 editorContextMenu.Dispose();
+                defaultCodeFont?.Dispose();
                 if (findReplaceDialog != null && !findReplaceDialog.IsDisposed)
                 {
                     findReplaceDialog.Dispose();
@@ -509,7 +513,7 @@ namespace TabularEditor.UI
             colorChipStyleMap[argb] = slot;
 
             // Blend semi-transparent colors over the editor background so Scintilla renders the exact chip color.
-            var bg = AppTheme.IsDark ? AppTheme.Window : SystemColors.Window;
+            var bg = AppTheme.EditorBackColor;
             var chipBack = color.A < 255
                 ? Color.FromArgb(
                     (color.R * color.A + bg.R * (255 - color.A)) / 255,
@@ -553,24 +557,30 @@ namespace TabularEditor.UI
         public void ApplyTheme()
         {
             var dark = AppTheme.IsDark;
-            var bg = dark ? AppTheme.Window : SystemColors.Window;
-            var fg = dark ? AppTheme.Text : Color.Black;
-            var marginBg = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            var marginFg = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            var currentLineBg = dark ? AppTheme.Surface : Color.FromArgb(245, 248, 252);
-            var selectionBg = dark ? AppTheme.Selection : AppTheme.LightSelection;
-            var keywordColor = dark ? AppTheme.Accent : Color.Blue;
-            var commentColor = dark ? AppTheme.CodeComment.Color : Color.FromArgb(16, 131, 19);
-            var literalColor = dark ? AppTheme.CodeLiteral.Color : Color.FromArgb(238, 127, 24);
-            var parensColor = dark ? AppTheme.Muted : Color.Gray;
-            var typeColor = dark ? AppTheme.CodeType.Color : Color.FromArgb(43, 145, 175);
+            var highContrast = SystemInformation.HighContrast;
+            var bg = AppTheme.EditorBackColor;
+            var fg = AppTheme.TextPrimaryColor;
+            var marginBg = AppTheme.SubtleBackColor;
+            var marginFg = AppTheme.TextMutedColor;
+            var currentLineBg = highContrast
+                ? SystemColors.Window
+                : dark
+                    ? Color.FromArgb(30, 35, 44)
+                    : Color.FromArgb(245, 248, 252);
+            var selectionBg = AppTheme.SelectionBackColor;
+            var keywordColor = AppTheme.CodeKeywordColor;
+            var commentColor = AppTheme.CodeCommentColor;
+            var stringColor = AppTheme.CodeStringColor;
+            var numberColor = AppTheme.CodeNumberColor;
+            var parensColor = AppTheme.TextSecondaryColor;
+            var typeColor = AppTheme.CodeTableColor;
 
             BackColor = bg;
             ForeColor = fg;
 
             StyleResetDefault();
             Styles[Style.Default].Font = Font?.Name ?? "Consolas";
-            Styles[Style.Default].SizeF = Font?.Size ?? 9.75f;
+            Styles[Style.Default].SizeF = Font?.Size ?? 9.5f;
             Styles[Style.Default].BackColor = bg;
             Styles[Style.Default].ForeColor = fg;
             StyleClearAll();
@@ -579,25 +589,30 @@ namespace TabularEditor.UI
             Styles[Style.LineNumber].BackColor = marginBg;
             Styles[Style.LineNumber].ForeColor = marginFg;
             Styles[Style.IndentGuide].BackColor = bg;
-            Styles[Style.IndentGuide].ForeColor = dark ? AppTheme.Border : AppTheme.LightBorder;
+            Styles[Style.IndentGuide].ForeColor = AppTheme.DividerColor;
 
             // Brace matching
-            Styles[Style.BraceLight].BackColor = dark ? Color.FromArgb(65, 95, 130) : Color.FromArgb(204, 224, 245);
-            Styles[Style.BraceLight].ForeColor = fg;
+            Styles[Style.BraceLight].BackColor = highContrast
+                ? SystemColors.Highlight
+                : dark ? Color.FromArgb(52, 78, 108) : Color.FromArgb(204, 224, 245);
+            Styles[Style.BraceLight].ForeColor = highContrast ? SystemColors.HighlightText : fg;
             Styles[Style.BraceLight].Bold = true;
             Styles[Style.BraceBad].BackColor = bg;
-            Styles[Style.BraceBad].ForeColor = Color.FromArgb(235, 77, 75);
+            Styles[Style.BraceBad].ForeColor = AppTheme.ErrorTextColor;
             Styles[Style.BraceBad].Bold = true;
+
+            // Error squiggle indicator
+            Indicators[ErrorIndicatorIndex].ForeColor = AppTheme.ErrorTextColor;
 
             // Caret, current line, selection
             CaretForeColor = fg;
             CaretLineBackColor = currentLineBg;
             SetSelectionBackColor(true, selectionBg);
-            SetSelectionForeColor(false, fg);
+            SetSelectionForeColor(highContrast, highContrast ? SystemColors.HighlightText : fg);
 
             // CallTip theme
-            Styles[Style.CallTip].BackColor = dark ? AppTheme.Raised : SystemColors.Info;
-            Styles[Style.CallTip].ForeColor = dark ? AppTheme.Text : SystemColors.InfoText;
+            Styles[Style.CallTip].BackColor = AppTheme.ElevatedBackColor;
+            Styles[Style.CallTip].ForeColor = AppTheme.TextPrimaryColor;
 
             if (language == EditorLanguage.CSharp)
             {
@@ -614,11 +629,11 @@ namespace TabularEditor.UI
                 Styles[Style.Cpp.CommentDoc].ForeColor = commentColor;
                 Styles[Style.Cpp.CommentLineDoc].ForeColor = commentColor;
                 Styles[Style.Cpp.CommentDocKeyword].ForeColor = commentColor;
-                Styles[Style.Cpp.Number].ForeColor = literalColor;
-                Styles[Style.Cpp.String].ForeColor = literalColor;
-                Styles[Style.Cpp.Character].ForeColor = literalColor;
-                Styles[Style.Cpp.Verbatim].ForeColor = literalColor;
-                Styles[Style.Cpp.StringEol].ForeColor = literalColor;
+                Styles[Style.Cpp.Number].ForeColor = numberColor;
+                Styles[Style.Cpp.String].ForeColor = stringColor;
+                Styles[Style.Cpp.Character].ForeColor = stringColor;
+                Styles[Style.Cpp.Verbatim].ForeColor = stringColor;
+                Styles[Style.Cpp.StringEol].ForeColor = stringColor;
                 Styles[Style.Cpp.Operator].ForeColor = parensColor;
                 Styles[Style.Cpp.Preprocessor].ForeColor = keywordColor;
             }
@@ -628,7 +643,7 @@ namespace TabularEditor.UI
                 Styles[DaxStyleDefault].ForeColor = fg;
                 Styles[DaxStyleKeyword].ForeColor = keywordColor;
                 Styles[DaxStyleComment].ForeColor = commentColor;
-                Styles[DaxStyleLiteral].ForeColor = literalColor;
+                Styles[DaxStyleLiteral].ForeColor = stringColor;
                 Styles[DaxStyleParens].ForeColor = parensColor;
             }
             else
