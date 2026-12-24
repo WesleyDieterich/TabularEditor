@@ -24,9 +24,9 @@ namespace TabularEditor.UI.VersionControl
         private readonly Label lblTo = new Label { Text = "To:", AutoSize = true, Visible = false };
         private readonly DateTimePicker dtpTo = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 104, Visible = false };
         private readonly ModernSearchBox txtSearch = new ModernSearchBox("Filter by object, table, or summary...");
-        private readonly ModernButton btnRevert = new ModernButton("Revert Selected…", primary: true) { Destructive = true, Enabled = false, IconKind = IconKind.History };
-        private readonly ModernButton btnClearHistory = new ModernButton("Clear History…", primary: false) { Enabled = false, IconKind = IconKind.Clear };
-        private readonly ModernButton btnToggleEnabled = new ModernButton("Disable", primary: false);
+        private readonly ModernButton btnRevert = new ModernButton("Revert Selected…", primary: true) { Destructive = true, Enabled = false, IconKind = IconKind.History, HorizontalPadding = 8 };
+        private readonly ModernButton btnClearHistory = new ModernButton("Clear History…", primary: false) { Enabled = false, IconKind = IconKind.Clear, HorizontalPadding = 8 };
+        private readonly ModernButton btnToggleEnabled = new ModernButton("Disable", primary: false) { HorizontalPadding = 8 };
         private readonly Label summaryLabel = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleRight };
         private readonly Label localNoticeBanner = new Label
         {
@@ -1020,43 +1020,56 @@ namespace TabularEditor.UI.VersionControl
             var scale = DeviceDpi / 96.0;
             var h = Math.Max(24, (int)Math.Round(26 * scale));
             var y = (headerBar.Height - h) / 2;
-            var gap = Math.Max(6, (int)Math.Round(8 * scale));
+            var gap = Math.Max(5, (int)Math.Round(6 * scale));
             var x = headerBar.Padding.Left;
 
             lblPeriod.Location = new Point(x, (headerBar.Height - lblPeriod.Height) / 2);
             x = lblPeriod.Right + 4;
-            cmbPeriod.SetBounds(x, y, (int)Math.Round(112 * scale), h);
+            cmbPeriod.SetBounds(x, y, (int)Math.Round(96 * scale), h);
             x = cmbPeriod.Right + gap;
 
             if (dtpFrom.Visible)
             {
                 lblFrom.Location = new Point(x, (headerBar.Height - lblFrom.Height) / 2);
                 x = lblFrom.Right + 4;
-                dtpFrom.SetBounds(x, (headerBar.Height - dtpFrom.Height) / 2, (int)Math.Round(104 * scale), dtpFrom.Height);
+                dtpFrom.SetBounds(x, (headerBar.Height - dtpFrom.Height) / 2, (int)Math.Round(96 * scale), dtpFrom.Height);
                 x = dtpFrom.Right + gap;
 
                 lblTo.Location = new Point(x, (headerBar.Height - lblTo.Height) / 2);
                 x = lblTo.Right + 4;
-                dtpTo.SetBounds(x, (headerBar.Height - dtpTo.Height) / 2, (int)Math.Round(104 * scale), dtpTo.Height);
+                dtpTo.SetBounds(x, (headerBar.Height - dtpTo.Height) / 2, (int)Math.Round(96 * scale), dtpTo.Height);
                 x = dtpTo.Right + gap;
             }
 
-            txtSearch.SetBounds(x, y, (int)Math.Round(220 * scale), h);
+            var revertW = btnRevert.PreferredWidth();
+            var clearW = btnClearHistory.PreferredWidth();
+            var toggleW = btnToggleEnabled.PreferredWidth();
+            var buttonsTotalW = revertW + clearW + toggleW + gap * 3;
+            var rightLimit = headerBar.Width - headerBar.Padding.Right;
+            var availableForSearch = rightLimit - buttonsTotalW - x;
+            var searchW = Math.Max((int)Math.Round(96 * scale), Math.Min((int)Math.Round(180 * scale), availableForSearch));
+
+            txtSearch.SetBounds(x, y, searchW, h);
             x = txtSearch.Right + gap;
 
-            btnRevert.SetBounds(x, y, btnRevert.PreferredWidth(), h);
+            btnRevert.SetBounds(x, y, revertW, h);
             x = btnRevert.Right + gap;
 
-            btnClearHistory.SetBounds(x, y, btnClearHistory.PreferredWidth(), h);
+            btnClearHistory.SetBounds(x, y, clearW, h);
             x = btnClearHistory.Right + gap;
 
-            btnToggleEnabled.SetBounds(x, y, btnToggleEnabled.PreferredWidth(), h);
+            btnToggleEnabled.SetBounds(x, y, toggleW, h);
             x = btnToggleEnabled.Right + gap;
 
             var sumSize = summaryLabel.PreferredSize;
-            summaryLabel.Location = new Point(
-                Math.Max(x + 8, headerBar.Width - headerBar.Padding.Right - sumSize.Width),
-                (headerBar.Height - sumSize.Height) / 2);
+            var remaining = rightLimit - x;
+            summaryLabel.Visible = remaining >= sumSize.Width;
+            if (summaryLabel.Visible)
+            {
+                summaryLabel.Location = new Point(
+                    Math.Max(x, rightLimit - sumSize.Width),
+                    (headerBar.Height - sumSize.Height) / 2);
+            }
         }
 
         private void AutoSizeGridColumns(DataGridView grid)

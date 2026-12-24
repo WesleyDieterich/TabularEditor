@@ -1045,6 +1045,7 @@ namespace TabularEditor.UI
 
         private bool drawDarkBackground;
         private bool editorTabStyle;
+        private bool focusFromKeyboard;
         private TabPage dragTab;
         private Point dragStart;
         private bool dragging;
@@ -1266,6 +1267,7 @@ namespace TabularEditor.UI
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
+            focusFromKeyboard = false;
             base.OnMouseDown(e);
             if (!AllowTabReordering || e.Button != MouseButtons.Left) return;
             var hit = HitTestTab(e.Location);
@@ -1410,8 +1412,8 @@ namespace TabularEditor.UI
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
                         TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
 
-                    // Clean keyboard focus ring without Win32 dotted focus rectangles
-                    if (selected && Focused && ShowFocusCues)
+                    // Clean keyboard focus ring without Win32 dotted focus rectangles (keyboard navigation only)
+                    if (selected && Focused && ShowFocusCues && focusFromKeyboard)
                     {
                         var focusRect = new Rectangle(tabBounds.Left + 2, tabBounds.Top + 2, Math.Max(1, tabBounds.Width - 5), Math.Max(1, tabBounds.Height - 6));
                         if (focusRect.Width > 4 && focusRect.Height > 4)
@@ -1451,7 +1453,7 @@ namespace TabularEditor.UI
             {
                 var rect = GetTabRect(i);
                 AppTheme.DrawTab(e.Graphics, this, i, rect);
-                if (i == SelectedIndex && Focused && ShowFocusCues)
+                if (i == SelectedIndex && Focused && ShowFocusCues && focusFromKeyboard)
                 {
                     var focusRect = new Rectangle(rect.Left + 2, rect.Top + 2, Math.Max(1, rect.Width - 5), Math.Max(1, rect.Height - 5));
                     if (focusRect.Width > 4 && focusRect.Height > 4)
@@ -1459,6 +1461,19 @@ namespace TabularEditor.UI
                             e.Graphics.DrawRectangle(focusPen, focusRect);
                 }
             }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right || e.KeyCode == Keys.Home || e.KeyCode == Keys.End || e.KeyCode == Keys.Tab)
+            {
+                if (!focusFromKeyboard)
+                {
+                    focusFromKeyboard = true;
+                    Invalidate();
+                }
+            }
+            base.OnKeyDown(e);
         }
 
         protected override void OnGotFocus(EventArgs e)
@@ -1469,6 +1484,7 @@ namespace TabularEditor.UI
 
         protected override void OnLostFocus(EventArgs e)
         {
+            focusFromKeyboard = false;
             base.OnLostFocus(e);
             if (drawDarkBackground || editorTabStyle) Invalidate();
         }

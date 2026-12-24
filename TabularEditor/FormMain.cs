@@ -1130,6 +1130,8 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             var scale = DeviceDpi / 96.0;
             menuStrip1.Padding = new Padding(8, 3, 8, 3);
             statusStrip1.Padding = new Padding(10, 3, 10, 3);
+            foreach (var label in statusStrip1.Items.OfType<ToolStripStatusLabel>())
+                label.BorderSides = ToolStripStatusLabelBorderSides.None;
 
             lblModelPane.Text = "Model Explorer";
             lblModelPane.Font = paneTitleFont;

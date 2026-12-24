@@ -133,13 +133,14 @@ namespace TabularEditor.UI.ModelDiagram
             btnArrange.SetBounds(x, y, btnArrange.PreferredWidth(), h);
             x = btnArrange.Right + gap;
             btnNewRel.SetBounds(x, y, btnNewRel.PreferredWidth(), h);
-            x = btnNewRel.Right + gap * 2;
+            x = btnNewRel.Right + gap;
 
             var statusSize = status.PreferredSize;
             var rightLimit = toolbar.Width - toolbar.Padding.Right;
-            var searchW = Math.Max(130, (int)Math.Round(180 * scale));
-            var maxSearchW = Math.Max(110, rightLimit - statusSize.Width - gap - x);
-            search.SetBounds(x, y, Math.Min(searchW, maxSearchW), h);
+            var targetSearchW = Math.Max(110, (int)Math.Round(148 * scale));
+            var availableForSearch = rightLimit - statusSize.Width - gap - x;
+            var actualSearchW = Math.Max(88, Math.Min(targetSearchW, availableForSearch));
+            search.SetBounds(x, y, actualSearchW, h);
 
             var statusX = Math.Max(search.Right + gap, rightLimit - statusSize.Width);
             status.Location = new Point(statusX, (toolbar.Height - statusSize.Height) / 2);
@@ -792,7 +793,10 @@ namespace TabularEditor.UI.ModelDiagram
         private string StatusText()
         {
             var graph = canvas.Graph;
-            return graph.Nodes.Count == 0 ? "" : $"{graph.Nodes.Count} tables, {graph.Edges.Count} relationships";
+            if (graph.Nodes.Count == 0) return "";
+            var tblWord = graph.Nodes.Count == 1 ? "table" : "tables";
+            var relWord = graph.Edges.Count == 1 ? "rel" : "rels";
+            return $"{graph.Nodes.Count} {tblWord} · {graph.Edges.Count} {relWord}";
         }
 
         private void UpdateStatus(string message = null)

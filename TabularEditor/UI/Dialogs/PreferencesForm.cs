@@ -20,6 +20,9 @@ namespace TabularEditor.UI.Dialogs
     {
         private readonly CheckBox chkDarkTheme;
         private readonly System.Drawing.Font sectionHeaderFont;
+        private readonly Panel footerPanel;
+        private readonly ModernButton modernOkButton;
+        private readonly ModernButton modernCancelButton;
 
         public PreferencesForm()
         {
@@ -37,10 +40,50 @@ namespace TabularEditor.UI.Dialogs
             var appearance = new TabPage("Appearance") { Name = "tabAppearance" };
             appearance.Controls.Add(chkDarkTheme);
             tabControl1.TabPages.Add(appearance);
+            if (tabControl1 is ThemedTabControl themedTabs)
+                themedTabs.UseSubTabStyle();
+
+            // Replace legacy Win32 footer buttons with a standardized full-width dialog footer bar
+            btnOK.Visible = false;
+            btnOK.TabStop = false;
+            btnCancel.Visible = false;
+            btnCancel.TabStop = false;
+
+            footerPanel = new Panel
+            {
+                Dock = DockStyle.Bottom,
+                Height = Math.Max(50, (int)Math.Round(52 * DeviceDpi / 96.0))
+            };
+            modernOkButton = new ModernButton("OK", primary: true) { DialogResult = DialogResult.OK, TabIndex = 1 };
+            modernCancelButton = new ModernButton("Cancel") { DialogResult = DialogResult.Cancel, TabIndex = 2 };
+            footerPanel.Controls.Add(modernOkButton);
+            footerPanel.Controls.Add(modernCancelButton);
+            footerPanel.Resize += (s, e) => LayoutFooterButtons();
+            Controls.Add(footerPanel);
+            AcceptButton = modernOkButton;
+            CancelButton = modernCancelButton;
+
+            // Ensure tabControl1 sits cleanly above the footer bar
+            tabControl1.Height = Math.Max(200, ClientSize.Height - footerPanel.Height - tabControl1.Top - 8);
+            LayoutFooterButtons();
+
             chkCopyIncludeOLS.Enabled = true;
             cmbSerializationMode.SelectionChangeCommitted += CmbSerializationMode_SelectionChangeCommitted;
             cmbIndentMode.SelectionChangeCommitted += CmbIndentMode_SelectionChangeCommitted;
             cmbIndentModeCM.SelectionChangeCommitted += CmbIndentModeCM_SelectionChangeCommitted;
+        }
+
+        private void LayoutFooterButtons()
+        {
+            var scale = DeviceDpi / 96.0;
+            var btnH = Math.Max(28, (int)Math.Round(AppTheme.InputHeight * scale));
+            var btnW = Math.Max(88, (int)Math.Round(96 * scale));
+            var padX = Math.Max(16, (int)Math.Round(AppTheme.DialogPadding * scale));
+            var gap = Math.Max(8, (int)Math.Round(8 * scale));
+            var y = (footerPanel.Height - btnH) / 2;
+
+            modernCancelButton.SetBounds(footerPanel.Width - padX - btnW, y, btnW, btnH);
+            modernOkButton.SetBounds(modernCancelButton.Left - gap - btnW, y, btnW, btnH);
         }
 
         private void ModernizeGroupBoxes(Control root)
@@ -142,8 +185,18 @@ namespace TabularEditor.UI.Dialogs
 
             LoadSettings();
             DialogTheme.Apply(this);
+            AppTheme.ApplyDialogFooter(footerPanel);
+            modernOkButton.ApplyTheme();
+            modernCancelButton.ApplyTheme();
             if (!SystemInformation.HighContrast)
             {
+                foreach (TabPage page in tabControl1.TabPages)
+                {
+                    page.UseVisualStyleBackColor = false;
+                    page.BackColor = AppTheme.ElevatedBackColor;
+                    page.ForeColor = AppTheme.TextPrimaryColor;
+                }
+                tabControl1.Invalidate();
                 lblCurrentVersion.ForeColor = AppTheme.TextSecondaryColor;
                 lblAvailableVersion.ForeColor = AppTheme.AccentColor;
             }
