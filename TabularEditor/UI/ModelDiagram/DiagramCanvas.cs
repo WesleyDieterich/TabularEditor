@@ -700,7 +700,7 @@ namespace TabularEditor.UI.ModelDiagram
         private sealed class Palette
         {
             public Color Background, Grid, Card, CardBorder, Header, HeaderCalculated, HeaderCalcGroup,
-                Text, Muted, Accent, Line, Search, SelectionFill;
+                HeaderDivider, Text, Muted, Accent, Line, Search, SelectionFill;
 
             public static Palette Current => SystemInformation.HighContrast ? HighContrast : AppTheme.IsDark ? Dark : Light;
 
@@ -713,6 +713,7 @@ namespace TabularEditor.UI.ModelDiagram
                 Header = SystemColors.Control,
                 HeaderCalculated = SystemColors.Control,
                 HeaderCalcGroup = SystemColors.Control,
+                HeaderDivider = SystemColors.WindowText,
                 Text = SystemColors.WindowText,
                 Muted = SystemColors.GrayText,
                 Accent = SystemColors.Highlight,
@@ -721,38 +722,40 @@ namespace TabularEditor.UI.ModelDiagram
                 SelectionFill = SystemColors.Highlight,
             };
 
-            private static readonly Palette Dark = new Palette
+            private static Palette Dark => new Palette
             {
-                Background = AppTheme.Window,
-                Grid = Color.FromArgb(36, 41, 48),
-                Card = AppTheme.Surface,
-                CardBorder = AppTheme.Border,
-                Header = AppTheme.Raised,
-                HeaderCalculated = Color.FromArgb(52, 64, 58),
-                HeaderCalcGroup = Color.FromArgb(62, 55, 72),
-                Text = AppTheme.Text,
-                Muted = AppTheme.Muted,
-                Accent = AppTheme.Accent,
-                Line = Color.FromArgb(120, 134, 150),
-                Search = Color.FromArgb(230, 190, 90),
-                SelectionFill = AppTheme.Selection,
+                Background = AppTheme.DiagramCanvasBackColor,
+                Grid = Color.FromArgb(30, 35, 43),
+                Card = AppTheme.DiagramNodeBackColor,
+                CardBorder = AppTheme.DiagramNodeBorderColor,
+                Header = AppTheme.DiagramNodeHeaderBackColor,
+                HeaderCalculated = Color.FromArgb(28, 46, 38),
+                HeaderCalcGroup = Color.FromArgb(40, 34, 52),
+                HeaderDivider = AppTheme.DividerColor,
+                Text = AppTheme.TextPrimaryColor,
+                Muted = AppTheme.TextMutedColor,
+                Accent = AppTheme.DiagramActiveEdgeColor,
+                Line = AppTheme.DiagramEdgeColor,
+                Search = AppTheme.WarningTextColor,
+                SelectionFill = AppTheme.SelectionBackColor,
             };
 
-            private static readonly Palette Light = new Palette
+            private static Palette Light => new Palette
             {
-                Background = Color.FromArgb(243, 245, 248),
-                Grid = Color.FromArgb(230, 233, 238),
-                Card = Color.White,
-                CardBorder = Color.FromArgb(196, 202, 210),
-                Header = Color.FromArgb(232, 236, 242),
-                HeaderCalculated = Color.FromArgb(222, 238, 228),
-                HeaderCalcGroup = Color.FromArgb(234, 226, 244),
-                Text = Color.FromArgb(32, 36, 42),
-                Muted = Color.FromArgb(118, 126, 138),
-                Accent = Color.FromArgb(0, 103, 192),
-                Line = Color.FromArgb(128, 138, 152),
-                Search = Color.FromArgb(214, 150, 0),
-                SelectionFill = Color.FromArgb(214, 230, 248),
+                Background = AppTheme.DiagramCanvasBackColor,
+                Grid = Color.FromArgb(234, 238, 243),
+                Card = AppTheme.DiagramNodeBackColor,
+                CardBorder = AppTheme.DiagramNodeBorderColor,
+                Header = AppTheme.DiagramNodeHeaderBackColor,
+                HeaderCalculated = Color.FromArgb(231, 244, 236),
+                HeaderCalcGroup = Color.FromArgb(240, 234, 248),
+                HeaderDivider = AppTheme.DividerColor,
+                Text = AppTheme.TextPrimaryColor,
+                Muted = AppTheme.TextMutedColor,
+                Accent = AppTheme.DiagramActiveEdgeColor,
+                Line = AppTheme.DiagramEdgeColor,
+                Search = AppTheme.WarningTextColor,
+                SelectionFill = AppTheme.SelectionBackColor,
             };
         }
 
@@ -912,9 +915,16 @@ namespace TabularEditor.UI.ModelDiagram
             var headerRect = new RectangleF(bounds.X, bounds.Y, bounds.Width, CardMetrics.HeaderHeight);
             var headerColor = table is CalculationGroupTable ? palette.HeaderCalcGroup
                 : table is CalculatedTable ? palette.HeaderCalculated : palette.Header;
-            using (var path = RoundedRect(headerRect, 6, bottom: node.Collapsed && node.DisplayFields.Count == 0))
+            var headerOnly = node.Collapsed || node.DisplayFields.Count == 0;
+            using (var path = RoundedRect(headerRect, AppTheme.CornerRadiusMedium, bottom: headerOnly))
             using (var fill = new SolidBrush(headerColor))
                 g.FillPath(fill, path);
+
+            if (!headerOnly)
+            {
+                using (var divider = new Pen(palette.HeaderDivider, 1f / Math.Max(zoom, 0.5f)))
+                    g.DrawLine(divider, headerRect.Left + 1, headerRect.Bottom, headerRect.Right - 1, headerRect.Bottom);
+            }
 
             using (var text = new SolidBrush(table.IsHidden ? palette.Muted : palette.Text))
             using (var format = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter, LineAlignment = StringAlignment.Center })

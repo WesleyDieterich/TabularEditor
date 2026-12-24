@@ -133,6 +133,7 @@ namespace TabularEditor.UI.ModelOverview
         private Font detailsLocationsHeaderFont;
         private Font detailsReasonsHeaderFont;
         private Font detailsTitleFont;
+        private Font statusBadgeFont;
 
         private readonly DataGridView usageGrid = CreateUsageGrid();
         private readonly HashSet<ITabularNamedObject> checkedUsageObjects = new HashSet<ITabularNamedObject>();
@@ -163,6 +164,7 @@ namespace TabularEditor.UI.ModelOverview
             metricValueFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 15f);
             metricCaptionFont = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 8.5f);
             sectionFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.75f);
+            statusBadgeFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 8.25f);
             lblDataSources.Font = sectionFont;
 
             refreshButton.Click += async (s, e) => await ReloadOverviewAsync();
@@ -199,6 +201,7 @@ namespace TabularEditor.UI.ModelOverview
             foreach (DataGridViewColumn col in reportsGrid.Columns)
                 col.SortMode = DataGridViewColumnSortMode.NotSortable;
             reportsGrid.SizeChanged += (s, e) => AutoSizeGridColumns(reportsGrid, hasCheckboxColumn: false);
+            reportsGrid.CellPainting += PaintReportStatusCell;
 
             pgReports.Controls.Add(reportsGrid);
             pgReports.Controls.Add(lblReportsInfo);
@@ -298,7 +301,7 @@ namespace TabularEditor.UI.ModelOverview
                 usageGrid.Columns[i].SortMode = DataGridViewColumnSortMode.NotSortable;
                 if (i > 0) usageGrid.Columns[i].ReadOnly = true;
             }
-            usageGrid.CellFormatting += FormatUsageStatusCell;
+            usageGrid.CellPainting += PaintUsageStatusCell;
             usageGrid.SelectionChanged += (s, e) => UpdateUsageActionButtons();
             usageGrid.CellContentClick += (s, e) =>
             {
@@ -347,6 +350,10 @@ namespace TabularEditor.UI.ModelOverview
                 dataSourcesHeaderFont?.Dispose();
                 reportsHeaderFont?.Dispose();
                 usageHeaderFont?.Dispose();
+                detailsLocationsHeaderFont?.Dispose();
+                detailsReasonsHeaderFont?.Dispose();
+                detailsTitleFont?.Dispose();
+                statusBadgeFont?.Dispose();
             };
 
             UpdateHeader();
@@ -398,8 +405,18 @@ namespace TabularEditor.UI.ModelOverview
             };
             card.Paint += (s, e) =>
             {
-                using (var pen = new Pen(AppTheme.DividerColor))
-                    e.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
+                var prev = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                try
+                {
+                    using (var path = AppTheme.CreateRoundedRect(new Rectangle(0, 0, card.Width - 1, card.Height - 1), AppTheme.CornerRadiusMedium))
+                    using (var pen = new Pen(AppTheme.ControlBorderColor))
+                        e.Graphics.DrawPath(pen, path);
+                }
+                finally
+                {
+                    e.Graphics.SmoothingMode = prev;
+                }
             };
 
             var val = new Label
@@ -428,7 +445,7 @@ namespace TabularEditor.UI.ModelOverview
         public void ApplyTheme()
         {
             var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.SurfaceBackColor;
             contentHost.BackColor = BackColor;
             pgSummary.BackColor = BackColor;
             pgReports.BackColor = BackColor;
@@ -437,19 +454,19 @@ namespace TabularEditor.UI.ModelOverview
             usageFilterBar.BackColor = BackColor;
             usageActionBar.BackColor = BackColor;
             emptyStateLabel.BackColor = BackColor;
-            emptyStateLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            emptyStateLabel.ForeColor = AppTheme.TextMutedColor;
             lblDataSources.BackColor = BackColor;
-            lblDataSources.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblDataSources.ForeColor = AppTheme.TextPrimaryColor;
             lblReportsInfo.BackColor = BackColor;
-            lblReportsInfo.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblReportsInfo.ForeColor = AppTheme.TextMutedColor;
             lblStatusFilter.BackColor = BackColor;
-            lblStatusFilter.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblStatusFilter.ForeColor = AppTheme.TextSecondaryColor;
             lblTypeFilter.BackColor = BackColor;
-            lblTypeFilter.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblTypeFilter.ForeColor = AppTheme.TextSecondaryColor;
             lblUsageCounts.BackColor = BackColor;
-            lblUsageCounts.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            lblUsageWarning.BackColor = dark ? Color.FromArgb(62, 48, 22) : Color.FromArgb(255, 244, 206);
-            lblUsageWarning.ForeColor = dark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(128, 72, 0);
+            lblUsageCounts.ForeColor = AppTheme.TextMutedColor;
+            lblUsageWarning.BackColor = AppTheme.WarningBackColor;
+            lblUsageWarning.ForeColor = AppTheme.WarningTextColor;
 
             txtUsageSearch.ApplyTheme();
             usageVisualPanel.ApplyTheme();
@@ -467,37 +484,37 @@ namespace TabularEditor.UI.ModelOverview
             sectionTabs.DrawDarkBackground = dark;
             sectionTabs.Invalidate();
 
-            usageSplit.BackColor = dark ? AppTheme.Border : AppTheme.LightBorder;
+            usageSplit.BackColor = AppTheme.DividerColor;
             usageSplit.Panel1.BackColor = BackColor;
             usageSplit.Panel2.BackColor = BackColor;
             usageDetailsPanel.BackColor = BackColor;
-            detailsInnerSplit.BackColor = dark ? AppTheme.Border : AppTheme.LightBorder;
+            detailsInnerSplit.BackColor = AppTheme.DividerColor;
             detailsInnerSplit.Panel1.BackColor = BackColor;
             detailsInnerSplit.Panel2.BackColor = BackColor;
-            detailsHeaderCard.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            detailsHeaderCard.BackColor = AppTheme.SubtleBackColor;
             lblDetailsObjectName.BackColor = detailsHeaderCard.BackColor;
-            lblDetailsObjectName.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblDetailsObjectName.ForeColor = AppTheme.TextPrimaryColor;
             lblDetailsObjectKind.BackColor = detailsHeaderCard.BackColor;
-            lblDetailsObjectKind.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblDetailsObjectKind.ForeColor = AppTheme.TextMutedColor;
             lblDetailsReportsHeader.BackColor = BackColor;
-            lblDetailsReportsHeader.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblDetailsReportsHeader.ForeColor = AppTheme.TextPrimaryColor;
             lblDetailsReasonsHeader.BackColor = BackColor;
-            lblDetailsReasonsHeader.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
-            lblDetailsNoLocations.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            lblDetailsNoLocations.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            lblDetailsNoReasons.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            lblDetailsNoReasons.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblDetailsReasonsHeader.ForeColor = AppTheme.TextPrimaryColor;
+            lblDetailsNoLocations.BackColor = AppTheme.SubtleBackColor;
+            lblDetailsNoLocations.ForeColor = AppTheme.TextMutedColor;
+            lblDetailsNoReasons.BackColor = AppTheme.SubtleBackColor;
+            lblDetailsNoReasons.ForeColor = AppTheme.TextMutedColor;
 
             summaryLabel.BackColor = headerBar.BackColor;
-            summaryLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            summaryLabel.ForeColor = AppTheme.TextMutedColor;
             chkScanMyWorkspace.BackColor = headerBar.BackColor;
             AppTheme.ApplyCheckBoxTheme(chkScanMyWorkspace);
-            statusBanner.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            statusBanner.ForeColor = dark ? Color.FromArgb(240, 190, 90) : Color.FromArgb(157, 93, 0);
+            statusBanner.BackColor = AppTheme.WarningBackColor;
+            statusBanner.ForeColor = AppTheme.WarningTextColor;
 
-            var cardBg = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            var valFg = dark ? AppTheme.Text : SystemColors.ControlText;
-            var capFg = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            var cardBg = AppTheme.SubtleBackColor;
+            var valFg = AppTheme.TextPrimaryColor;
+            var capFg = AppTheme.TextMutedColor;
             foreach (var (card, val, cap) in metricCards)
             {
                 card.BackColor = cardBg;
@@ -508,11 +525,11 @@ namespace TabularEditor.UI.ModelOverview
                 card.Invalidate();
             }
 
-            ModernUi.StyleGrid(dataSourcesGrid, ref dataSourcesHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
-            ModernUi.StyleGrid(reportsGrid, ref reportsHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
-            ModernUi.StyleGrid(usageGrid, ref usageHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
-            ModernUi.StyleGrid(detailsLocationsGrid, ref detailsLocationsHeaderFont, minRowHeight: 24, minHeaderHeight: 26);
-            ModernUi.StyleGrid(detailsReasonsGrid, ref detailsReasonsHeaderFont, minRowHeight: 24, minHeaderHeight: 26);
+            ModernUi.StyleGrid(dataSourcesGrid, ref dataSourcesHeaderFont, minRowHeight: AppTheme.RowHeight, minHeaderHeight: 28);
+            ModernUi.StyleGrid(reportsGrid, ref reportsHeaderFont, minRowHeight: AppTheme.RowHeight + 2, minHeaderHeight: 28);
+            ModernUi.StyleGrid(usageGrid, ref usageHeaderFont, minRowHeight: AppTheme.RowHeight + 2, minHeaderHeight: 28);
+            ModernUi.StyleGrid(detailsLocationsGrid, ref detailsLocationsHeaderFont, minRowHeight: AppTheme.RowHeight, minHeaderHeight: 26);
+            ModernUi.StyleGrid(detailsReasonsGrid, ref detailsReasonsHeaderFont, minRowHeight: AppTheme.RowHeight, minHeaderHeight: 26);
             AutoSizeGridColumns(reportsGrid, hasCheckboxColumn: false);
             AutoSizeGridColumns(usageGrid, hasCheckboxColumn: true);
             AutoSizeGridColumns(detailsLocationsGrid, hasCheckboxColumn: false);
@@ -526,7 +543,7 @@ namespace TabularEditor.UI.ModelOverview
         private void LayoutHeaderBar()
         {
             var scale = DeviceDpi / 96.0;
-            var h = Math.Max(26, (int)Math.Round(28 * scale));
+            var h = Math.Max(24, (int)Math.Round(26 * scale));
             var y = (headerBar.Height - h) / 2;
             var gap = Math.Max(6, (int)Math.Round(8 * scale));
             var x = headerBar.Padding.Left;
@@ -661,20 +678,20 @@ namespace TabularEditor.UI.ModelOverview
                 lblDetailsBadge.Text = pageCount > 0
                     ? $"Direct ({repCount} rep. · {pageCount} pg.)"
                     : $"Direct ({repCount} rep.)";
-                lblDetailsBadge.BackColor = dark ? Color.FromArgb(26, 74, 45) : Color.FromArgb(223, 246, 221);
-                lblDetailsBadge.ForeColor = dark ? Color.FromArgb(128, 224, 154) : Color.FromArgb(16, 124, 65);
+                lblDetailsBadge.BackColor = AppTheme.SuccessBackColor;
+                lblDetailsBadge.ForeColor = AppTheme.SuccessTextColor;
             }
             else if (item.Status == UsageStatus.Indirect)
             {
                 lblDetailsBadge.Text = "Indirect";
-                lblDetailsBadge.BackColor = dark ? Color.FromArgb(28, 56, 86) : Color.FromArgb(225, 240, 255);
-                lblDetailsBadge.ForeColor = AppTheme.AccentColor;
+                lblDetailsBadge.BackColor = AppTheme.InfoBackColor;
+                lblDetailsBadge.ForeColor = AppTheme.InfoTextColor;
             }
             else
             {
                 lblDetailsBadge.Text = "Unused";
-                lblDetailsBadge.BackColor = dark ? Color.FromArgb(72, 54, 22) : Color.FromArgb(255, 244, 206);
-                lblDetailsBadge.ForeColor = dark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(157, 93, 0);
+                lblDetailsBadge.BackColor = AppTheme.WarningBackColor;
+                lblDetailsBadge.ForeColor = AppTheme.WarningTextColor;
             }
             LayoutDetailsHeaderCard();
 
@@ -762,22 +779,51 @@ namespace TabularEditor.UI.ModelOverview
             return (r, "Internal Reference");
         }
 
-        private void FormatUsageStatusCell(object sender, DataGridViewCellFormattingEventArgs e)
+        private void PaintUsageStatusCell(object sender, DataGridViewCellPaintingEventArgs e)
         {
-            if (e.ColumnIndex != 5 || e.RowIndex < 0 || !(e.Value is string status)) return;
-            var dark = AppTheme.IsDark;
-            switch (status)
-            {
-                case "Direct":
-                    e.CellStyle.ForeColor = dark ? Color.FromArgb(106, 209, 134) : Color.FromArgb(16, 124, 65);
-                    break;
-                case "Indirect":
-                    e.CellStyle.ForeColor = AppTheme.AccentColor;
-                    break;
-                case "Unused":
-                    e.CellStyle.ForeColor = dark ? Color.FromArgb(240, 190, 90) : Color.FromArgb(157, 93, 0);
-                    break;
-            }
+            if (e.ColumnIndex != 5 || e.RowIndex < 0) return;
+            var status = e.Value as string ?? string.Empty;
+            var selected = (e.State & DataGridViewElementStates.Selected) != 0;
+            var rowBg = selected
+                ? usageGrid.DefaultCellStyle.SelectionBackColor
+                : (e.RowIndex % 2 == 1 ? usageGrid.AlternatingRowsDefaultCellStyle.BackColor : usageGrid.DefaultCellStyle.BackColor);
+
+            using (var bgBrush = new SolidBrush(rowBg))
+                e.Graphics.FillRectangle(bgBrush, e.CellBounds);
+            using (var linePen = new Pen(AppTheme.GridLineColor))
+                e.Graphics.DrawLine(linePen, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
+
+            var tone = status == "Direct" ? StatusTone.Success
+                : status == "Indirect" ? StatusTone.Info
+                : status == "Unused" ? StatusTone.Warning
+                : StatusTone.Neutral;
+            AppTheme.DrawStatusBadge(e.Graphics, e.CellBounds, status, statusBadgeFont ?? usageGrid.Font, tone);
+            e.Handled = true;
+        }
+
+        private void PaintReportStatusCell(object sender, DataGridViewCellPaintingEventArgs e)
+        {
+            if (e.ColumnIndex != 3 || e.RowIndex < 0) return;
+            var status = e.Value as string ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(status)) return;
+
+            var selected = (e.State & DataGridViewElementStates.Selected) != 0;
+            var rowBg = selected
+                ? reportsGrid.DefaultCellStyle.SelectionBackColor
+                : (e.RowIndex % 2 == 1 ? reportsGrid.AlternatingRowsDefaultCellStyle.BackColor : reportsGrid.DefaultCellStyle.BackColor);
+
+            using (var bgBrush = new SolidBrush(rowBg))
+                e.Graphics.FillRectangle(bgBrush, e.CellBounds);
+            using (var linePen = new Pen(AppTheme.GridLineColor))
+                e.Graphics.DrawLine(linePen, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
+
+            var tone = status.IndexOf("Analyzed", StringComparison.OrdinalIgnoreCase) >= 0 ? StatusTone.Success
+                : (status.IndexOf("Failed", StringComparison.OrdinalIgnoreCase) >= 0 || status.IndexOf("Error", StringComparison.OrdinalIgnoreCase) >= 0) ? StatusTone.Error
+                : (status.IndexOf("Scanning", StringComparison.OrdinalIgnoreCase) >= 0 || status.IndexOf("Pending", StringComparison.OrdinalIgnoreCase) >= 0) ? StatusTone.Info
+                : status.IndexOf("Partial", StringComparison.OrdinalIgnoreCase) >= 0 ? StatusTone.Warning
+                : StatusTone.Neutral;
+            AppTheme.DrawStatusBadge(e.Graphics, e.CellBounds, status, statusBadgeFont ?? reportsGrid.Font, tone);
+            e.Handled = true;
         }
 
         public void SetModelContext(PowerBiWorkspaceItem workspace, PowerBiSemanticModelItem model, TabularModelHandler handler, bool loadImmediately)
@@ -1890,7 +1936,7 @@ namespace TabularEditor.UI.ModelOverview
 
             private static void DrawRoundedCard(Graphics g, Rectangle rect, Color fill, Color border)
             {
-                using (var path = AppTheme.CreateRoundedRect(rect, 4))
+                using (var path = AppTheme.CreateRoundedRect(rect, AppTheme.CornerRadiusMedium))
                 {
                     using (var b = new SolidBrush(fill))
                         g.FillPath(b, path);
@@ -2092,12 +2138,12 @@ namespace TabularEditor.UI.ModelOverview
                 };
 
                 AppTheme.Apply(this);
-                footerPanel.BackColor = BackColor;
+                AppTheme.ApplyDialogFooter(footerPanel);
                 btnSelectAll.ApplyTheme();
                 btnClear.ApplyTheme();
                 btnCancel.ApplyTheme();
                 btnAnalyze.ApplyTheme();
-                ModernUi.StyleGrid(wsGrid, ref gridHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
+                ModernUi.StyleGrid(wsGrid, ref gridHeaderFont, minRowHeight: AppTheme.RowHeight, minHeaderHeight: 28);
 
                 UpdateButtons();
                 LayoutFooter();
@@ -2283,17 +2329,17 @@ namespace TabularEditor.UI.ModelOverview
                 CancelButton = btnCancel;
 
                 AppTheme.Apply(this);
-                var dark = AppTheme.IsDark;
+                AppTheme.ApplyDialogFooter(footer);
                 if (isDelete && (!analysisComplete || hasUsedSelection))
                 {
-                    lblNote.BackColor = dark ? Color.FromArgb(62, 48, 22) : Color.FromArgb(255, 244, 206);
-                    lblNote.ForeColor = dark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(128, 72, 0);
+                    lblNote.BackColor = AppTheme.WarningBackColor;
+                    lblNote.ForeColor = AppTheme.WarningTextColor;
                 }
                 else
                 {
-                    lblNote.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+                    lblNote.ForeColor = AppTheme.TextMutedColor;
                 }
-                ModernUi.StyleGrid(listGrid, ref gridHeaderFont, minRowHeight: 24, minHeaderHeight: 26);
+                ModernUi.StyleGrid(listGrid, ref gridHeaderFont, minRowHeight: AppTheme.RowHeight, minHeaderHeight: 28);
 
                 Disposed += (s, e) => gridHeaderFont?.Dispose();
             }

@@ -35,6 +35,9 @@ namespace TabularEditor.UI
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, BorderStyle = BorderStyle.None
         };
         private Font gridHeaderFont;
+        private Font statusBadgeFont;
+        private int hoveredDetailsRow = -1;
+        private int pressedDetailsRow = -1;
         private readonly Label statusBanner = new Label { Dock = DockStyle.Bottom, AutoSize = true, Visible = false, Padding = new Padding(12, 4, 12, 4) };
         private readonly Timer timer = new Timer { Interval = 500 };
         private readonly SemaphoreSlim queue = new SemaphoreSlim(1);
@@ -57,14 +60,19 @@ namespace TabularEditor.UI
             grid.Columns.Add("Started", "Started");
             grid.Columns.Add("Finished", "Finished");
             grid.Columns.Add("Duration", "Duration");
-            var detailsColumn = new DataGridViewButtonColumn
+            var detailsColumn = new DataGridViewTextBoxColumn
             {
-                Name = "Details", HeaderText = "", Text = "Details…", UseColumnTextForButtonValue = true,
-                AutoSizeMode = DataGridViewAutoSizeColumnMode.None, Width = 100, FlatStyle = FlatStyle.Flat
+                Name = "Details",
+                HeaderText = "",
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+                Width = 96,
+                ReadOnly = true
             };
             grid.Columns.Add(detailsColumn);
             foreach (DataGridViewColumn column in grid.Columns)
                 column.SortMode = DataGridViewColumnSortMode.NotSortable;
+
+            statusBadgeFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 8.25f);
 
             refreshButton.Click += async (sender, args) => await ReloadAsync();
             detailsButton.Click += (sender, args) =>
@@ -75,8 +83,48 @@ namespace TabularEditor.UI
             headerBar.Resize += (s, e) => LayoutHeaderBar();
 
             grid.SelectionChanged += (sender, args) => detailsButton.Enabled = grid.CurrentRow != null;
-            grid.CellFormatting += FormatStatusCell;
-            grid.CellContentClick += (sender, args) =>
+            grid.CellPainting += PaintCustomCells;
+            grid.CellMouseMove += (sender, args) =>
+            {
+                var next = args.RowIndex >= 0 && args.ColumnIndex == detailsColumn.Index ? args.RowIndex : -1;
+                if (next != hoveredDetailsRow)
+                {
+                    var prev = hoveredDetailsRow;
+                    hoveredDetailsRow = next;
+                    grid.Cursor = next >= 0 ? Cursors.Hand : Cursors.Default;
+                    if (prev >= 0 && prev < grid.Rows.Count) grid.InvalidateCell(detailsColumn.Index, prev);
+                    if (next >= 0 && next < grid.Rows.Count) grid.InvalidateCell(detailsColumn.Index, next);
+                }
+            };
+            grid.CellMouseLeave += (sender, args) =>
+            {
+                if (hoveredDetailsRow >= 0)
+                {
+                    var prev = hoveredDetailsRow;
+                    hoveredDetailsRow = -1;
+                    pressedDetailsRow = -1;
+                    grid.Cursor = Cursors.Default;
+                    if (prev < grid.Rows.Count) grid.InvalidateCell(detailsColumn.Index, prev);
+                }
+            };
+            grid.CellMouseDown += (sender, args) =>
+            {
+                if (args.Button == MouseButtons.Left && args.RowIndex >= 0 && args.ColumnIndex == detailsColumn.Index)
+                {
+                    pressedDetailsRow = args.RowIndex;
+                    grid.InvalidateCell(detailsColumn.Index, args.RowIndex);
+                }
+            };
+            grid.CellMouseUp += (sender, args) =>
+            {
+                if (pressedDetailsRow >= 0)
+                {
+                    var prev = pressedDetailsRow;
+                    pressedDetailsRow = -1;
+                    if (prev < grid.Rows.Count) grid.InvalidateCell(detailsColumn.Index, prev);
+                }
+            };
+            grid.CellClick += (sender, args) =>
             {
                 if (args.RowIndex >= 0 && args.ColumnIndex == detailsColumn.Index) ShowDetails(args.RowIndex);
             };
@@ -98,6 +146,7 @@ namespace TabularEditor.UI
             {
                 timer.Dispose();
                 gridHeaderFont?.Dispose();
+                statusBadgeFont?.Dispose();
             };
 
             UpdateSummary();
@@ -108,7 +157,7 @@ namespace TabularEditor.UI
         private void LayoutHeaderBar()
         {
             var scale = DeviceDpi / 96.0;
-            var h = Math.Max(26, (int)Math.Round(28 * scale));
+            var h = Math.Max(24, (int)Math.Round(26 * scale));
             var y = (headerBar.Height - h) / 2;
             var gap = Math.Max(6, (int)Math.Round(8 * scale));
             var x = headerBar.Padding.Left;
@@ -146,43 +195,68 @@ namespace TabularEditor.UI
             LayoutHeaderBar();
         }
 
-        private void FormatStatusCell(object sender, DataGridViewCellFormattingEventArgs e)
+        private static StatusTone GetStatusTone(string status)
         {
-            if (e.ColumnIndex != 2 || e.RowIndex < 0 || !(e.Value is string status)) return;
-            var dark = AppTheme.IsDark;
             switch (status)
             {
                 case "Completed":
-                    e.CellStyle.ForeColor = dark ? Color.FromArgb(106, 209, 134) : Color.FromArgb(16, 124, 65);
-                    break;
+                    return StatusTone.Success;
                 case "Failed":
-                    e.CellStyle.ForeColor = dark ? Color.FromArgb(244, 118, 118) : Color.FromArgb(196, 43, 28);
-                    break;
+                    return StatusTone.Error;
                 case "Completed with warnings":
                 case "Cancelled":
                 case "Disabled":
-                    e.CellStyle.ForeColor = dark ? Color.FromArgb(240, 190, 90) : Color.FromArgb(157, 93, 0);
-                    break;
+                    return StatusTone.Warning;
                 case "Running":
                 case "In progress":
                 case "Queued":
-                    e.CellStyle.ForeColor = AppTheme.AccentColor;
-                    break;
+                    return StatusTone.Info;
+                default:
+                    return StatusTone.Neutral;
             }
+        }
+
+        private void PaintCustomCells(object sender, DataGridViewCellPaintingEventArgs e)
+        {
+            if (e.RowIndex < 0) return;
+            if (e.ColumnIndex != 2 && e.ColumnIndex != 6) return;
+
+            var selected = (e.State & DataGridViewElementStates.Selected) != 0;
+            var rowBg = selected
+                ? grid.DefaultCellStyle.SelectionBackColor
+                : (e.RowIndex % 2 == 1 ? grid.AlternatingRowsDefaultCellStyle.BackColor : grid.DefaultCellStyle.BackColor);
+
+            using (var bgBrush = new SolidBrush(rowBg))
+                e.Graphics.FillRectangle(bgBrush, e.CellBounds);
+            using (var linePen = new Pen(AppTheme.GridLineColor))
+                e.Graphics.DrawLine(linePen, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
+
+            if (e.ColumnIndex == 2)
+            {
+                var statusText = e.Value as string ?? string.Empty;
+                AppTheme.DrawStatusBadge(e.Graphics, e.CellBounds, statusText, statusBadgeFont ?? grid.Font, GetStatusTone(statusText));
+            }
+            else if (e.ColumnIndex == 6)
+            {
+                var hovered = e.RowIndex == hoveredDetailsRow;
+                var pressed = e.RowIndex == pressedDetailsRow;
+                AppTheme.DrawSubtlePillButton(e.Graphics, e.CellBounds, "Details…", grid.Font, hovered, pressed);
+            }
+
+            e.Handled = true;
         }
 
         public void ApplyTheme()
         {
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.SurfaceBackColor;
             headerBar.ApplyTheme();
             refreshButton.ApplyTheme();
             detailsButton.ApplyTheme();
             summaryLabel.BackColor = headerBar.BackColor;
-            summaryLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            statusBanner.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            statusBanner.ForeColor = dark ? Color.FromArgb(240, 190, 90) : Color.FromArgb(157, 93, 0);
-            ModernUi.StyleGrid(grid, ref gridHeaderFont, minRowHeight: 28, minHeaderHeight: 28);
+            summaryLabel.ForeColor = AppTheme.TextMutedColor;
+            statusBanner.BackColor = AppTheme.WarningBackColor;
+            statusBanner.ForeColor = AppTheme.WarningTextColor;
+            ModernUi.StyleGrid(grid, ref gridHeaderFont, minRowHeight: AppTheme.RowHeight + 4, minHeaderHeight: 28);
             LayoutHeaderBar();
         }
 
@@ -1046,6 +1120,7 @@ namespace TabularEditor.UI
                 AutoScaleMode = AutoScaleMode.Dpi;
 
                 var tabs = new ThemedTabControl { Dock = DockStyle.Fill };
+                tabs.UseEditorTabStyle();
 
                 // --- Overview tab ---
                 var summary = new TabPage("Overview") { Padding = new Padding(14) };
@@ -1131,11 +1206,12 @@ namespace TabularEditor.UI
                     tabs.TabPages.Add(TextPage("TMSL", command, copyCommand, () => entry.Command));
                 }
 
-                var close = new Button { Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel };
+                var close = new ModernButton("Close", primary: false) { Width = 84, DialogResult = DialogResult.Cancel };
                 var actions = new FlowLayoutPanel
                 {
-                    Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft,
-                    Padding = new Padding(10, 6, 10, 6)
+                    Dock = DockStyle.Bottom, Height = 48, FlowDirection = FlowDirection.RightToLeft,
+                    Padding = new Padding(AppTheme.DialogPadding, 9, AppTheme.DialogPadding, 9),
+                    WrapContents = false
                 };
                 actions.Controls.Add(close);
                 Controls.Add(tabs);
@@ -1143,10 +1219,12 @@ namespace TabularEditor.UI
                 CancelButton = close;
 
                 AppTheme.Apply(this);
-                var dark = AppTheme.IsDark;
-                tablesNote.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
-                ModernUi.StyleGrid(attemptsGrid, ref attemptsHeaderFont, minRowHeight: 24, minHeaderHeight: 26);
-                ModernUi.StyleGrid(tablesGrid, ref tablesHeaderFont, minRowHeight: 24, minHeaderHeight: 26);
+                tabs.DrawDarkBackground = AppTheme.IsDark;
+                AppTheme.ApplyDialogFooter(actions);
+                close.ApplyTheme();
+                tablesNote.ForeColor = AppTheme.TextMutedColor;
+                ModernUi.StyleGrid(attemptsGrid, ref attemptsHeaderFont, minRowHeight: AppTheme.RowHeight, minHeaderHeight: 28);
+                ModernUi.StyleGrid(tablesGrid, ref tablesHeaderFont, minRowHeight: AppTheme.RowHeight, minHeaderHeight: 28);
 
                 entry.Changed += UpdateContent;
                 Disposed += (sender, args) =>

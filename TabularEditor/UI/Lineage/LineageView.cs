@@ -18,6 +18,7 @@ namespace TabularEditor.UI.Lineage
             public Panel Header { get; }
             public Button Title { get; }
             public Button Close { get; }
+            public bool IsSelected { get; set; }
 
             public string DisplayName => Target.Name ?? string.Empty;
 
@@ -28,20 +29,27 @@ namespace TabularEditor.UI.Lineage
                 {
                     AutoSize = true,
                     AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                    Height = 30,
+                    Height = AppTheme.SubTabBarHeight - 1,
                     Margin = new Padding(0, 0, 1, 0),
-                    Padding = new Padding(8, 0, 4, 0)
+                    Padding = new Padding(8, 0, 4, 2)
+                };
+                Header.Paint += (s, e) =>
+                {
+                    if (!IsSelected) return;
+                    using (var brush = new SolidBrush(AppTheme.AccentColor))
+                        e.Graphics.FillRectangle(brush, 0, Header.Height - 2, Header.Width, 2);
                 };
                 Title = new Button
                 {
                     AutoSize = true,
                     AutoSizeMode = AutoSizeMode.GrowAndShrink,
                     FlatStyle = FlatStyle.Flat,
-                    Height = 30,
+                    Height = AppTheme.SubTabBarHeight - 3,
                     Padding = new Padding(0, 0, 4, 0),
                     Margin = Padding.Empty,
                     Cursor = Cursors.Hand,
-                    Text = DisplayName
+                    Text = DisplayName,
+                    TabStop = false
                 };
                 Title.FlatAppearance.BorderSize = 0;
 
@@ -50,9 +58,10 @@ namespace TabularEditor.UI.Lineage
                     Text = "×",
                     FlatStyle = FlatStyle.Flat,
                     Width = 22,
-                    Height = 30,
+                    Height = AppTheme.SubTabBarHeight - 3,
                     Margin = Padding.Empty,
-                    Cursor = Cursors.Hand
+                    Cursor = Cursors.Hand,
+                    TabStop = false
                 };
                 Close.FlatAppearance.BorderSize = 0;
 
@@ -100,8 +109,8 @@ namespace TabularEditor.UI.Lineage
                 WrapContents = false,
                 AutoScroll = true,
                 Visible = false,
-                Height = 34,
-                Padding = new Padding(3, 3, 3, 0)
+                Height = AppTheme.SubTabBarHeight,
+                Padding = new Padding(6, 0, 6, 1)
             };
             tabStrip.HandleCreated += (s, e) => AppTheme.ApplyScrollBarTheme(tabStrip);
             tabStrip.SizeChanged += (s, e) => SizeTabStrip();
@@ -170,7 +179,7 @@ namespace TabularEditor.UI.Lineage
         private void LayoutToolbar()
         {
             var scale = DeviceDpi / 96.0;
-            var h = Math.Max(26, (int)Math.Round(28 * scale));
+            var h = Math.Max(24, (int)Math.Round(26 * scale));
             var y = (toolbar.Height - h) / 2;
             var x = toolbar.Padding.Left;
             var gap = Math.Max(6, (int)Math.Round(8 * scale));
@@ -316,18 +325,28 @@ namespace TabularEditor.UI.Lineage
         private void UpdateTabVisual(LineageTab tab)
         {
             var selected = tab == activeTab;
-            tab.Header.BackColor = DaxQueryTabs.TabBackColor(selected);
+            tab.IsSelected = selected;
+            var back = selected ? AppTheme.SurfaceBackColor : AppTheme.SubtleBackColor;
+            var fore = selected ? AppTheme.TextPrimaryColor : AppTheme.TextSecondaryColor;
+            tab.Header.BackColor = back;
             tab.Title.Text = tab.DisplayName;
-            DaxQueryTabs.StyleButton(tab.Title, selected);
-            DaxQueryTabs.StyleButton(tab.Close, selected);
+            tab.Title.BackColor = back;
+            tab.Title.ForeColor = fore;
+            tab.Title.FlatAppearance.MouseOverBackColor = selected ? back : AppTheme.HoverBackColor;
+            tab.Title.FlatAppearance.MouseDownBackColor = AppTheme.SelectionBackColor;
+            tab.Close.BackColor = back;
+            tab.Close.ForeColor = AppTheme.TextMutedColor;
+            tab.Close.FlatAppearance.MouseOverBackColor = AppTheme.HoverBackColor;
+            tab.Close.FlatAppearance.MouseDownBackColor = AppTheme.SelectionBackColor;
             tab.Header.Invalidate();
         }
 
         private void SizeTabStrip()
         {
             if (tabStrip.Width < 1) return;
+            var baseHeight = Math.Max(28, (int)Math.Round(AppTheme.SubTabBarHeight * DeviceDpi / 96.0));
             var overflow = tabs.Sum(t => t.Header.Width + t.Header.Margin.Horizontal) > tabStrip.Width;
-            tabStrip.Height = 34 + (overflow ? SystemInformation.HorizontalScrollBarHeight : 0);
+            tabStrip.Height = baseHeight + (overflow ? SystemInformation.HorizontalScrollBarHeight : 0);
         }
 
         public void ResetModel()
@@ -346,18 +365,17 @@ namespace TabularEditor.UI.Lineage
 
         public void ApplyTheme()
         {
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Control;
-            tabStrip.BackColor = DaxQueryTabs.TabBackColor(false);
+            BackColor = AppTheme.SurfaceBackColor;
+            tabStrip.BackColor = AppTheme.SubtleBackColor;
             AppTheme.ApplyScrollBarTheme(tabStrip);
             tabStrip.Invalidate();
             toolbar.ApplyTheme();
             lblDir.BackColor = toolbar.BackColor;
-            lblDir.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblDir.ForeColor = AppTheme.TextSecondaryColor;
             lblDepth.BackColor = toolbar.BackColor;
-            lblDepth.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblDepth.ForeColor = AppTheme.TextSecondaryColor;
             lblStats.BackColor = toolbar.BackColor;
-            lblStats.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblStats.ForeColor = AppTheme.TextMutedColor;
             cmbDirection.ApplyTheme();
             cmbDepth.ApplyTheme();
             btnFit.ApplyTheme();

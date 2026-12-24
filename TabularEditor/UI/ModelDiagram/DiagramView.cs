@@ -25,7 +25,7 @@ namespace TabularEditor.UI.ModelDiagram
         private readonly Func<TabularModelHandler> getHandler;
         private readonly DiagramCanvas canvas = new DiagramCanvas { Dock = DockStyle.Fill };
         private readonly ModernCommandBar toolbar = new ModernCommandBar();
-        private readonly ToolStrip layoutTabs = new AppTheme.BorderlessToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Bottom, Padding = new Padding(8, 2, 8, 2) };
+        private readonly LayoutTabBar layoutTabs = new LayoutTabBar { Dock = DockStyle.Bottom };
         private readonly ModernButton btnZoomOut = new ModernButton(string.Empty) { IconKind = IconKind.ZoomOut, HorizontalPadding = 6, AccessibleName = "Zoom out" };
         private readonly Label zoomLabel = new Label { Text = "100%", AutoSize = false, Width = 44, TextAlign = ContentAlignment.MiddleCenter };
         private readonly ModernButton btnZoomIn = new ModernButton(string.Empty) { IconKind = IconKind.ZoomIn, HorizontalPadding = 6, AccessibleName = "Zoom in" };
@@ -70,16 +70,17 @@ namespace TabularEditor.UI.ModelDiagram
                 btnZoomOut, zoomLabel, btnZoomIn, btnFit, btnArrange, btnNewRel, search, status
             });
             toolbar.Resize += (s, e) => LayoutToolbar();
-            layoutTabs.Paint += (s, e) =>
-            {
-                using (var pen = new Pen(AppTheme.DividerColor))
-                    e.Graphics.DrawLine(pen, 0, 0, layoutTabs.Width, 0);
-            };
+            layoutTabs.LayoutSelected += (s, target) => { if (target != layout) ShowLayout(target); };
+            layoutTabs.LayoutRenameRequested += (s, target) => RenameLayout(target);
+            layoutTabs.LayoutContextMenuRequested += (s, args) => ShowLayoutTabMenu(args.Layout, args.Anchor);
+            layoutTabs.NewLayoutRequested += (s, e) => NewLayout();
+            layoutTabs.SetToolTip(toolTip);
 
             Controls.Add(canvas);
             Controls.Add(toolbar);
             Controls.Add(layoutTabs);
             RefreshLayoutTabs();
+            ApplyTheme();
             LayoutToolbar();
 
             canvas.ObjectClicked += Canvas_ObjectClicked;
@@ -115,7 +116,7 @@ namespace TabularEditor.UI.ModelDiagram
         private void LayoutToolbar()
         {
             var scale = DeviceDpi / 96.0;
-            var h = Math.Max(26, (int)Math.Round(28 * scale));
+            var h = Math.Max(24, (int)Math.Round(26 * scale));
             var y = (toolbar.Height - h) / 2;
             var x = toolbar.Padding.Left;
             var gap = Math.Max(6, (int)Math.Round(8 * scale));
@@ -134,19 +135,14 @@ namespace TabularEditor.UI.ModelDiagram
             btnNewRel.SetBounds(x, y, btnNewRel.PreferredWidth(), h);
             x = btnNewRel.Right + gap * 2;
 
-            search.SetBounds(x, y, Math.Max(160, (int)Math.Round(190 * scale)), h);
-
             var statusSize = status.PreferredSize;
-            status.Location = new Point(
-                Math.Max(search.Right + gap, toolbar.Width - toolbar.Padding.Right - statusSize.Width),
-                (toolbar.Height - statusSize.Height) / 2);
-        }
+            var rightLimit = toolbar.Width - toolbar.Padding.Right;
+            var searchW = Math.Max(130, (int)Math.Round(180 * scale));
+            var maxSearchW = Math.Max(110, rightLimit - statusSize.Width - gap - x);
+            search.SetBounds(x, y, Math.Min(searchW, maxSearchW), h);
 
-        private static ToolStripButton Button(string text, string tip, Action click)
-        {
-            var button = new ToolStripButton(text) { ToolTipText = tip, DisplayStyle = ToolStripItemDisplayStyle.Text };
-            button.Click += (s, e) => click();
-            return button;
+            var statusX = Math.Max(search.Right + gap, rightLimit - statusSize.Width);
+            status.Location = new Point(statusX, (toolbar.Height - statusSize.Height) / 2);
         }
 
         /// <summary>Called when a model is loaded or closed.</summary>
@@ -211,29 +207,11 @@ namespace TabularEditor.UI.ModelDiagram
 
         private void RefreshLayoutTabs()
         {
-            layoutTabs.SuspendLayout();
-            layoutTabs.Items.Clear();
-            foreach (var l in layoutFile.Layouts.OrderBy(l => l.IsAllTables ? 0 : 1).ToList())
-            {
-                var tab = new ToolStripButton(l.Name)
-                {
-                    Checked = l == layout,
-                    DisplayStyle = ToolStripItemDisplayStyle.Text,
-                    DoubleClickEnabled = !l.IsAllTables,
-                    ToolTipText = l.IsAllTables ? "Every table in the model" : "Double-click to rename. Right-click for more.",
-                };
-                if (l == layout) tab.Font = new Font(layoutTabs.Font, FontStyle.Bold);
-                var target = l;
-                tab.Click += (s, e) => { if (target != layout) ShowLayout(target); };
-                tab.DoubleClick += (s, e) => RenameLayout(target);
-                tab.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right) ShowLayoutTabMenu(target, tab); };
-                layoutTabs.Items.Add(tab);
-            }
-            layoutTabs.Items.Add(Button("+", "New layout (starts with the tables selected in the diagram)", NewLayout));
-            layoutTabs.ResumeLayout();
+            var ordered = layoutFile.Layouts.OrderBy(l => l.IsAllTables ? 0 : 1).ToList();
+            layoutTabs.SetLayouts(ordered, layout);
         }
 
-        private void ShowLayoutTabMenu(DiagramLayout target, ToolStripItem tab)
+        private void ShowLayoutTabMenu(DiagramLayout target, Point anchor)
         {
             menu.Items.Clear();
             menu.Items.Add("New layout", null, (s, e) => NewLayout());
@@ -243,7 +221,7 @@ namespace TabularEditor.UI.ModelDiagram
                 menu.Items.Add("Delete layout", null, (s, e) => DeleteLayout(target));
             }
             AppTheme.ApplyContextMenu(menu);
-            menu.Show(layoutTabs, new Point(tab.Bounds.Left, tab.Bounds.Top), ToolStripDropDownDirection.AboveRight);
+            menu.Show(layoutTabs, anchor, ToolStripDropDownDirection.AboveRight);
         }
 
         /// <summary>
@@ -838,8 +816,7 @@ namespace TabularEditor.UI.ModelDiagram
         /// <summary>Repaints with the current theme colours.</summary>
         public void ApplyTheme()
         {
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.SurfaceBackColor;
             toolbar.ApplyTheme();
             btnZoomOut.ApplyTheme();
             btnZoomIn.ApplyTheme();
@@ -848,16 +825,277 @@ namespace TabularEditor.UI.ModelDiagram
             btnNewRel.ApplyTheme();
             search.ApplyTheme();
             zoomLabel.BackColor = toolbar.BackColor;
-            zoomLabel.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            zoomLabel.ForeColor = AppTheme.TextSecondaryColor;
             status.BackColor = toolbar.BackColor;
-            status.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            layoutTabs.BackColor = dark ? AppTheme.PaneHeaderBackColor : AppTheme.LightSurface;
-            layoutTabs.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
-            if (!dark) layoutTabs.Renderer = AppTheme.LightWorkspaceRenderer;
-            AppTheme.ApplyWorkspaceControl(layoutTabs);
+            status.ForeColor = AppTheme.TextMutedColor;
+            layoutTabs.ApplyTheme();
+            AppTheme.ApplyContextMenu(menu);
             AppTheme.ApplyToolTip(toolTip);
             canvas.Invalidate();
             LayoutToolbar();
+        }
+
+        /// <summary>
+        /// Custom-painted bottom layout strip that respects both Light and Dark themes without
+        /// WinForms ToolStrip renderer state leakage.
+        /// </summary>
+        private sealed class LayoutTabBar : Control
+        {
+            private readonly List<(DiagramLayout Layout, Rectangle Bounds)> items = new List<(DiagramLayout, Rectangle)>();
+            private Rectangle addBounds;
+            private DiagramLayout activeLayout;
+            private int hoveredIndex = -1; // items.Count == "+" button
+            private ToolTip tip;
+            private string lastTipText;
+
+            public event EventHandler<DiagramLayout> LayoutSelected;
+            public event EventHandler<DiagramLayout> LayoutRenameRequested;
+            public event EventHandler<(DiagramLayout Layout, Point Anchor)> LayoutContextMenuRequested;
+            public event EventHandler NewLayoutRequested;
+
+            public LayoutTabBar()
+            {
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                         ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                Cursor = Cursors.Hand;
+                ApplyDpiMetrics();
+                ApplyTheme();
+            }
+
+            public void SetToolTip(ToolTip toolTip) => tip = toolTip;
+
+            protected override void OnHandleCreated(EventArgs e)
+            {
+                base.OnHandleCreated(e);
+                ApplyDpiMetrics();
+            }
+
+            protected override void OnDpiChangedAfterParent(EventArgs e)
+            {
+                base.OnDpiChangedAfterParent(e);
+                ApplyDpiMetrics();
+            }
+
+            private void ApplyDpiMetrics()
+            {
+                var scale = DeviceDpi / 96.0;
+                Height = Math.Max(28, (int)Math.Round(AppTheme.SubTabBarHeight * scale));
+                RecalculateBounds();
+                Invalidate();
+            }
+
+            public void SetLayouts(IReadOnlyList<DiagramLayout> layouts, DiagramLayout active)
+            {
+                items.Clear();
+                activeLayout = active;
+                if (layouts != null)
+                {
+                    foreach (var l in layouts)
+                        items.Add((l, Rectangle.Empty));
+                }
+                hoveredIndex = -1;
+                RecalculateBounds();
+                Invalidate();
+            }
+
+            public void ApplyTheme()
+            {
+                BackColor = AppTheme.SubtleBackColor;
+                ForeColor = AppTheme.TextPrimaryColor;
+                Invalidate();
+            }
+
+            protected override void OnFontChanged(EventArgs e)
+            {
+                base.OnFontChanged(e);
+                RecalculateBounds();
+                Invalidate();
+            }
+
+            protected override void OnResize(EventArgs e)
+            {
+                base.OnResize(e);
+                RecalculateBounds();
+            }
+
+            private void RecalculateBounds()
+            {
+                var scale = DeviceDpi / 96.0;
+                var x = Math.Max(8, (int)Math.Round(10 * scale));
+                var padX = Math.Max(10, (int)Math.Round(12 * scale));
+                var tabH = Math.Max(22, Height - 1);
+
+                using (var boldFont = new Font(Font, FontStyle.Bold))
+                {
+                    for (var i = 0; i < items.Count; i++)
+                    {
+                        var l = items[i].Layout;
+                        var textW = TextRenderer.MeasureText(l.Name ?? string.Empty, boldFont, Size.Empty,
+                            TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+                        var w = Math.Max((int)Math.Round(48 * scale), textW + padX * 2);
+                        items[i] = (l, new Rectangle(x, 1, w, tabH));
+                        x += w + 2;
+                    }
+                }
+
+                var addSize = Math.Max(22, (int)Math.Round(24 * scale));
+                addBounds = new Rectangle(x + 4, 1 + (tabH - addSize) / 2, addSize, addSize);
+            }
+
+            private int HitTestIndex(Point pt)
+            {
+                for (var i = 0; i < items.Count; i++)
+                    if (items[i].Bounds.Contains(pt)) return i;
+                if (addBounds.Contains(pt)) return items.Count;
+                return -1;
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                var idx = HitTestIndex(e.Location);
+                if (idx != hoveredIndex)
+                {
+                    hoveredIndex = idx;
+                    Cursor = idx >= 0 ? Cursors.Hand : Cursors.Default;
+                    Invalidate();
+                    UpdateHoverTip(idx);
+                }
+            }
+
+            private void UpdateHoverTip(int idx)
+            {
+                if (tip == null) return;
+                string text = null;
+                if (idx >= 0 && idx < items.Count)
+                    text = items[idx].Layout.IsAllTables ? "Every table in the model" : "Double-click to rename. Right-click for more.";
+                else if (idx == items.Count)
+                    text = "New layout (starts with the tables selected in the diagram)";
+
+                if (!string.Equals(text, lastTipText, StringComparison.Ordinal))
+                {
+                    lastTipText = text;
+                    tip.SetToolTip(this, text ?? string.Empty);
+                }
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                base.OnMouseLeave(e);
+                if (hoveredIndex != -1)
+                {
+                    hoveredIndex = -1;
+                    Cursor = Cursors.Default;
+                    Invalidate();
+                }
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                base.OnMouseUp(e);
+                var idx = HitTestIndex(e.Location);
+                if (e.Button == MouseButtons.Left)
+                {
+                    if (idx >= 0 && idx < items.Count)
+                        LayoutSelected?.Invoke(this, items[idx].Layout);
+                    else if (idx == items.Count)
+                        NewLayoutRequested?.Invoke(this, EventArgs.Empty);
+                }
+                else if (e.Button == MouseButtons.Right && idx >= 0 && idx < items.Count)
+                {
+                    var item = items[idx];
+                    LayoutContextMenuRequested?.Invoke(this, (item.Layout, new Point(item.Bounds.Left, item.Bounds.Top)));
+                }
+            }
+
+            protected override void OnMouseDoubleClick(MouseEventArgs e)
+            {
+                base.OnMouseDoubleClick(e);
+                if (e.Button != MouseButtons.Left) return;
+                var idx = HitTestIndex(e.Location);
+                if (idx >= 0 && idx < items.Count && !items[idx].Layout.IsAllTables)
+                    LayoutRenameRequested?.Invoke(this, items[idx].Layout);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                var highContrast = SystemInformation.HighContrast;
+                var barBg = AppTheme.SubtleBackColor;
+                g.Clear(barBg);
+
+                // Crisp 1px top hairline
+                using (var dividerPen = new Pen(AppTheme.DividerColor))
+                    g.DrawLine(dividerPen, 0, 0, Width, 0);
+
+                using (var boldFont = new Font(Font, FontStyle.Bold))
+                {
+                    for (var i = 0; i < items.Count; i++)
+                    {
+                        var (layoutItem, rect) = items[i];
+                        var isActive = ReferenceEquals(layoutItem, activeLayout);
+                        var isHovered = i == hoveredIndex;
+
+                        if (isActive)
+                        {
+                            var activeBg = highContrast ? SystemColors.Window : AppTheme.SurfaceBackColor;
+                            using (var bgBrush = new SolidBrush(activeBg))
+                                g.FillRectangle(bgBrush, rect);
+                            using (var accentBrush = new SolidBrush(AppTheme.AccentColor))
+                                g.FillRectangle(accentBrush, rect.X, rect.Bottom - 2, rect.Width, 2);
+                        }
+                        else if (isHovered)
+                        {
+                            var hoverRect = new Rectangle(rect.X + 2, rect.Y + 3, Math.Max(1, rect.Width - 4), Math.Max(1, rect.Height - 6));
+                            var prev = g.SmoothingMode;
+                            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                            try
+                            {
+                                using (var path = AppTheme.CreateRoundedRect(hoverRect, AppTheme.CornerRadiusSmall))
+                                using (var hoverBrush = new SolidBrush(AppTheme.HoverBackColor))
+                                    g.FillPath(hoverBrush, path);
+                            }
+                            finally
+                            {
+                                g.SmoothingMode = prev;
+                            }
+                        }
+
+                        var textColor = isActive
+                            ? AppTheme.TextPrimaryColor
+                            : isHovered
+                                ? (highContrast ? SystemColors.HighlightText : AppTheme.TextPrimaryColor)
+                                : AppTheme.TextSecondaryColor;
+
+                        TextRenderer.DrawText(g, layoutItem.Name ?? string.Empty, isActive ? boldFont : Font, rect, textColor,
+                            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    }
+                }
+
+                // Draw "+" New layout button
+                var addHovered = hoveredIndex == items.Count;
+                if (addHovered)
+                {
+                    var prev = g.SmoothingMode;
+                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    try
+                    {
+                        using (var path = AppTheme.CreateRoundedRect(addBounds, AppTheme.CornerRadiusSmall))
+                        using (var brush = new SolidBrush(AppTheme.HoverBackColor))
+                            g.FillPath(brush, path);
+                    }
+                    finally
+                    {
+                        g.SmoothingMode = prev;
+                    }
+                }
+
+                var plusColor = addHovered
+                    ? (highContrast ? SystemColors.HighlightText : AppTheme.TextPrimaryColor)
+                    : AppTheme.TextSecondaryColor;
+                TextRenderer.DrawText(g, "+", Font, addBounds, plusColor,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            }
         }
     }
 }

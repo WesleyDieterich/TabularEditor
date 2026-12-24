@@ -18,19 +18,32 @@ namespace TabularEditor.UI.ModelDiagram
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = MaximizeBox = ShowInTaskbar = false;
-            ClientSize = new Size(340, 118);
-            Padding = new Padding(12);
+            ClientSize = new Size(360, 148);
             Font = new Font("Segoe UI", 9f);
 
-            var ok = new Button { Text = "OK", DialogResult = DialogResult.None, Width = 80 };
-            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 80 };
-            var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 34 };
+            var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(AppTheme.DialogPadding, AppTheme.DialogSectionSpacing, AppTheme.DialogPadding, 8) };
+            error.ForeColor = AppTheme.ErrorTextColor;
+            content.Controls.Add(error);
+            content.Controls.Add(name);
+            content.Controls.Add(new Label { Text = "Layout name:", Dock = DockStyle.Top, Height = 22 });
+
+            var ok = new ModernButton("OK", primary: true) { Width = 84 };
+            var cancel = new ModernButton("Cancel", primary: false) { DialogResult = DialogResult.Cancel, Width = 84 };
+            var buttons = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                FlowDirection = FlowDirection.RightToLeft,
+                Height = 48,
+                Padding = new Padding(AppTheme.DialogPadding, 9, AppTheme.DialogPadding, 9),
+                WrapContents = false
+            };
+            ok.Margin = new Padding(0, 0, 8, 0);
+            cancel.Margin = Padding.Empty;
             buttons.Controls.Add(cancel);
             buttons.Controls.Add(ok);
+            AppTheme.ApplyDialogFooter(buttons);
 
-            Controls.Add(error);
-            Controls.Add(name);
-            Controls.Add(new Label { Text = "Layout name:", Dock = DockStyle.Top, Height = 20 });
+            Controls.Add(content);
             Controls.Add(buttons);
             AcceptButton = ok;
             CancelButton = cancel;
@@ -49,6 +62,10 @@ namespace TabularEditor.UI.ModelDiagram
             };
             Shown += (s, e) => name.SelectAll();
             AppTheme.Apply(this);
+            error.ForeColor = AppTheme.ErrorTextColor;
+            AppTheme.ApplyDialogFooter(buttons);
+            ok.ApplyTheme();
+            cancel.ApplyTheme();
         }
 
         public static string Ask(IWin32Window owner, string title, string initial, Func<string, string> validate)

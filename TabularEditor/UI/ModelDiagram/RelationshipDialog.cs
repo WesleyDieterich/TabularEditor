@@ -53,10 +53,14 @@ namespace TabularEditor.UI.ModelDiagram
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = MaximizeBox = ShowInTaskbar = false;
             Font = new Font("Segoe UI", 9f);
-            ClientSize = new Size(560, 464);
-            Padding = new Padding(14);
+            ClientSize = new Size(572, 488);
 
-            var grid = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Fill };
+            var grid = new TableLayoutPanel
+            {
+                ColumnCount = 2,
+                Dock = DockStyle.Fill,
+                Padding = new Padding(AppTheme.DialogPadding, AppTheme.DialogSectionSpacing, AppTheme.DialogPadding, 8)
+            };
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             void Row(string label, Control control)
@@ -90,9 +94,18 @@ namespace TabularEditor.UI.ModelDiagram
             grid.Controls.Add(new Label());
             grid.Controls.Add(message);
 
-            var ok = new Button { Text = "OK", Width = 90, Height = 28 };
-            var cancel = new Button { Text = "Cancel", Width = 90, Height = 28, DialogResult = DialogResult.Cancel };
-            var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = 40, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
+            var ok = new ModernButton("OK", primary: true) { Width = 90 };
+            var cancel = new ModernButton("Cancel", primary: false) { Width = 90, DialogResult = DialogResult.Cancel };
+            var buttons = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.RightToLeft,
+                Dock = DockStyle.Bottom,
+                Height = 50,
+                WrapContents = false,
+                Padding = new Padding(AppTheme.DialogPadding, 10, AppTheme.DialogPadding, 10)
+            };
+            ok.Margin = new Padding(0, 0, 8, 0);
+            cancel.Margin = Padding.Empty;
             buttons.Controls.AddRange(new Control[] { cancel, ok });
             Controls.Add(grid);
             Controls.Add(buttons);
@@ -121,6 +134,9 @@ namespace TabularEditor.UI.ModelDiagram
 
             // Theme first: applying it resets label colours, which would hide an error shown on open.
             AppTheme.Apply(this);
+            AppTheme.ApplyDialogFooter(buttons);
+            ok.ApplyTheme();
+            cancel.ApplyTheme();
             LoadSpec(spec);
         }
 
@@ -204,8 +220,7 @@ namespace TabularEditor.UI.ModelDiagram
         private void ShowMessage(string text, bool isError)
         {
             message.Text = text ?? "";
-            message.ForeColor = isError ? (AppTheme.IsDark ? Color.FromArgb(240, 140, 130) : Color.Firebrick)
-                : (AppTheme.IsDark ? AppTheme.Muted : SystemColors.GrayText);
+            message.ForeColor = isError ? AppTheme.ErrorTextColor : AppTheme.TextMutedColor;
         }
 
         private async System.Threading.Tasks.Task DetectAsync()
@@ -300,6 +315,7 @@ namespace TabularEditor.UI.ModelDiagram
                 var search = new TextBox { Dock = DockStyle.Top, AccessibleName = "Search " + AccessibleName.ToLowerInvariant() };
                 var label = new Label { Text = "Search", Dock = DockStyle.Top, Height = Font.Height + 4 };
                 var results = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, DisplayMember = "Name", AccessibleName = AccessibleName + " results" };
+                results.HandleCreated += (s, args) => AppTheme.ApplyScrollBarTheme(results);
                 var panel = new Panel { Font = Font, Size = new Size(Width, Font.Height * 12), Padding = new Padding(4) };
                 panel.Controls.Add(results);
                 panel.Controls.Add(search);

@@ -113,6 +113,7 @@ namespace TabularEditor.UI.VersionControl
         private Font diffBoldFont;
         private Font versionsHeaderFont;
         private Font changesHeaderFont;
+        private Font statusBadgeFont;
         private List<VersionEntry> filteredEntries = new List<VersionEntry>();
         private readonly HashSet<string> checkedVersionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private bool suppressVersionCheckEvents;
@@ -128,6 +129,7 @@ namespace TabularEditor.UI.VersionControl
             optInTitleFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 12.5f);
             diffFont = FormMain.CreateWorkspaceFont("Cascadia Mono", "Consolas", 9.25f);
             diffBoldFont = new Font(diffFont, FontStyle.Bold);
+            statusBadgeFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 8.25f);
             lblChangesTitle.Font = sectionFont;
             lblDiffTitle.Font = sectionFont;
             lblOptInTitle.Font = optInTitleFont;
@@ -197,6 +199,21 @@ namespace TabularEditor.UI.VersionControl
             optInCard.Controls.Add(optInBtnHost);
             optInCard.Controls.Add(lblOptInDesc);
             optInCard.Controls.Add(lblOptInTitle);
+            optInCard.Paint += (s, e) =>
+            {
+                var prev = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                try
+                {
+                    using (var path = AppTheme.CreateRoundedRect(new Rectangle(0, 0, optInCard.Width - 1, optInCard.Height - 1), AppTheme.CornerRadiusLarge))
+                    using (var pen = new Pen(AppTheme.ControlBorderColor))
+                        e.Graphics.DrawPath(pen, path);
+                }
+                finally
+                {
+                    e.Graphics.SmoothingMode = prev;
+                }
+            };
             optInPanel.Controls.Add(optInCard);
             optInPanel.Resize += (s, e) => CenterOptInCard();
 
@@ -241,7 +258,7 @@ namespace TabularEditor.UI.VersionControl
             changesGrid.Columns.Add("Properties", "Changed Properties");
             foreach (DataGridViewColumn col in changesGrid.Columns)
                 col.SortMode = DataGridViewColumnSortMode.NotSortable;
-            changesGrid.CellFormatting += FormatChangeKindCell;
+            changesGrid.CellPainting += PaintChangeKindCell;
             changesGrid.SelectionChanged += (s, e) => ShowSelectedObjectDiff();
             changesGrid.SizeChanged += (s, e) => AutoSizeGridColumns(changesGrid);
 
@@ -275,6 +292,7 @@ namespace TabularEditor.UI.VersionControl
                 diffBoldFont?.Dispose();
                 versionsHeaderFont?.Dispose();
                 changesHeaderFont?.Dispose();
+                statusBadgeFont?.Dispose();
             };
 
             ApplyTheme();
@@ -778,25 +796,27 @@ namespace TabularEditor.UI.VersionControl
             return result;
         }
 
-        private void FormatChangeKindCell(object sender, DataGridViewCellFormattingEventArgs e)
+        private void PaintChangeKindCell(object sender, DataGridViewCellPaintingEventArgs e)
         {
-            if (e.ColumnIndex != 0 || e.RowIndex < 0 || !(e.Value is string kind)) return;
-            var dark = AppTheme.IsDark;
-            switch (kind)
-            {
-                case "Added":
-                    e.CellStyle.ForeColor = dark ? Color.FromArgb(106, 209, 134) : Color.FromArgb(16, 124, 65);
-                    break;
-                case "Modified":
-                    e.CellStyle.ForeColor = AppTheme.AccentColor;
-                    break;
-                case "Renamed":
-                    e.CellStyle.ForeColor = dark ? Color.FromArgb(182, 149, 248) : Color.FromArgb(116, 77, 169);
-                    break;
-                case "Deleted":
-                    e.CellStyle.ForeColor = dark ? Color.FromArgb(236, 108, 108) : Color.FromArgb(196, 43, 28);
-                    break;
-            }
+            if (e.ColumnIndex != 0 || e.RowIndex < 0) return;
+            var kind = e.Value as string ?? string.Empty;
+            var selected = (e.State & DataGridViewElementStates.Selected) != 0;
+            var rowBg = selected
+                ? changesGrid.DefaultCellStyle.SelectionBackColor
+                : (e.RowIndex % 2 == 1 ? changesGrid.AlternatingRowsDefaultCellStyle.BackColor : changesGrid.DefaultCellStyle.BackColor);
+
+            using (var bgBrush = new SolidBrush(rowBg))
+                e.Graphics.FillRectangle(bgBrush, e.CellBounds);
+            using (var linePen = new Pen(AppTheme.GridLineColor))
+                e.Graphics.DrawLine(linePen, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
+
+            var tone = kind == "Added" ? StatusTone.Success
+                : kind == "Modified" ? StatusTone.Info
+                : kind == "Renamed" ? StatusTone.Warning
+                : kind == "Deleted" ? StatusTone.Error
+                : StatusTone.Neutral;
+            AppTheme.DrawStatusBadge(e.Graphics, e.CellBounds, kind, statusBadgeFont ?? changesGrid.Font, tone);
+            e.Handled = true;
         }
 
         private void OnVersionCheckChanged(object sender, DataGridViewCellEventArgs e)
@@ -923,8 +943,7 @@ namespace TabularEditor.UI.VersionControl
 
         public void ApplyTheme()
         {
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.SurfaceBackColor;
             contentHost.BackColor = BackColor;
             mainSplit.BackColor = AppTheme.DividerColor;
             mainSplit.Panel1.BackColor = BackColor;
@@ -934,31 +953,32 @@ namespace TabularEditor.UI.VersionControl
             detailSplit.Panel2.BackColor = BackColor;
 
             emptyStateLabel.BackColor = BackColor;
-            emptyStateLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            emptyStateLabel.ForeColor = AppTheme.TextMutedColor;
             optInPanel.BackColor = BackColor;
-            optInCard.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            optInCard.BackColor = AppTheme.SubtleBackColor;
             lblOptInTitle.BackColor = optInCard.BackColor;
-            lblOptInTitle.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblOptInTitle.ForeColor = AppTheme.TextPrimaryColor;
             lblOptInDesc.BackColor = optInCard.BackColor;
-            lblOptInDesc.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblOptInDesc.ForeColor = AppTheme.TextSecondaryColor;
             btnEnableOptIn.ApplyTheme();
+            optInCard.Invalidate();
             lblChangesTitle.BackColor = BackColor;
-            lblChangesTitle.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblChangesTitle.ForeColor = AppTheme.TextPrimaryColor;
             lblDiffTitle.BackColor = BackColor;
-            lblDiffTitle.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblDiffTitle.ForeColor = AppTheme.TextPrimaryColor;
 
             diffColumns.BackColor = BackColor;
-            lblBeforeHeader.BackColor = dark ? Color.FromArgb(52, 32, 36) : Color.FromArgb(252, 236, 236);
-            lblBeforeHeader.ForeColor = dark ? Color.FromArgb(244, 152, 152) : Color.FromArgb(164, 34, 34);
-            lblAfterHeader.BackColor = dark ? Color.FromArgb(28, 52, 36) : Color.FromArgb(232, 248, 236);
-            lblAfterHeader.ForeColor = dark ? Color.FromArgb(132, 224, 156) : Color.FromArgb(16, 120, 52);
+            lblBeforeHeader.BackColor = AppTheme.ErrorBackColor;
+            lblBeforeHeader.ForeColor = AppTheme.ErrorTextColor;
+            lblAfterHeader.BackColor = AppTheme.SuccessBackColor;
+            lblAfterHeader.ForeColor = AppTheme.SuccessTextColor;
             beforeHost.BackColor = AppTheme.DividerColor;
             afterHost.BackColor = AppTheme.DividerColor;
 
-            beforeDiffBox.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            beforeDiffBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
-            afterDiffBox.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            afterDiffBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
+            beforeDiffBox.BackColor = AppTheme.EditorBackColor;
+            beforeDiffBox.ForeColor = AppTheme.TextPrimaryColor;
+            afterDiffBox.BackColor = AppTheme.EditorBackColor;
+            afterDiffBox.ForeColor = AppTheme.TextPrimaryColor;
             if (beforeDiffBox.IsHandleCreated)
                 AppTheme.ApplyScrollBarTheme(beforeDiffBox);
             if (afterDiffBox.IsHandleCreated)
@@ -973,24 +993,23 @@ namespace TabularEditor.UI.VersionControl
             btnToggleEnabled.ApplyTheme();
 
             var barBg = headerBar.BackColor;
-            var mutedFg = dark ? AppTheme.Muted : AppTheme.LightMuted;
             lblPeriod.BackColor = barBg;
-            lblPeriod.ForeColor = mutedFg;
+            lblPeriod.ForeColor = AppTheme.TextSecondaryColor;
             lblFrom.BackColor = barBg;
-            lblFrom.ForeColor = mutedFg;
+            lblFrom.ForeColor = AppTheme.TextSecondaryColor;
             lblTo.BackColor = barBg;
-            lblTo.ForeColor = mutedFg;
+            lblTo.ForeColor = AppTheme.TextSecondaryColor;
             summaryLabel.BackColor = barBg;
-            summaryLabel.ForeColor = mutedFg;
+            summaryLabel.ForeColor = AppTheme.TextMutedColor;
 
-            localNoticeBanner.BackColor = dark ? Color.FromArgb(30, 39, 52) : Color.FromArgb(238, 244, 252);
-            localNoticeBanner.ForeColor = dark ? Color.FromArgb(156, 196, 240) : Color.FromArgb(32, 86, 148);
+            localNoticeBanner.BackColor = AppTheme.InfoBackColor;
+            localNoticeBanner.ForeColor = AppTheme.InfoTextColor;
 
-            statusBanner.BackColor = dark ? Color.FromArgb(62, 48, 22) : Color.FromArgb(255, 244, 206);
-            statusBanner.ForeColor = dark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(128, 72, 0);
+            statusBanner.BackColor = AppTheme.WarningBackColor;
+            statusBanner.ForeColor = AppTheme.WarningTextColor;
 
-            ModernUi.StyleGrid(versionsGrid, ref versionsHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
-            ModernUi.StyleGrid(changesGrid, ref changesHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
+            ModernUi.StyleGrid(versionsGrid, ref versionsHeaderFont, minRowHeight: AppTheme.RowHeight, minHeaderHeight: 28);
+            ModernUi.StyleGrid(changesGrid, ref changesHeaderFont, minRowHeight: AppTheme.RowHeight + 2, minHeaderHeight: 28);
             AutoSizeGridColumns(versionsGrid);
             AutoSizeGridColumns(changesGrid);
             LayoutHeaderBar();
@@ -999,7 +1018,7 @@ namespace TabularEditor.UI.VersionControl
         private void LayoutHeaderBar()
         {
             var scale = DeviceDpi / 96.0;
-            var h = Math.Max(26, (int)Math.Round(28 * scale));
+            var h = Math.Max(24, (int)Math.Round(26 * scale));
             var y = (headerBar.Height - h) / 2;
             var gap = Math.Max(6, (int)Math.Round(8 * scale));
             var x = headerBar.Padding.Left;
@@ -1289,17 +1308,16 @@ namespace TabularEditor.UI.VersionControl
         private void ApplyTheme()
         {
             AppTheme.Apply(this);
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.SurfaceBackColor;
             lblIntro.BackColor = BackColor;
-            lblIntro.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
-            bottomBar.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            lblIntro.ForeColor = AppTheme.TextPrimaryColor;
+            AppTheme.ApplyDialogFooter(bottomBar);
             btnSelectSafe.ApplyTheme();
             btnSelectAll.ApplyTheme();
             btnClear.ApplyTheme();
             btnCancel.ApplyTheme();
             btnApply.ApplyTheme();
-            ModernUi.StyleGrid(grid, ref headerFont, minRowHeight: 26, minHeaderHeight: 28);
+            ModernUi.StyleGrid(grid, ref headerFont, minRowHeight: AppTheme.RowHeight, minHeaderHeight: 28);
         }
 
         private void LayoutBottomBar()

@@ -17,7 +17,7 @@ namespace TabularEditor.UI.ObjectCompare
         private readonly PowerBiWorkspaceService pbiService;
 
         // Top toolbar
-        private readonly ModernCommandBar commandBar = new ModernCommandBar { Dock = DockStyle.Top, Height = 44 };
+        private readonly ModernCommandBar commandBar = new ModernCommandBar();
         private readonly ModernButton btnCompare = new ModernButton("Compare Objects", primary: true) { Enabled = false, IconKind = IconKind.Compare };
         private readonly ModernButton btnCancel = new ModernButton("Cancel", primary: false) { Visible = false, IconKind = IconKind.Cancel };
         private readonly ModernButton btnSwap = new ModernButton("Swap", primary: false) { Enabled = false, IconKind = IconKind.Swap };
@@ -63,9 +63,9 @@ namespace TabularEditor.UI.ObjectCompare
 
         // Source (Workspace 1)
         private readonly Panel sourcePanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4, 0, 4, 0) };
-        private readonly Panel sourceSelectorBar = new Panel { Dock = DockStyle.Top, Height = 58, Padding = new Padding(6, 4, 6, 6) };
+        private readonly Panel sourceSelectorBar = new Panel { Dock = DockStyle.Top, Height = 60, Padding = new Padding(6, 4, 6, 6) };
         private readonly Label lblSourceHeader = new Label { Text = "Workspace 1 (Source)", AutoSize = true, UseMnemonic = false };
-        private readonly ModernButton btnCopySource = new ModernButton("Copy", primary: false) { Visible = false, IconKind = IconKind.Copy, HorizontalPadding = 8 };
+        private readonly ModernButton btnCopySource = new ModernButton("Copy", primary: false) { Visible = false, SubtlePill = true, IconKind = IconKind.Copy, HorizontalPadding = 8 };
         private readonly ModernDropdown cmbSourceWorkspace = new ModernDropdown { Searchable = true, SearchPlaceholder = "Search workspace..." };
         private readonly ModernDropdown cmbSourceObject = new ModernDropdown { Searchable = true, SearchPlaceholder = "Search object..." };
         private readonly Panel sourceCodeBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
@@ -74,9 +74,9 @@ namespace TabularEditor.UI.ObjectCompare
 
         // Target (Workspace 2)
         private readonly Panel targetPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4, 0, 4, 0) };
-        private readonly Panel targetSelectorBar = new Panel { Dock = DockStyle.Top, Height = 58, Padding = new Padding(6, 4, 6, 6) };
+        private readonly Panel targetSelectorBar = new Panel { Dock = DockStyle.Top, Height = 60, Padding = new Padding(6, 4, 6, 6) };
         private readonly Label lblTargetHeader = new Label { Text = "Workspace 2 (Target)", AutoSize = true, UseMnemonic = false };
-        private readonly ModernButton btnCopyTarget = new ModernButton("Copy", primary: false) { Visible = false, IconKind = IconKind.Copy, HorizontalPadding = 8 };
+        private readonly ModernButton btnCopyTarget = new ModernButton("Copy", primary: false) { Visible = false, SubtlePill = true, IconKind = IconKind.Copy, HorizontalPadding = 8 };
         private readonly ModernDropdown cmbTargetWorkspace = new ModernDropdown { Searchable = true, SearchPlaceholder = "Search workspace..." };
         private readonly ModernDropdown cmbTargetObject = new ModernDropdown { Searchable = true, SearchPlaceholder = "Search object..." };
         private readonly Panel targetCodeBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
@@ -166,6 +166,11 @@ namespace TabularEditor.UI.ObjectCompare
 
             // Left panel: Definition Files
             filesHeaderPanel.Controls.Add(lblFilesHeader);
+            filesHeaderPanel.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(AppTheme.DividerColor))
+                    e.Graphics.DrawLine(pen, 0, filesHeaderPanel.Height - 1, filesHeaderPanel.Width, filesHeaderPanel.Height - 1);
+            };
             fileList.DrawItem += DrawFileListItem;
             fileList.MouseDown += OnFileListMouseDown;
             fileList.MouseDoubleClick += OnFileListDoubleClick;
@@ -379,18 +384,18 @@ namespace TabularEditor.UI.ObjectCompare
 
         public void ApplyTheme()
         {
-            var dark = AppTheme.IsDark;
-            BackColor = dark ? AppTheme.Window : SystemColors.Window;
+            BackColor = AppTheme.SurfaceBackColor;
             commandBar.ApplyTheme();
             btnCompare.ApplyTheme();
             btnCancel.ApplyTheme();
             btnSwap.ApplyTheme();
             btnRefreshWorkspaces.ApplyTheme();
 
-            var fg = dark ? AppTheme.Text : SystemColors.ControlText;
-            var muted = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            var surface = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            var border = dark ? AppTheme.Border : AppTheme.LightBorder;
+            var fg = AppTheme.TextPrimaryColor;
+            var secondary = AppTheme.TextSecondaryColor;
+            var muted = AppTheme.TextMutedColor;
+            var subtle = AppTheme.SubtleBackColor;
+            var border = AppTheme.DividerColor;
 
             chkChangedFilesOnly.BackColor = commandBar.BackColor;
             AppTheme.ApplyCheckBoxTheme(chkChangedFilesOnly);
@@ -404,22 +409,23 @@ namespace TabularEditor.UI.ObjectCompare
             mainSplit.BackColor = border;
             mainSplit.Panel1.BackColor = BackColor;
             mainSplit.Panel2.BackColor = BackColor;
-            filesHeaderPanel.BackColor = surface;
-            lblFilesHeader.BackColor = surface;
+            filesHeaderPanel.BackColor = subtle;
+            lblFilesHeader.BackColor = subtle;
             lblFilesHeader.ForeColor = fg;
-            fileList.BackColor = surface;
+            filesHeaderPanel.Invalidate();
+            fileList.BackColor = AppTheme.SurfaceBackColor;
             fileList.ForeColor = fg;
             AppTheme.ApplyScrollBarTheme(fileList);
 
             compareColumns.BackColor = BackColor;
             sourcePanel.BackColor = BackColor;
             targetPanel.BackColor = BackColor;
-            sourceSelectorBar.BackColor = surface;
-            targetSelectorBar.BackColor = surface;
-            lblSourceHeader.BackColor = surface;
-            lblSourceHeader.ForeColor = muted;
-            lblTargetHeader.BackColor = surface;
-            lblTargetHeader.ForeColor = muted;
+            sourceSelectorBar.BackColor = subtle;
+            targetSelectorBar.BackColor = subtle;
+            lblSourceHeader.BackColor = subtle;
+            lblSourceHeader.ForeColor = secondary;
+            lblTargetHeader.BackColor = subtle;
+            lblTargetHeader.ForeColor = secondary;
 
             btnCopySource.ApplyTheme();
             btnCopyTarget.ApplyTheme();
@@ -457,7 +463,7 @@ namespace TabularEditor.UI.ObjectCompare
         private void LayoutCommandBar()
         {
             var scale = DeviceDpi / 96.0;
-            var h = Math.Max(26, (int)Math.Round(28 * scale));
+            var h = Math.Max(24, (int)Math.Round(26 * scale));
             var y = (commandBar.Height - h) / 2;
             var gap = Math.Max(6, (int)Math.Round(8 * scale));
             var x = commandBar.Padding.Left;
@@ -498,7 +504,7 @@ namespace TabularEditor.UI.ObjectCompare
             var pad = bar.Padding;
             var scale = DeviceDpi / 96.0;
             var gap = Math.Max(6, (int)Math.Round(8 * scale));
-            var comboH = Math.Max(26, (int)Math.Round(28 * scale));
+            var comboH = Math.Max(28, (int)Math.Round(AppTheme.InputHeight * scale));
 
             header.Location = new Point(pad.Left, pad.Top);
 
@@ -921,19 +927,18 @@ namespace TabularEditor.UI.ObjectCompare
             if (row == null) return;
             var entry = row.Entry;
 
-            var dark = AppTheme.IsDark;
             var selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
-            var baseBg = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            var selBg = dark ? Color.FromArgb(46, 62, 82) : Color.FromArgb(222, 236, 252);
-            var fg = dark ? AppTheme.Text : SystemColors.ControlText;
-            var muted = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            var baseBg = AppTheme.SurfaceBackColor;
+            var selBg = AppTheme.SelectionBackColor;
+            var fg = AppTheme.TextPrimaryColor;
+            var muted = AppTheme.TextMutedColor;
 
             Color dotColor;
             string subText;
             switch (entry.Status)
             {
                 case FileDiffStatus.Modified:
-                    dotColor = dark ? Color.FromArgb(245, 185, 66) : Color.FromArgb(200, 120, 0);
+                    dotColor = AppTheme.WarningTextColor;
                     subText = $"+{entry.AddedLines} / -{entry.RemovedLines}";
                     break;
                 case FileDiffStatus.OnlyInSource:
@@ -941,7 +946,7 @@ namespace TabularEditor.UI.ObjectCompare
                     subText = $"Only in WS 1 (-{entry.RemovedLines})";
                     break;
                 case FileDiffStatus.OnlyInTarget:
-                    dotColor = dark ? Color.FromArgb(95, 200, 130) : Color.FromArgb(16, 124, 65);
+                    dotColor = AppTheme.SuccessTextColor;
                     subText = $"Only in WS 2 (+{entry.AddedLines})";
                     break;
                 default:
@@ -957,7 +962,7 @@ namespace TabularEditor.UI.ObjectCompare
 
             if (row.IsChild)
             {
-                var guideColor = dark ? Color.FromArgb(62, 68, 78) : Color.FromArgb(205, 212, 220);
+                var guideColor = AppTheme.ControlBorderColor;
                 using (var guidePen = new Pen(guideColor))
                     e.Graphics.DrawLine(guidePen, e.Bounds.Left + 11, e.Bounds.Top, e.Bounds.Left + 11, e.Bounds.Bottom);
 
@@ -1037,8 +1042,8 @@ namespace TabularEditor.UI.ObjectCompare
                 var measuredTitleW = Math.Min(pTextW, TextRenderer.MeasureText(entry.Path, fileTitleFont).Width);
                 var badgeX = Math.Min(e.Bounds.Right - badgeW - 6, pTextX + measuredTitleW + 6);
                 var badgeRect = new Rectangle(badgeX, e.Bounds.Top + 5, badgeW, 16);
-                var badgeBg = dark ? Color.FromArgb(48, 54, 66) : Color.FromArgb(228, 232, 238);
-                using (var badgePath = AppTheme.CreateRoundedRect(badgeRect, 3))
+                var badgeBg = AppTheme.SubtleBackColor;
+                using (var badgePath = AppTheme.CreateRoundedRect(badgeRect, AppTheme.CornerRadiusSmall))
                 using (var badgeBr = new SolidBrush(badgeBg))
                     e.Graphics.FillPath(badgeBr, badgePath);
                 TextRenderer.DrawText(
@@ -1055,16 +1060,16 @@ namespace TabularEditor.UI.ObjectCompare
         private void ApplyDiffEditorTheme(Scintilla ed, bool isSql, bool isJson)
         {
             var dark = AppTheme.IsDark;
-            var editorBg = dark ? Color.FromArgb(24, 27, 32) : SystemColors.Window;
-            var gutterBg = dark ? Color.FromArgb(20, 23, 28) : Color.FromArgb(246, 247, 249);
-            var fg = dark ? AppTheme.Text : SystemColors.ControlText;
-            var numFg = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            var selBg = dark ? Color.FromArgb(46, 76, 118) : Color.FromArgb(185, 215, 248);
+            var editorBg = AppTheme.EditorBackColor;
+            var gutterBg = AppTheme.SubtleBackColor;
+            var fg = AppTheme.TextPrimaryColor;
+            var numFg = AppTheme.TextMutedColor;
+            var selBg = AppTheme.SelectionBackColor;
 
-            var modBg = dark ? Color.FromArgb(66, 54, 20) : Color.FromArgb(255, 244, 200);
-            var remBg = dark ? Color.FromArgb(72, 28, 32) : Color.FromArgb(255, 224, 226);
-            var addBg = dark ? Color.FromArgb(22, 62, 38) : Color.FromArgb(218, 246, 224);
-            var emptyBg = dark ? Color.FromArgb(30, 34, 40) : Color.FromArgb(242, 244, 247);
+            var modBg = AppTheme.WarningBackColor;
+            var remBg = AppTheme.ErrorBackColor;
+            var addBg = AppTheme.SuccessBackColor;
+            var emptyBg = AppTheme.SubtleBackColor;
 
             ed.StyleResetDefault();
             ed.Styles[Style.Default].Font = codeFont.Name;
@@ -1087,11 +1092,11 @@ namespace TabularEditor.UI.ObjectCompare
             ed.Markers[MarkerEmpty].Symbol = MarkerSymbol.Background;
             ed.Markers[MarkerEmpty].SetBackColor(emptyBg);
 
-            var kwColor = dark ? Color.FromArgb(86, 156, 214) : Color.FromArgb(0, 0, 220);
-            var strColor = dark ? Color.FromArgb(206, 145, 120) : Color.FromArgb(163, 21, 21);
-            var cmtColor = dark ? Color.FromArgb(106, 153, 85) : Color.FromArgb(0, 128, 0);
-            var numColor = dark ? Color.FromArgb(181, 206, 168) : Color.FromArgb(9, 134, 88);
-            var propColor = dark ? Color.FromArgb(156, 220, 254) : Color.FromArgb(4, 81, 165);
+            var kwColor = AppTheme.CodeKeywordColor;
+            var strColor = AppTheme.CodeStringColor;
+            var cmtColor = AppTheme.CodeCommentColor;
+            var numColor = AppTheme.CodeNumberColor;
+            var propColor = AppTheme.CodeTableColor;
 
             if (isSql)
             {

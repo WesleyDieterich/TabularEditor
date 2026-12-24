@@ -175,7 +175,7 @@ namespace TabularEditor.UI.Lineage
 
         public void ApplyTheme()
         {
-            BackColor = AppTheme.IsDark ? AppTheme.Window : Color.FromArgb(248, 249, 251);
+            BackColor = AppTheme.DiagramCanvasBackColor;
             previewCard.ApplyTheme();
             AppTheme.ApplyContextMenu(nodeMenu);
             Invalidate();
@@ -612,7 +612,7 @@ namespace TabularEditor.UI.Lineage
             var step = 24f * zoom;
             if (step < 12f) return;
 
-            var dotColor = dark ? Color.FromArgb(46, 53, 63) : Color.FromArgb(224, 229, 236);
+            var dotColor = dark ? Color.FromArgb(40, 46, 56) : Color.FromArgb(224, 229, 236);
             var offsetX = ((pan.X % step) + step) % step;
             var offsetY = ((pan.Y % step) + step) % step;
 
@@ -694,13 +694,11 @@ namespace TabularEditor.UI.Lineage
         {
             Color lineColor;
             if (edge.IsCircular)
-                lineColor = Color.FromArgb(dimmed ? 90 : 220, 235, 95, 90);
+                lineColor = Color.FromArgb(dimmed ? 90 : 225, AppTheme.ErrorTextColor);
             else if (highlighted)
-                lineColor = AppTheme.AccentColor;
+                lineColor = AppTheme.DiagramActiveEdgeColor;
             else
-                lineColor = dark
-                    ? Color.FromArgb(dimmed ? 55 : 150, 145, 160, 178)
-                    : Color.FromArgb(dimmed ? 60 : 165, 110, 124, 140);
+                lineColor = Color.FromArgb(dimmed ? 65 : 190, AppTheme.DiagramEdgeColor);
 
             using (var pen = new Pen(lineColor, highlighted ? 2.1f : 1.35f))
             {
@@ -775,21 +773,21 @@ namespace TabularEditor.UI.Lineage
             var highContrast = SystemInformation.HighContrast;
             var cardBg = highContrast
                 ? (isSelected ? SystemColors.Highlight : SystemColors.Window)
-                : dark
-                    ? (isSelected ? Color.FromArgb(alpha, 46, 56, 68) : isHovered ? Color.FromArgb(alpha, 42, 49, 58) : Color.FromArgb(alpha, 35, 40, 47))
-                    : (isSelected ? Color.FromArgb(alpha, 236, 244, 253) : isHovered ? Color.FromArgb(alpha, 243, 246, 251) : Color.FromArgb(alpha, 255, 255, 255));
+                : isSelected
+                    ? Color.FromArgb(alpha, AppTheme.SelectionBackColor)
+                    : isHovered
+                        ? Color.FromArgb(alpha, AppTheme.HoverBackColor)
+                        : Color.FromArgb(alpha, AppTheme.DiagramNodeBackColor);
 
             var borderColor = node.IsRoot || isSelected
-                ? Color.FromArgb(alpha, AppTheme.AccentColor)
+                ? Color.FromArgb(alpha, AppTheme.DiagramActiveEdgeColor)
                 : highContrast
                     ? SystemColors.WindowText
-                    : dark
-                        ? Color.FromArgb(alpha, AppTheme.ControlBorderColor)
-                    : Color.FromArgb(alpha, AppTheme.LightBorder);
+                    : Color.FromArgb(alpha, AppTheme.DiagramNodeBorderColor);
 
             var accent = Color.FromArgb(alpha, GetKindColor(node.Kind, dark));
 
-            using (var path = AppTheme.CreateRoundedRect(rect, 6))
+            using (var path = AppTheme.CreateRoundedRect(rect, AppTheme.CornerRadiusMedium))
             {
                 using (var fill = new SolidBrush(cardBg))
                     g.FillPath(fill, path);
@@ -808,10 +806,10 @@ namespace TabularEditor.UI.Lineage
             // Title & subtitle
             var titleColor = highContrast
                 ? (isSelected ? SystemColors.HighlightText : SystemColors.WindowText)
-                : Color.FromArgb(alpha, dark ? AppTheme.Text : SystemColors.ControlText);
+                : Color.FromArgb(alpha, AppTheme.TextPrimaryColor);
             var subColor = highContrast
                 ? (isSelected ? SystemColors.HighlightText : SystemColors.WindowText)
-                : Color.FromArgb(alpha, dark ? AppTheme.Muted : AppTheme.LightMuted);
+                : Color.FromArgb(alpha, AppTheme.TextMutedColor);
 
             var badgeWidth = node.HasExpression ? 34 : 0;
             var titleRect = new RectangleF(rect.Left + 12, rect.Top + 8, rect.Width - 20 - badgeWidth, 20);
@@ -831,11 +829,11 @@ namespace TabularEditor.UI.Lineage
                 var badgeRect = new Rectangle(rect.Right - 36, rect.Top + 7, 28, 17);
                 var badgeBg = highContrast
                     ? (isSelected ? SystemColors.Window : SystemColors.Control)
-                    : dark ? Color.FromArgb(alpha, 50, 59, 70) : Color.FromArgb(alpha, 232, 238, 246);
+                    : Color.FromArgb(alpha, AppTheme.SelectionBackColor);
                 var badgeFg = highContrast
                     ? SystemColors.WindowText
-                    : Color.FromArgb(alpha, dark ? AppTheme.Accent : AppTheme.LightAccent);
-                using (var bPath = AppTheme.CreateRoundedRect(badgeRect, 3))
+                    : Color.FromArgb(alpha, AppTheme.AccentColor);
+                using (var bPath = AppTheme.CreateRoundedRect(badgeRect, AppTheme.CornerRadiusSmall))
                 using (var bFill = new SolidBrush(badgeBg))
                 using (var bText = new SolidBrush(badgeFg))
                 using (var bFmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
@@ -894,7 +892,12 @@ namespace TabularEditor.UI.Lineage
             Padding = new Padding(1);
             Font = FormMain.CreateWorkspaceFont("Segoe UI", "Segoe UI", 9f);
 
-            headerPanel = new Panel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(10, 0, 6, 0) };
+            headerPanel = new Panel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(10, 0, 6, 1) };
+            headerPanel.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(AppTheme.DividerColor))
+                    e.Graphics.DrawLine(pen, 0, headerPanel.Height - 1, headerPanel.Width, headerPanel.Height - 1);
+            };
             lblTitle = new Label
             {
                 Dock = DockStyle.Fill,
@@ -1027,21 +1030,22 @@ namespace TabularEditor.UI.Lineage
 
         public void ApplyTheme()
         {
-            var dark = AppTheme.IsDark;
-            BackColor = AppTheme.AccentColor;
-            headerPanel.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            footerPanel.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
-            lblTitle.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            BackColor = AppTheme.ControlBorderColor;
+            headerPanel.BackColor = AppTheme.DiagramNodeHeaderBackColor;
+            lblTitle.ForeColor = AppTheme.TextPrimaryColor;
+            AppTheme.ApplyDialogFooter(footerPanel);
 
             btnClose.BackColor = headerPanel.BackColor;
-            btnClose.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
-            btnClose.FlatAppearance.MouseOverBackColor = dark ? AppTheme.Raised : AppTheme.LightHover;
+            btnClose.ForeColor = AppTheme.TextMutedColor;
+            btnClose.FlatAppearance.MouseOverBackColor = AppTheme.HoverBackColor;
+            btnClose.FlatAppearance.MouseDownBackColor = AppTheme.SelectionBackColor;
 
             btnCopy.ApplyTheme();
             btnFocus.ApplyTheme();
             btnEdit.ApplyTheme();
 
             codeEditor.ApplyTheme();
+            headerPanel.Invalidate();
         }
     }
 }
