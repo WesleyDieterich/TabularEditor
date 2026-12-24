@@ -232,6 +232,28 @@ namespace TabularEditor.UIServices
         }
     }
 
+    internal sealed class FabricWorkspaceItem
+    {
+        public string Id { get; }
+        public string DisplayName { get; }
+        public string Type { get; }
+        public string Description { get; }
+        public string WorkspaceId { get; }
+
+        public string Label => string.IsNullOrWhiteSpace(Type) ? DisplayName : $"{DisplayName} ({Type})";
+
+        public FabricWorkspaceItem(string id, string displayName, string type, string description, string workspaceId)
+        {
+            Id = id ?? string.Empty;
+            DisplayName = displayName ?? string.Empty;
+            Type = type ?? string.Empty;
+            Description = description ?? string.Empty;
+            WorkspaceId = workspaceId ?? string.Empty;
+        }
+
+        public override string ToString() => Label;
+    }
+
     internal sealed class PowerBiReportDefinitionPart
     {
         public string Path { get; }
@@ -690,6 +712,170 @@ namespace TabularEditor.UIServices
             }
 
             return liveResult;
+        }
+
+        public async Task<List<FabricWorkspaceItem>> GetFabricItemsInWorkspaceAsync(
+            string workspaceId,
+            CancellationToken cancellation = default)
+        {
+            if (string.IsNullOrWhiteSpace(workspaceId))
+                return new List<FabricWorkspaceItem>();
+
+            var token = await AcquireFabricAccessTokenAsync().ConfigureAwait(false);
+            var all = new List<FabricWorkspaceItem>();
+            string continuationToken = null;
+
+            for (var page = 0; page < 25; page++)
+            {
+                var url = $"https://api.fabric.microsoft.com/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/items";
+                if (!string.IsNullOrWhiteSpace(continuationToken))
+                    url += "?continuationToken=" + Uri.EscapeDataString(continuationToken);
+
+                var json = await GetJsonAsync(url, token, cancellation).ConfigureAwait(false);
+                var batch = ParseFabricItemsJson(json, workspaceId, out continuationToken);
+                all.AddRange(batch);
+
+                if (string.IsNullOrWhiteSpace(continuationToken))
+                    break;
+            }
+
+            all.Sort((a, b) =>
+            {
+                var nameCmp = StringComparer.CurrentCultureIgnoreCase.Compare(a.DisplayName, b.DisplayName);
+                return nameCmp != 0 ? nameCmp : StringComparer.OrdinalIgnoreCase.Compare(a.Type, b.Type);
+            });
+            return all;
+        }
+
+        internal static List<FabricWorkspaceItem> ParseFabricItemsJson(
+            string json,
+            string workspaceId,
+            out string continuationToken)
+        {
+            continuationToken = null;
+            var items = new List<FabricWorkspaceItem>();
+            if (string.IsNullOrWhiteSpace(json)) return items;
+
+            var root = JObject.Parse(json);
+            continuationToken = root["continuationToken"]?.Value<string>();
+            var values = root["value"] as JArray;
+            if (values == null) return items;
+
+            foreach (var obj in values.OfType<JObject>())
+            {
+                var id = obj["id"]?.Value<string>();
+                var displayName = obj["displayName"]?.Value<string>();
+                var type = obj["type"]?.Value<string>();
+                var desc = obj["description"]?.Value<string>();
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(displayName))
+                    continue;
+                items.Add(new FabricWorkspaceItem(id, displayName, type, desc, workspaceId));
+            }
+            return items;
+        }
+
+        public async Task<PowerBiReportDefinitionResult> GetFabricItemDefinitionAsync(
+            string workspaceId,
+            FabricWorkspaceItem item,
+            TimeSpan? timeout = null,
+            CancellationToken cancellation = default)
+        {
+            if (string.IsNullOrWhiteSpace(workspaceId) || item == null || string.IsNullOrWhiteSpace(item.Id))
+                return new PowerBiReportDefinitionResult(null, "Invalid Fabric workspace or item identifier.");
+
+            var token = await AcquireFabricAccessTokenAsync().ConfigureAwait(false);
+            var url = $"https://api.fabric.microsoft.com/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/items/{Uri.EscapeDataString(item.Id)}/getDefinition";
+            if (string.Equals(item.Type, "SemanticModel", StringComparison.OrdinalIgnoreCase))
+                url += "?format=TMDL";
+
+            var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(90);
+            using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+            {
+                linked.CancelAfter(effectiveTimeout);
+                try
+                {
+                    const int maxRetries = 3;
+                    for (var attempt = 0; ; attempt++)
+                    {
+                        using (var request = new HttpRequestMessage(HttpMethod.Post, url))
+                        {
+                            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                            using (var response = await ExportHttp.SendAsync(request, linked.Token).ConfigureAwait(false))
+                            {
+                                if ((int)response.StatusCode == 429 && attempt < maxRetries)
+                                {
+                                    var delay = GetRetryAfterDelay(response, attempt);
+                                    await Task.Delay(delay, linked.Token).ConfigureAwait(false);
+                                    continue;
+                                }
+
+                                var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+                                if (response.StatusCode == HttpStatusCode.OK)
+                                {
+                                    var parts = ParseFabricReportDefinitionJson(body);
+                                    return parts.Count > 0
+                                        ? new PowerBiReportDefinitionResult(parts, null)
+                                        : new PowerBiReportDefinitionResult(null, "Fabric getDefinition returned no definition parts.");
+                                }
+
+                                if (response.StatusCode == HttpStatusCode.Accepted)
+                                {
+                                    var operationUrl = ResolveFabricOperationUrl(response);
+                                    if (string.IsNullOrWhiteSpace(operationUrl))
+                                        return new PowerBiReportDefinitionResult(null, "Fabric getDefinition returned 202 without operation Location header.");
+
+                                    var initialDelay = GetFabricPollDelay(response);
+                                    return await PollFabricReportDefinitionAsync(operationUrl, token, initialDelay, linked.Token).ConfigureAwait(false);
+                                }
+
+                                // Fallback for Fabric item types that do not support getDefinition (e.g., Lakehouse, Warehouse, SQLEndpoint):
+                                if (response.StatusCode == HttpStatusCode.BadRequest || response.StatusCode == HttpStatusCode.NotFound)
+                                {
+                                    var metaFallback = await TryGetFabricItemMetadataFallbackAsync(workspaceId, item.Id, token, linked.Token).ConfigureAwait(false);
+                                    if (metaFallback != null)
+                                        return metaFallback;
+                                }
+
+                                var detail = ExtractFabricErrorSummary(body);
+                                var suffix = string.IsNullOrWhiteSpace(detail) ? string.Empty : ": " + detail;
+                                return new PowerBiReportDefinitionResult(null, $"Fabric getDefinition failed (HTTP {(int)response.StatusCode} {response.ReasonPhrase}{suffix})");
+                            }
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+                {
+                    return new PowerBiReportDefinitionResult(null, $"Fabric getDefinition timed out after {(int)effectiveTimeout.TotalSeconds}s");
+                }
+            }
+        }
+
+        private async Task<PowerBiReportDefinitionResult> TryGetFabricItemMetadataFallbackAsync(
+            string workspaceId,
+            string itemId,
+            string token,
+            CancellationToken cancellation)
+        {
+            try
+            {
+                var metaUrl = $"https://api.fabric.microsoft.com/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/items/{Uri.EscapeDataString(itemId)}";
+                var json = await GetJsonAsync(metaUrl, token, cancellation).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(json)) return null;
+                var formatted = JToken.Parse(json).ToString(Newtonsoft.Json.Formatting.Indented);
+                var b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(formatted));
+                return new PowerBiReportDefinitionResult(
+                    new List<PowerBiReportDefinitionPart>
+                    {
+                        new PowerBiReportDefinitionPart("item-metadata.json", b64, "InlineBase64")
+                    },
+                    null);
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         public async Task<PowerBiReportDefinitionResult> GetFabricReportDefinitionAsync(

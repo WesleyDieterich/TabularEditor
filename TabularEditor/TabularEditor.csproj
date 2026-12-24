@@ -349,6 +349,10 @@
     <Compile Include="UI\ModelOverview\ModelOverviewView.cs">
       <SubType>UserControl</SubType>
     </Compile>
+    <Compile Include="UI\ObjectCompare\ObjectCompareEngine.cs" />
+    <Compile Include="UI\ObjectCompare\ObjectCompareView.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Compile Include="UI\VersionControl\VersionModels.cs" />
     <Compile Include="UI\VersionControl\VersionHistoryStore.cs" />
     <Compile Include="UI\VersionControl\VersionRevertEngine.cs" />

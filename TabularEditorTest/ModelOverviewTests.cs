@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -563,12 +564,224 @@ namespace TabularEditor
             m.FormatString = "#,0.00";
 
             var pending = handler.UndoManager.GetPendingChanges();
-            Assert.IsTrue(pending.Count >= 2, "Expected at least 2 pending changes after adding measure and changing FormatString.");
-            Assert.IsTrue(pending.Any(p => p.Summary.IndexOf("Total", StringComparison.OrdinalIgnoreCase) >= 0));
+            Assert.AreEqual(1, pending.Count, "Property edits on a newly added measure should collapse into the single Added entry.");
+            Assert.AreEqual("Added", pending[0].Operation);
+            Assert.IsTrue(pending[0].ObjectName.IndexOf("Total", StringComparison.OrdinalIgnoreCase) >= 0);
+            Assert.IsTrue((pending[0].NewValue ?? string.Empty).Contains("#,0.00"));
 
             handler.UndoManager.Rollback(toCheckPoint: true);
             Assert.AreEqual(0, handler.UndoManager.GetPendingChanges().Count);
             Assert.IsFalse(sales.Measures.Contains("Total"));
+        }
+
+        [TestMethod]
+        public void ParseLayoutAndPbirCapturesPageVisualTypeAndContextLocations()
+        {
+            // Legacy Report/Layout with same measure used in both Card and Matrix on the same page + a Visual Filter
+            var cardCfg = "{\"singleVisual\":{\"visualType\":\"card\",\"prototypeQuery\":{\"From\":[{\"Name\":\"m\",\"Entity\":\"_measures\"}],\"Select\":[{\"Measure\":{\"Expression\":{\"SourceRef\":{\"Source\":\"m\"}},\"Property\":\"Vlr. Frete\"}}]}}}";
+            var matrixCfg = "{\"singleVisual\":{\"visualType\":\"pivotTable\",\"prototypeQuery\":{\"From\":[{\"Name\":\"m\",\"Entity\":\"_measures\"}],\"Select\":[{\"Measure\":{\"Expression\":{\"SourceRef\":{\"Source\":\"m\"}},\"Property\":\"Vlr. Frete\"}}]}}}";
+            var filterJson = "[{\"expression\":{\"Column\":{\"Expression\":{\"SourceRef\":{\"Entity\":\"Sales\"}},\"Property\":\"Year\"}}}]";
+            var escCard = cardCfg.Replace("\\", "\\\\").Replace("\"", "\\\"");
+            var escMatrix = matrixCfg.Replace("\\", "\\\\").Replace("\"", "\\\"");
+            var escFilter = filterJson.Replace("\\", "\\\\").Replace("\"", "\\\"");
+
+            var layout = "{\"sections\":[{\"displayName\":\"dt - Custo Detalhado\",\"visualContainers\":[{\"config\":\"" + escCard + "\"},{\"config\":\"" + escMatrix + "\",\"filters\":\"" + escFilter + "\"}]}]}";
+
+            var refs = PbixLayoutParser.ParseLayoutJson(layout, "re_logistica", "relatorios-dev");
+            var freteRefs = refs.Where(r => r.ObjectName == "Vlr. Frete").ToList();
+            Assert.AreEqual(2, freteRefs.Count, "Expected separate entries for Card and Matrix on the same page.");
+            Assert.IsTrue(freteRefs.Any(r => r.PageName == "dt - Custo Detalhado" && r.VisualType == "Card" && r.Context == "Visual"));
+            Assert.IsTrue(freteRefs.Any(r => r.PageName == "dt - Custo Detalhado" && r.VisualType == "Matrix" && r.Context == "Visual"));
+            Assert.IsTrue(refs.Any(r => r.ObjectName == "Year" && r.PageName == "dt - Custo Detalhado" && r.VisualType == "Matrix" && r.Context == "Visual Filter"));
+
+            // Verify ModelUsageAnalyzer propagates UsageLocations onto ModelObjectUsage
+            var handler = new TabularModelHandler(1500);
+            var mTable = handler.Model.AddTable("_measures");
+            var frete = mTable.AddMeasure("Vlr. Frete", "1");
+            var analysis = ModelUsageAnalyzer.Analyze(handler.Model, refs);
+            var usage = analysis.Items.Single(i => ReferenceEquals(i.Target, frete));
+            Assert.AreEqual(UsageStatus.Direct, usage.Status);
+            Assert.AreEqual(2, usage.UsageLocations.Count);
+            Assert.IsTrue(usage.UsageLocations.Any(l => l.WorkspaceName == "relatorios-dev" && l.ReportName == "re_logistica" && l.PageName == "dt - Custo Detalhado" && l.VisualType == "Card" && l.Context == "Visual"));
+            Assert.IsTrue(usage.UsageLocations.Any(l => l.VisualType == "Matrix" && l.Context == "Visual"));
+
+            // Ensure ModelOverviewView constructs cleanly without SplitContainer min-size exceptions
+            using (var view = new ModelOverviewView(null, () => handler))
+            {
+                Assert.IsNotNull(view);
+            }
+        }
+    }
+
+    [TestClass]
+    public class ObjectCompareTests
+    {
+        [TestMethod]
+        public void ParseFabricItemsJsonParsesMultipleFabricTypesAndContinuationToken()
+        {
+            var json = @"{
+              ""value"": [
+                { ""id"": ""id-1"", ""displayName"": ""ms_estoque"", ""type"": ""SemanticModel"", ""workspaceId"": ""ws-1"" },
+                { ""id"": ""id-2"", ""displayName"": ""re_vendas"", ""type"": ""Report"", ""workspaceId"": ""ws-1"" },
+                { ""id"": ""id-3"", ""displayName"": ""nb_silver"", ""type"": ""Notebook"", ""workspaceId"": ""ws-1"" },
+                { ""id"": ""id-4"", ""displayName"": ""lh_gold"", ""type"": ""Lakehouse"", ""workspaceId"": ""ws-1"" }
+              ],
+              ""continuationToken"": ""tok-abc""
+            }";
+
+            var items = PowerBiWorkspaceService.ParseFabricItemsJson(json, "ws-1", out var nextToken);
+            Assert.AreEqual("tok-abc", nextToken);
+            Assert.AreEqual(4, items.Count);
+            Assert.AreEqual("ms_estoque (SemanticModel)", items[0].ToString());
+            Assert.AreEqual("Notebook", items[2].Type);
+            Assert.AreEqual("lh_gold", items[3].DisplayName);
+        }
+
+        [TestMethod]
+        public void CompareDefinitionsDetectsModifiedAddedRemovedAndIdenticalFiles()
+        {
+            string B64(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+
+            var source = new List<PowerBiReportDefinitionPart>
+            {
+                new PowerBiReportDefinitionPart("definition/expressions.tmdl", B64("expression Server = \"dev.fabric\"\nexpression Db = \"Gold\"\n"), "InlineBase64"),
+                new PowerBiReportDefinitionPart("definition/model.tmdl", B64("model Model\n\tculture: pt-BR\n"), "InlineBase64"),
+                new PowerBiReportDefinitionPart("definition/only_source.tmdl", B64("table OnlySource\n"), "InlineBase64"),
+                new PowerBiReportDefinitionPart("definition/config.json", B64("{\"env\":\"dev\",\"v\":1}"), "InlineBase64")
+            };
+
+            var target = new List<PowerBiReportDefinitionPart>
+            {
+                new PowerBiReportDefinitionPart("definition/expressions.tmdl", B64("expression Server = \"prod.fabric\"\nexpression Db = \"Gold\"\n"), "InlineBase64"),
+                new PowerBiReportDefinitionPart("definition/model.tmdl", B64("model Model\n\tculture: pt-BR\n"), "InlineBase64"),
+                new PowerBiReportDefinitionPart("definition/only_target.tmdl", B64("table OnlyTarget\n"), "InlineBase64"),
+                new PowerBiReportDefinitionPart("definition/config.json", B64("{\"env\":\"prod\",\"v\":1}"), "InlineBase64")
+            };
+
+            var result = TabularEditor.UI.ObjectCompare.ObjectCompareEngine.CompareDefinitions(source, target, TimeSpan.FromSeconds(1.2));
+
+            Assert.AreEqual(2, result.ModifiedCount);
+            Assert.AreEqual(1, result.OnlyInSourceCount);
+            Assert.AreEqual(1, result.OnlyInTargetCount);
+            Assert.AreEqual(1, result.IdenticalCount);
+
+            var exprFile = result.Files.Single(f => f.Path == "definition/expressions.tmdl");
+            Assert.AreEqual(TabularEditor.UI.ObjectCompare.FileDiffStatus.Modified, exprFile.Status);
+            Assert.AreEqual(1, exprFile.AddedLines);
+            Assert.AreEqual(1, exprFile.RemovedLines);
+            Assert.IsTrue(exprFile.Lines.Any(l => l.LeftKind == TabularEditor.UI.ObjectCompare.DiffLineKind.Modified && l.RightKind == TabularEditor.UI.ObjectCompare.DiffLineKind.Modified));
+
+            var jsonFile = result.Files.Single(f => f.Path == "definition/config.json");
+            Assert.AreEqual(TabularEditor.UI.ObjectCompare.FileDiffStatus.Modified, jsonFile.Status);
+            Assert.IsTrue(jsonFile.Lines.Count > 1, "JSON payloads should be pretty-printed into multiple lines for readable diffing.");
+        }
+
+        [TestMethod]
+        public void CompareDefinitionsExtractsAndComparesEmbeddedSqlScriptsFromPipelineJson()
+        {
+            string B64(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+
+            var srcJson = @"{
+              ""properties"": {
+                ""activities"": [
+                  {
+                    ""name"": ""Script_silver-InventBatch"",
+                    ""type"": ""Script"",
+                    ""typeProperties"": {
+                      ""scripts"": [
+                        {
+                          ""type"": ""Query"",
+                          ""text"": {
+                            ""value"": ""USE SC_Warehouse_Bronze;\r\nSELECT\r\n    IB.ITEMID,\r\n    IB.EXPDATE -- Data\r\nFROM dbo.INVENTBATCH IB"",
+                            ""type"": ""Expression""
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    ""name"": ""ForEach_Tables"",
+                    ""type"": ""ForEach"",
+                    ""typeProperties"": {
+                      ""activities"": [
+                        {
+                          ""name"": ""Copy_Dim"",
+                          ""type"": ""Copy"",
+                          ""typeProperties"": {
+                            ""source"": { ""sqlReaderQuery"": ""SELECT 1 AS Id"" }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }";
+
+            var dstJson = @"{
+              ""properties"": {
+                ""activities"": [
+                  {
+                    ""name"": ""Script_silver-InventBatch"",
+                    ""type"": ""Script"",
+                    ""typeProperties"": {
+                      ""scripts"": [
+                        {
+                          ""type"": ""Query"",
+                          ""text"": {
+                            ""value"": ""USE SC_Warehouse_Bronze;\r\nSELECT\r\n    IB.ITEMID,\r\n    IB.EXPDATE\r\nFROM dbo.INVENTBATCH IB"",
+                            ""type"": ""Expression""
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    ""name"": ""ForEach_Tables"",
+                    ""type"": ""ForEach"",
+                    ""typeProperties"": {
+                      ""activities"": [
+                        {
+                          ""name"": ""Copy_Dim"",
+                          ""type"": ""Copy"",
+                          ""typeProperties"": {
+                            ""source"": { ""sqlReaderQuery"": ""SELECT 1 AS Id"" }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }";
+
+            var res = TabularEditor.UI.ObjectCompare.ObjectCompareEngine.CompareDefinitions(
+                new[] { new PowerBiReportDefinitionPart("pipeline-content.json", B64(srcJson), "InlineBase64") },
+                new[] { new PowerBiReportDefinitionPart("pipeline-content.json", B64(dstJson), "InlineBase64") });
+
+            var pipeline = res.Files.Single(f => f.Path == "pipeline-content.json");
+            Assert.AreEqual(TabularEditor.UI.ObjectCompare.FileDiffStatus.Modified, pipeline.Status);
+            Assert.AreEqual(2, pipeline.Children.Count, "Expected both Script activity and nested Copy sqlReaderQuery to be extracted.");
+
+            var scriptChild = pipeline.Children.Single(c => c.Path == "Script_silver-InventBatch.sql");
+            Assert.IsTrue(scriptChild.IsChild);
+            Assert.IsTrue(scriptChild.IsSql);
+            Assert.AreEqual(TabularEditor.UI.ObjectCompare.FileDiffStatus.Modified, scriptChild.Status);
+            Assert.AreEqual(5, scriptChild.Lines.Count, "Extracted SQL should be multi-line formatted.");
+            Assert.AreEqual(1, scriptChild.AddedLines);
+            Assert.AreEqual(1, scriptChild.RemovedLines);
+
+            var copyChild = pipeline.Children.Single(c => c.Path == "Copy_Dim.sql");
+            Assert.AreEqual(TabularEditor.UI.ObjectCompare.FileDiffStatus.Identical, copyChild.Status);
+        }
+
+        [TestMethod]
+        public void ObjectCompareViewConstructsCleanly()
+        {
+            using (var view = new TabularEditor.UI.ObjectCompare.ObjectCompareView(null))
+            {
+                Assert.IsNotNull(view);
+            }
         }
     }
 }

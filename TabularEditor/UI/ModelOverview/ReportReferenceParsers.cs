@@ -27,6 +27,9 @@ namespace TabularEditor.UI.ModelOverview
         public string TableName { get; }
         public string ObjectName { get; }
         public ReportReferenceKind Kind { get; }
+        public string PageName { get; }
+        public string VisualType { get; }
+        public string Context { get; }
 
         public string ReportDisplayName =>
             IsPaginated
@@ -39,7 +42,10 @@ namespace TabularEditor.UI.ModelOverview
             bool isPaginated,
             string tableName,
             string objectName,
-            ReportReferenceKind kind)
+            ReportReferenceKind kind,
+            string pageName = null,
+            string visualType = null,
+            string context = null)
         {
             ReportName = reportName ?? string.Empty;
             WorkspaceName = workspaceName ?? string.Empty;
@@ -47,6 +53,9 @@ namespace TabularEditor.UI.ModelOverview
             TableName = tableName ?? string.Empty;
             ObjectName = objectName ?? string.Empty;
             Kind = kind;
+            PageName = pageName ?? string.Empty;
+            VisualType = visualType ?? string.Empty;
+            Context = context ?? string.Empty;
         }
     }
 
@@ -56,6 +65,88 @@ namespace TabularEditor.UI.ModelOverview
         {
             "config", "filters", "query", "dataTransforms"
         };
+
+        private static readonly Dictionary<string, string> VisualTypeLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["card"] = "Card",
+            ["cardVisual"] = "Card (new)",
+            ["multiRowCard"] = "Multi-row Card",
+            ["kpi"] = "KPI",
+            ["tableEx"] = "Table",
+            ["pivotTable"] = "Matrix",
+            ["slicer"] = "Slicer",
+            ["advancedSlicerVisual"] = "Button Slicer",
+            ["listSlicer"] = "List Slicer",
+            ["textSlicer"] = "Text Slicer",
+            ["clusteredBarChart"] = "Clustered Bar Chart",
+            ["clusteredColumnChart"] = "Clustered Column Chart",
+            ["stackedBarChart"] = "Stacked Bar Chart",
+            ["stackedColumnChart"] = "Stacked Column Chart",
+            ["hundredPercentStackedBarChart"] = "100% Stacked Bar Chart",
+            ["hundredPercentStackedColumnChart"] = "100% Stacked Column Chart",
+            ["lineChart"] = "Line Chart",
+            ["areaChart"] = "Area Chart",
+            ["stackedAreaChart"] = "Stacked Area Chart",
+            ["lineClusteredColumnComboChart"] = "Line & Clustered Column Chart",
+            ["lineStackedColumnComboChart"] = "Line & Stacked Column Chart",
+            ["pieChart"] = "Pie Chart",
+            ["donutChart"] = "Donut Chart",
+            ["treemap"] = "Treemap",
+            ["waterfallChart"] = "Waterfall Chart",
+            ["funnel"] = "Funnel",
+            ["gauge"] = "Gauge",
+            ["scatterChart"] = "Scatter Chart",
+            ["ribbonChart"] = "Ribbon Chart",
+            ["map"] = "Map",
+            ["filledMap"] = "Filled Map",
+            ["azureMap"] = "Azure Map",
+            ["shapeMap"] = "Shape Map",
+            ["textbox"] = "Text Box",
+            ["actionButton"] = "Button",
+            ["shape"] = "Shape",
+            ["image"] = "Image",
+            ["decompositionTreeVisual"] = "Decomposition Tree",
+            ["keyDriversVisual"] = "Key Influencers",
+            ["qnaVisual"] = "Q&A",
+            ["paginatedReport"] = "Paginated Report",
+            ["scriptVisual"] = "R Script Visual",
+            ["pythonVisual"] = "Python Visual",
+            ["aiNarratives"] = "Smart Narrative"
+        };
+
+        internal static string FormatVisualType(string rawType)
+        {
+            if (string.IsNullOrWhiteSpace(rawType)) return "—";
+            var trimmed = rawType.Trim();
+            if (VisualTypeLabels.TryGetValue(trimmed, out var friendly))
+                return friendly;
+
+            // Humanize unknown/custom camelCase visual types (e.g. "customGridChart" -> "Custom Grid Chart")
+            var sb = new StringBuilder(trimmed.Length + 6);
+            for (var i = 0; i < trimmed.Length; i++)
+            {
+                var c = trimmed[i];
+                if (c == '_' || c == '-')
+                {
+                    if (sb.Length > 0 && sb[sb.Length - 1] != ' ') sb.Append(' ');
+                    continue;
+                }
+                if (i == 0)
+                {
+                    sb.Append(char.ToUpperInvariant(c));
+                }
+                else if (char.IsUpper(c) && sb.Length > 0 && sb[sb.Length - 1] != ' ' && !char.IsUpper(trimmed[i - 1]))
+                {
+                    sb.Append(' ');
+                    sb.Append(c);
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+            return sb.ToString();
+        }
 
         public static List<ReportObjectReference> ParsePbixBytes(
             byte[] pbixBytes,
@@ -134,6 +225,9 @@ namespace TabularEditor.UI.ModelOverview
 
             try
             {
+                var validParts = new List<(string NormalizedPath, JToken Root)>();
+                var pageNamesById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
                 foreach (var part in parts)
                 {
                     if (part == null || string.IsNullOrWhiteSpace(part.Path) || string.IsNullOrWhiteSpace(part.PayloadBase64))
@@ -152,8 +246,69 @@ namespace TabularEditor.UI.ModelOverview
                         continue;
 
                     var root = JToken.Parse(json);
+                    var normPath = part.Path.Replace('\\', '/').TrimStart('/');
+                    validParts.Add((normPath, root));
+
+                    if (normPath.StartsWith("definition/pages/", StringComparison.OrdinalIgnoreCase) &&
+                        normPath.EndsWith("/page.json", StringComparison.OrdinalIgnoreCase) &&
+                        root is JObject pageObj)
+                    {
+                        var pageId = ExtractPbirPageId(normPath);
+                        var displayName = pageObj["displayName"]?.Value<string>() ?? pageObj["name"]?.Value<string>() ?? pageId;
+                        if (!string.IsNullOrWhiteSpace(pageId) && !string.IsNullOrWhiteSpace(displayName))
+                            pageNamesById[pageId] = displayName;
+                    }
+                }
+
+                foreach (var (normPath, root) in validParts)
+                {
                     var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    WalkToken(root, aliases, reportName, workspaceName, refs, seen);
+
+                    if (string.Equals(normPath, "report.json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        WalkLayoutRoot(root, aliases, reportName, workspaceName, refs, seen);
+                    }
+                    else if (normPath.StartsWith("definition/pages/", StringComparison.OrdinalIgnoreCase) &&
+                             normPath.EndsWith("/visual.json", StringComparison.OrdinalIgnoreCase) &&
+                             root is JObject visualRoot)
+                    {
+                        var pageId = ExtractPbirPageId(normPath);
+                        var pageName = (!string.IsNullOrWhiteSpace(pageId) && pageNamesById.TryGetValue(pageId, out var mapped))
+                            ? mapped
+                            : (string.IsNullOrWhiteSpace(pageId) ? "Page" : pageId);
+                        var rawVisualType = visualRoot["visual"]?["visualType"]?.Value<string>();
+                        var visualType = FormatVisualType(rawVisualType);
+
+                        foreach (var prop in visualRoot.Properties())
+                        {
+                            var ctx = string.Equals(prop.Name, "filterConfig", StringComparison.OrdinalIgnoreCase)
+                                ? "Visual Filter"
+                                : "Visual";
+                            WalkToken(prop.Value, aliases, reportName, workspaceName, pageName, visualType, ctx, refs, seen);
+                        }
+                    }
+                    else if (normPath.StartsWith("definition/pages/", StringComparison.OrdinalIgnoreCase) &&
+                             normPath.EndsWith("/page.json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var pageId = ExtractPbirPageId(normPath);
+                        var pageName = (!string.IsNullOrWhiteSpace(pageId) && pageNamesById.TryGetValue(pageId, out var mapped))
+                            ? mapped
+                            : (string.IsNullOrWhiteSpace(pageId) ? "Page" : pageId);
+                        WalkToken(root, aliases, reportName, workspaceName, pageName, "—", "Page Filter", refs, seen);
+                    }
+                    else if (string.Equals(normPath, "definition/reportExtensions.json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        WalkToken(root, aliases, reportName, workspaceName, "Report-level", "—", "Report Measure", refs, seen);
+                    }
+                    else if (normPath.StartsWith("definition/bookmarks/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        WalkToken(root, aliases, reportName, workspaceName, "Report-level", "—", "Bookmark", refs, seen);
+                    }
+                    else
+                    {
+                        WalkToken(root, aliases, reportName, workspaceName, "Report-level", "—", "Report Filter", refs, seen);
+                    }
+
                     parsedPartCount++;
                 }
 
@@ -195,6 +350,13 @@ namespace TabularEditor.UI.ModelOverview
             return false;
         }
 
+        private static string ExtractPbirPageId(string normalizedPath)
+        {
+            // definition/pages/<pageId>/page.json or definition/pages/<pageId>/visuals/<visualId>/visual.json
+            var segments = (normalizedPath ?? string.Empty).Split('/');
+            return segments.Length >= 3 ? segments[2] : string.Empty;
+        }
+
         public static List<ReportObjectReference> ParseLayoutJson(string layoutJson, string reportName, string workspaceName)
         {
             var refs = new List<ReportObjectReference>();
@@ -205,8 +367,125 @@ namespace TabularEditor.UI.ModelOverview
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-            WalkToken(root, aliases, reportName, workspaceName, refs, seen);
+            WalkLayoutRoot(root, aliases, reportName, workspaceName, refs, seen);
             return refs;
+        }
+
+        private static void WalkLayoutRoot(
+            JToken root,
+            Dictionary<string, string> aliases,
+            string reportName,
+            string workspaceName,
+            List<ReportObjectReference> refs,
+            HashSet<string> seen)
+        {
+            if (!(root is JObject rootObj))
+            {
+                WalkToken(root, aliases, reportName, workspaceName, "Report-level", "—", "Report", refs, seen);
+                return;
+            }
+
+            foreach (var prop in rootObj.Properties())
+            {
+                if (string.Equals(prop.Name, "sections", StringComparison.OrdinalIgnoreCase) && prop.Value is JArray sections)
+                {
+                    foreach (var sec in sections.OfType<JObject>())
+                    {
+                        var pageName = sec["displayName"]?.Value<string>() ?? sec["name"]?.Value<string>() ?? "Page";
+                        foreach (var secProp in sec.Properties())
+                        {
+                            if (string.Equals(secProp.Name, "visualContainers", StringComparison.OrdinalIgnoreCase) &&
+                                secProp.Value is JArray containers)
+                            {
+                                foreach (var vc in containers.OfType<JObject>())
+                                {
+                                    var visualType = ExtractLegacyVisualType(vc);
+                                    foreach (var vcProp in vc.Properties())
+                                    {
+                                        var ctx = string.Equals(vcProp.Name, "filters", StringComparison.OrdinalIgnoreCase)
+                                            ? "Visual Filter"
+                                            : "Visual";
+                                        WalkPropertyValue(vcProp.Name, vcProp.Value, aliases, reportName, workspaceName, pageName, visualType, ctx, refs, seen);
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                var ctx = string.Equals(secProp.Name, "filters", StringComparison.OrdinalIgnoreCase)
+                                    ? "Page Filter"
+                                    : "Page";
+                                WalkPropertyValue(secProp.Name, secProp.Value, aliases, reportName, workspaceName, pageName, "—", ctx, refs, seen);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    var ctx = string.Equals(prop.Name, "filters", StringComparison.OrdinalIgnoreCase)
+                        ? "Report Filter"
+                        : "Report";
+                    WalkPropertyValue(prop.Name, prop.Value, aliases, reportName, workspaceName, "Report-level", "—", ctx, refs, seen);
+                }
+            }
+        }
+
+        private static string ExtractLegacyVisualType(JObject visualContainer)
+        {
+            try
+            {
+                var configTok = visualContainer["config"];
+                JObject configObj = configTok as JObject;
+                if (configObj == null && configTok?.Type == JTokenType.String)
+                {
+                    var s = configTok.Value<string>();
+                    if (!string.IsNullOrWhiteSpace(s) && s.TrimStart().StartsWith("{"))
+                        configObj = JObject.Parse(s);
+                }
+
+                var rawType = configObj?["singleVisual"]?["visualType"]?.Value<string>()
+                    ?? configObj?["singleVisualGroup"]?["displayName"]?.Value<string>();
+                return FormatVisualType(rawType);
+            }
+            catch
+            {
+                return "—";
+            }
+        }
+
+        private static void WalkPropertyValue(
+            string propName,
+            JToken propValue,
+            Dictionary<string, string> aliases,
+            string reportName,
+            string workspaceName,
+            string pageName,
+            string visualType,
+            string context,
+            List<ReportObjectReference> refs,
+            HashSet<string> seen)
+        {
+            if (EmbeddedJsonProperties.Contains(propName) && propValue?.Type == JTokenType.String)
+            {
+                var embedded = propValue.Value<string>();
+                if (!string.IsNullOrWhiteSpace(embedded))
+                {
+                    var trimmed = embedded.TrimStart();
+                    if (trimmed.StartsWith("{") || trimmed.StartsWith("["))
+                    {
+                        try
+                        {
+                            var parsed = JToken.Parse(embedded);
+                            WalkToken(parsed, aliases, reportName, workspaceName, pageName, visualType, context, refs, seen);
+                            return;
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+            }
+
+            WalkToken(propValue, aliases, reportName, workspaceName, pageName, visualType, context, refs, seen);
         }
 
         private static void WalkToken(
@@ -214,6 +493,9 @@ namespace TabularEditor.UI.ModelOverview
             Dictionary<string, string> parentAliases,
             string reportName,
             string workspaceName,
+            string pageName,
+            string visualType,
+            string context,
             List<ReportObjectReference> refs,
             HashSet<string> seen)
         {
@@ -240,7 +522,7 @@ namespace TabularEditor.UI.ModelOverview
                 {
                     var entity = ResolveEntity(colObj["Expression"], aliases);
                     var prop = colObj["Property"]?.Value<string>();
-                    AddRef(refs, seen, reportName, workspaceName, false, entity, prop, ReportReferenceKind.Column);
+                    AddRef(refs, seen, reportName, workspaceName, false, entity, prop, ReportReferenceKind.Column, pageName, visualType, context);
                 }
 
                 // 2. Measure reference
@@ -248,7 +530,7 @@ namespace TabularEditor.UI.ModelOverview
                 {
                     var entity = ResolveEntity(measObj["Expression"], aliases);
                     var prop = measObj["Property"]?.Value<string>();
-                    AddRef(refs, seen, reportName, workspaceName, false, entity, prop, ReportReferenceKind.Measure);
+                    AddRef(refs, seen, reportName, workspaceName, false, entity, prop, ReportReferenceKind.Measure, pageName, visualType, context);
                 }
 
                 // 3. Hierarchy / HierarchyLevel reference
@@ -256,7 +538,7 @@ namespace TabularEditor.UI.ModelOverview
                 {
                     var entity = ResolveEntity(hierObj["Expression"], aliases);
                     var hierName = hierObj["Hierarchy"]?.Value<string>();
-                    AddRef(refs, seen, reportName, workspaceName, false, entity, hierName, ReportReferenceKind.Hierarchy);
+                    AddRef(refs, seen, reportName, workspaceName, false, entity, hierName, ReportReferenceKind.Hierarchy, pageName, visualType, context);
                 }
 
                 // 4. Report-level measures & calculated extensions in config.modelExtensions (PBIR-Legacy)
@@ -276,40 +558,21 @@ namespace TabularEditor.UI.ModelOverview
                 {
                     var visCalcExpr = visCalcObj["Expression"]?.Value<string>();
                     if (!string.IsNullOrWhiteSpace(visCalcExpr))
-                        DaxMdxReferenceExtractor.Extract(visCalcExpr, reportName, workspaceName, isPaginated: false, refs, seen);
+                        DaxMdxReferenceExtractor.Extract(visCalcExpr, reportName, workspaceName, isPaginated: false, refs, seen, pageName, visualType, "Visual Calculation");
                 }
 
                 foreach (var prop in obj.Properties())
                 {
-                    if (EmbeddedJsonProperties.Contains(prop.Name) && prop.Value.Type == JTokenType.String)
-                    {
-                        var embedded = prop.Value.Value<string>();
-                        if (!string.IsNullOrWhiteSpace(embedded))
-                        {
-                            var trimmed = embedded.TrimStart();
-                            if (trimmed.StartsWith("{") || trimmed.StartsWith("["))
-                            {
-                                try
-                                {
-                                    var parsed = JToken.Parse(embedded);
-                                    WalkToken(parsed, aliases, reportName, workspaceName, refs, seen);
-                                    continue;
-                                }
-                                catch
-                                {
-                                    // Ignore malformed embedded JSON fragments
-                                }
-                            }
-                        }
-                    }
-
-                    WalkToken(prop.Value, aliases, reportName, workspaceName, refs, seen);
+                    var childCtx = string.Equals(prop.Name, "bookmarks", StringComparison.OrdinalIgnoreCase)
+                        ? "Bookmark"
+                        : context;
+                    WalkPropertyValue(prop.Name, prop.Value, aliases, reportName, workspaceName, pageName, visualType, childCtx, refs, seen);
                 }
             }
             else if (token is JArray arr)
             {
                 foreach (var item in arr)
-                    WalkToken(item, parentAliases, reportName, workspaceName, refs, seen);
+                    WalkToken(item, parentAliases, reportName, workspaceName, pageName, visualType, context, refs, seen);
             }
         }
 
@@ -342,7 +605,7 @@ namespace TabularEditor.UI.ModelOverview
                     {
                         var expr = m["expression"]?.Value<string>();
                         if (!string.IsNullOrWhiteSpace(expr))
-                            DaxMdxReferenceExtractor.Extract(expr, reportName, workspaceName, isPaginated: false, refs, seen);
+                            DaxMdxReferenceExtractor.Extract(expr, reportName, workspaceName, isPaginated: false, refs, seen, "Report-level", "—", "Report Measure");
                     }
                 }
             }
@@ -372,14 +635,17 @@ namespace TabularEditor.UI.ModelOverview
             bool isPaginated,
             string tableName,
             string objectName,
-            ReportReferenceKind kind)
+            ReportReferenceKind kind,
+            string pageName = null,
+            string visualType = null,
+            string context = null)
         {
             if (string.IsNullOrWhiteSpace(tableName) && string.IsNullOrWhiteSpace(objectName))
                 return;
 
-            var key = $"{kind}|{tableName ?? ""}|{objectName ?? ""}";
+            var key = $"{kind}|{tableName ?? ""}|{objectName ?? ""}|{pageName ?? ""}|{visualType ?? ""}|{context ?? ""}";
             if (seen.Add(key))
-                refs.Add(new ReportObjectReference(reportName, workspaceName, isPaginated, tableName, objectName, kind));
+                refs.Add(new ReportObjectReference(reportName, workspaceName, isPaginated, tableName, objectName, kind, pageName, visualType, context));
         }
     }
 
@@ -427,7 +693,7 @@ namespace TabularEditor.UI.ModelOverview
             {
                 var query = cmd.Value;
                 if (!string.IsNullOrWhiteSpace(query))
-                    DaxMdxReferenceExtractor.Extract(query, reportName, workspaceName, isPaginated: true, refs, seen);
+                    DaxMdxReferenceExtractor.Extract(query, reportName, workspaceName, isPaginated: true, refs, seen, "Paginated Report", "RDL Dataset", "Paginated Dataset");
             }
 
             return refs;
@@ -446,7 +712,10 @@ namespace TabularEditor.UI.ModelOverview
             string workspaceName,
             bool isPaginated,
             List<ReportObjectReference> refs,
-            HashSet<string> seen)
+            HashSet<string> seen,
+            string pageName = null,
+            string visualType = null,
+            string context = null)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
             var len = text.Length;
@@ -500,11 +769,11 @@ namespace TabularEditor.UI.ModelOverview
                     {
                         var member = ReadBracketed(text, ref i);
                         if (!string.IsNullOrWhiteSpace(tableName) && !string.IsNullOrWhiteSpace(member))
-                            PbixLayoutParser.AddRef(refs, seen, reportName, workspaceName, isPaginated, tableName, member, ReportReferenceKind.AnyMember);
+                            PbixLayoutParser.AddRef(refs, seen, reportName, workspaceName, isPaginated, tableName, member, ReportReferenceKind.AnyMember, pageName, visualType, context);
                     }
                     else if (!string.IsNullOrWhiteSpace(tableName))
                     {
-                        PbixLayoutParser.AddRef(refs, seen, reportName, workspaceName, isPaginated, tableName, string.Empty, ReportReferenceKind.Table);
+                        PbixLayoutParser.AddRef(refs, seen, reportName, workspaceName, isPaginated, tableName, string.Empty, ReportReferenceKind.Table, pageName, visualType, context);
                     }
                     continue;
                 }
@@ -526,18 +795,18 @@ namespace TabularEditor.UI.ModelOverview
                             var second = ReadBracketed(text, ref i);
                             if (string.Equals(first, "Measures", StringComparison.OrdinalIgnoreCase))
                             {
-                                PbixLayoutParser.AddRef(refs, seen, reportName, workspaceName, isPaginated, string.Empty, second, ReportReferenceKind.Measure);
+                                PbixLayoutParser.AddRef(refs, seen, reportName, workspaceName, isPaginated, string.Empty, second, ReportReferenceKind.Measure, pageName, visualType, context);
                             }
                             else
                             {
-                                PbixLayoutParser.AddRef(refs, seen, reportName, workspaceName, isPaginated, first, second, ReportReferenceKind.AnyMember);
+                                PbixLayoutParser.AddRef(refs, seen, reportName, workspaceName, isPaginated, first, second, ReportReferenceKind.AnyMember, pageName, visualType, context);
                             }
                             continue;
                         }
                     }
 
                     i = saved;
-                    PbixLayoutParser.AddRef(refs, seen, reportName, workspaceName, isPaginated, string.Empty, first, ReportReferenceKind.Measure);
+                    PbixLayoutParser.AddRef(refs, seen, reportName, workspaceName, isPaginated, string.Empty, first, ReportReferenceKind.Measure, pageName, visualType, context);
                     continue;
                 }
 
@@ -555,7 +824,7 @@ namespace TabularEditor.UI.ModelOverview
                     {
                         var member = ReadBracketed(text, ref i);
                         if (!string.IsNullOrWhiteSpace(member))
-                            PbixLayoutParser.AddRef(refs, seen, reportName, workspaceName, isPaginated, ident, member, ReportReferenceKind.AnyMember);
+                            PbixLayoutParser.AddRef(refs, seen, reportName, workspaceName, isPaginated, ident, member, ReportReferenceKind.AnyMember, pageName, visualType, context);
                     }
                     else
                     {

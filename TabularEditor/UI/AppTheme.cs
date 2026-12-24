@@ -799,6 +799,16 @@ namespace TabularEditor.UI
             DrawDarkBackground = drawDarkBackground;
         }
 
+        internal void UseSubTabStyle()
+        {
+            editorTabStyle = true;
+            AllowTabReordering = false;
+            var scale = DeviceDpi / 96.0;
+            ItemSize = new Size(0, (int)Math.Round(32 * scale));
+            Padding = new Point((int)Math.Round(14 * scale), (int)Math.Round(5 * scale));
+            DrawDarkBackground = drawDarkBackground;
+        }
+
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr FindWindowEx(IntPtr parentHandle, IntPtr childAfter, string className, string windowTitle);
 

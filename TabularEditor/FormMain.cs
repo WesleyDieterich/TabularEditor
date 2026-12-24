@@ -9,6 +9,7 @@ using TabularEditor.UI.Actions;
 using TabularEditor.UI.Lineage;
 using TabularEditor.UI.ModelDiagram;
 using TabularEditor.UI.ModelOverview;
+using TabularEditor.UI.ObjectCompare;
 using TabularEditor.UI.VersionControl;
 using TabularEditor.UI.Dialogs;
 using TabularEditor.UIServices;
@@ -40,8 +41,16 @@ namespace TabularEditor
         private readonly TabPage pgRefreshHistory;
         private readonly ModelOverviewView modelOverview;
         private readonly TabPage pgModelOverview;
+        private readonly ObjectCompareView objectCompare;
+        private readonly TabPage pgObjectCompare;
         private readonly VersionControlView versionControlView;
         private readonly TabPage pgVersionControl;
+        private readonly ThemedTabControl subTabsQueriesData;
+        private readonly TabPage pgGroupQueriesData;
+        private readonly ThemedTabControl subTabsModel;
+        private readonly TabPage pgGroupModel;
+        private readonly ThemedTabControl subTabsFabric;
+        private readonly TabPage pgGroupFabric;
         private readonly WorkspaceTabManager workspaceTabs;
         private readonly PowerBiWorkspaceService powerBiService;
         private readonly PowerBiBrowserPanel powerBiBrowser;
@@ -95,70 +104,78 @@ namespace TabularEditor
             daxQueryTabs = new DaxQueryTabs(() => UI.Handler);
             pgDaxScript = new TabPage("DAX Query");
             pgDaxScript.Controls.Add(daxQueryTabs);
-            tabCodeEditors.TabPages.Add(pgDaxScript);
             pivotView = new PivotView(() => UI.Handler);
             pgPivot = new TabPage("Pivot Table");
             pgPivot.Controls.Add(pivotView);
-            tabCodeEditors.TabPages.Add(pgPivot);
             modelDiagram = new DiagramView(() => UI.Handler);
             pgModelDiagram = new TabPage("Model Diagram");
             pgModelDiagram.Controls.Add(modelDiagram);
-            tabCodeEditors.TabPages.Add(pgModelDiagram);
             lineageView = new LineageView(() => UI.Handler);
             pgLineage = new TabPage("Object Lineage");
             pgLineage.Controls.Add(lineageView);
-            tabCodeEditors.TabPages.Add(pgLineage);
             exploreDataTabs = new DaxQueryTabs(() => UI.Handler, previewOnly: true);
             pgExploreData = new TabPage("Explore Data");
             pgExploreData.Controls.Add(exploreDataTabs);
-            tabCodeEditors.TabPages.Add(pgExploreData);
             refreshHistory = new RefreshHistory(powerBiService, () => UI.Handler);
             pgRefreshHistory = new TabPage("Refresh History");
             pgRefreshHistory.Controls.Add(refreshHistory);
-            tabCodeEditors.TabPages.Add(pgRefreshHistory);
             modelOverview = new ModelOverviewView(powerBiService, () => UI.Handler);
-            pgModelOverview = new TabPage("Report Usage (preview)");
+            pgModelOverview = new TabPage("Report Usage");
             pgModelOverview.Controls.Add(modelOverview);
-            tabCodeEditors.TabPages.Add(pgModelOverview);
+            objectCompare = new ObjectCompareView(powerBiService);
+            pgObjectCompare = new TabPage("Object Compare");
+            pgObjectCompare.Controls.Add(objectCompare);
             versionControlView = new VersionControlView(UI.VersionHistory, () => UI.Handler);
-            pgVersionControl = new TabPage("Version Control (preview)");
+            pgVersionControl = new TabPage("Version Control");
             pgVersionControl.Controls.Add(versionControlView);
-            tabCodeEditors.TabPages.Add(pgVersionControl);
-            tabCodeEditors.SelectedIndexChanged += (sender, args) =>
-            {
-                ApplyPendingTabReset(tabCodeEditors.SelectedTab);
-                if (tabCodeEditors.SelectedTab == pgRefreshHistory)
-                    refreshHistory.OnTabActivated();
-                else if (tabCodeEditors.SelectedTab == pgModelOverview)
-                    modelOverview.OnTabActivated();
-            };
+
+            // Group 1: Queries & Data (DAX Query, Explore Data, Pivot Table, C# Script)
+            tabCodeEditors.TabPages.Remove(pgCSharpScript);
+            subTabsQueriesData = CreateSubTabControl();
+            subTabsQueriesData.TabPages.Add(pgDaxScript);
+            subTabsQueriesData.TabPages.Add(pgExploreData);
+            subTabsQueriesData.TabPages.Add(pgPivot);
+            if (!Policies.Instance.DisableCSharpScripts)
+                subTabsQueriesData.TabPages.Add(pgCSharpScript);
+            pgGroupQueriesData = new TabPage("Queries & Data");
+            pgGroupQueriesData.Controls.Add(subTabsQueriesData);
+            tabCodeEditors.TabPages.Add(pgGroupQueriesData);
+
+            // Group 2: Model (Model Diagram, Object Lineage)
+            subTabsModel = CreateSubTabControl();
+            subTabsModel.TabPages.Add(pgModelDiagram);
+            subTabsModel.TabPages.Add(pgLineage);
+            pgGroupModel = new TabPage("Model");
+            pgGroupModel.Controls.Add(subTabsModel);
+            tabCodeEditors.TabPages.Add(pgGroupModel);
+
+            // Group 3: Fabric & Governance (Object Compare, Report Usage, Refresh History, Version Control)
+            subTabsFabric = CreateSubTabControl();
+            subTabsFabric.TabPages.Add(pgObjectCompare);
+            subTabsFabric.TabPages.Add(pgModelOverview);
+            subTabsFabric.TabPages.Add(pgRefreshHistory);
+            subTabsFabric.TabPages.Add(pgVersionControl);
+            pgGroupFabric = new TabPage("Fabric & Governance");
+            pgGroupFabric.Controls.Add(subTabsFabric);
+            tabCodeEditors.TabPages.Add(pgGroupFabric);
+
+            tabCodeEditors.SelectedIndexChanged += (sender, args) => OnActiveWorkspaceTabChanged();
+            subTabsQueriesData.SelectedIndexChanged += (sender, args) => OnActiveWorkspaceTabChanged();
+            subTabsModel.SelectedIndexChanged += (sender, args) => OnActiveWorkspaceTabChanged();
+            subTabsFabric.SelectedIndexChanged += (sender, args) => OnActiveWorkspaceTabChanged();
+
             UI.ModelLoaded += (sender, args) => OnModelLoadedResetTabs();
             UI.ModelLoaded += (sender, args) => SyncRefreshHistoryModel();
             var workspaceTabControl = (ThemedTabControl)tabCodeEditors;
             workspaceTabControl.UseEditorTabStyle();
-            var otherTabs = new List<(string Id, TabPage Page)>
-            {
-                ("DaxQuery", pgDaxScript),
-                ("ExploreData", pgExploreData),
-                ("ModelDiagram", pgModelDiagram),
-                ("ModelOverview", pgModelOverview),
-                ("VersionControl", pgVersionControl),
-                ("Lineage", pgLineage),
-                ("PivotTable", pgPivot),
-                ("RefreshHistory", pgRefreshHistory)
-            };
-            if (!Policies.Instance.DisableCSharpScripts)
-                otherTabs.Add(("CSharpScript", pgCSharpScript));
-            else
-                tabCodeEditors.TabPages.Remove(pgCSharpScript);
-
-            otherTabs.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Page.Text, b.Page.Text));
 
             var tabDefinitions = new List<(string Id, TabPage Page)>
             {
-                ("ExpressionEditor", pgExpressionEditor)
+                ("ExpressionEditor", pgExpressionEditor),
+                ("QueriesAndData", pgGroupQueriesData),
+                ("ModelGroup", pgGroupModel),
+                ("FabricAndGovernance", pgGroupFabric)
             };
-            tabDefinitions.AddRange(otherTabs);
             workspaceTabs = new WorkspaceTabManager(
                 workspaceTabControl,
                 tabDefinitions,
@@ -279,6 +296,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             exploreDataTabs.ApplyTheme();
             refreshHistory.ApplyTheme();
             modelOverview.ApplyTheme();
+            objectCompare.ApplyTheme();
             versionControlView.ApplyTheme();
             workspaceTabs.ApplyTheme();
             powerBiBrowser?.ApplyTheme();
@@ -481,7 +499,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             pendingModelResetTabs.Add(pgExploreData);
 
             // Reset only the currently active tab right away; defer inactive tabs until activated.
-            ApplyPendingTabReset(tabCodeEditors.SelectedTab);
+            ApplyPendingTabReset(GetActiveWorkspaceTab());
         }
 
         internal void NotifyModelRefreshed()
@@ -489,9 +507,61 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             pendingModelResetTabs.Add(pgPivot);
             pendingModelResetTabs.Add(pgModelDiagram);
             pendingModelResetTabs.Add(pgLineage);
-            ApplyPendingTabReset(tabCodeEditors.SelectedTab);
-            if (tabCodeEditors.SelectedTab == pgModelOverview)
+            ApplyPendingTabReset(GetActiveWorkspaceTab());
+            if (GetActiveWorkspaceTab() == pgModelOverview)
                 modelOverview.OnTabActivated();
+        }
+
+        private static ThemedTabControl CreateSubTabControl()
+        {
+            var tabs = new ThemedTabControl { Dock = DockStyle.Fill };
+            tabs.UseSubTabStyle();
+            return tabs;
+        }
+
+        private TabPage GetActiveWorkspaceTab()
+        {
+            var top = tabCodeEditors.SelectedTab;
+            if (top == pgGroupQueriesData) return subTabsQueriesData.SelectedTab;
+            if (top == pgGroupModel) return subTabsModel.SelectedTab;
+            if (top == pgGroupFabric) return subTabsFabric.SelectedTab;
+            return top;
+        }
+
+        private void SelectWorkspaceTab(TabPage page)
+        {
+            if (page == null) return;
+            if (subTabsQueriesData.TabPages.Contains(page))
+            {
+                workspaceTabs.EnsureVisibleAndSelect(pgGroupQueriesData);
+                subTabsQueriesData.SelectedTab = page;
+            }
+            else if (subTabsModel.TabPages.Contains(page))
+            {
+                workspaceTabs.EnsureVisibleAndSelect(pgGroupModel);
+                subTabsModel.SelectedTab = page;
+            }
+            else if (subTabsFabric.TabPages.Contains(page))
+            {
+                workspaceTabs.EnsureVisibleAndSelect(pgGroupFabric);
+                subTabsFabric.SelectedTab = page;
+            }
+            else
+            {
+                workspaceTabs.EnsureVisibleAndSelect(page);
+            }
+        }
+
+        private void OnActiveWorkspaceTabChanged()
+        {
+            var active = GetActiveWorkspaceTab();
+            ApplyPendingTabReset(active);
+            if (active == pgRefreshHistory)
+                refreshHistory.OnTabActivated();
+            else if (active == pgModelOverview)
+                modelOverview.OnTabActivated();
+            else if (active == pgObjectCompare)
+                objectCompare.OnTabActivated();
         }
 
         private void ApplyPendingTabReset(TabPage tab)
@@ -845,14 +915,17 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                     : $"Sign out ({powerBiService.Username})";
             }
 
-            refreshHistory?.OnPowerBiAuthChanged(tabCodeEditors.SelectedTab == pgRefreshHistory);
-            modelOverview?.OnPowerBiAuthChanged(tabCodeEditors.SelectedTab == pgModelOverview);
+            var activeTab = GetActiveWorkspaceTab();
+            refreshHistory?.OnPowerBiAuthChanged(activeTab == pgRefreshHistory);
+            modelOverview?.OnPowerBiAuthChanged(activeTab == pgModelOverview);
+            objectCompare?.OnPowerBiAuthChanged(activeTab == pgObjectCompare);
         }
 
         private void SyncRefreshHistoryModel()
         {
-            var loadRefreshNow = tabCodeEditors.SelectedTab == pgRefreshHistory;
-            var loadOverviewNow = tabCodeEditors.SelectedTab == pgModelOverview;
+            var activeTab = GetActiveWorkspaceTab();
+            var loadRefreshNow = activeTab == pgRefreshHistory;
+            var loadOverviewNow = activeTab == pgModelOverview;
             if (pendingPowerBiModel.HasValue &&
                 UI.Handler?.IsConnected == true &&
                 string.Equals(UI.Handler.Database?.Name, pendingPowerBiModel.Value.Model.Name, StringComparison.OrdinalIgnoreCase))
@@ -867,18 +940,23 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                     pendingPowerBiModel.Value.Model,
                     UI.Handler,
                     loadOverviewNow);
+                objectCompare.SetCurrentModelContext(
+                    pendingPowerBiModel.Value.Workspace,
+                    pendingPowerBiModel.Value.Model);
             }
             else if (UI.Handler?.Model != null)
             {
                 powerBiBrowser?.ClearSelectedModel();
                 refreshHistory.SetModelContextFromHandler(UI.Handler, loadRefreshNow);
                 modelOverview.SetModelContextFromHandler(UI.Handler, loadOverviewNow);
+                objectCompare.SetCurrentModelContextFromHandler(UI.Handler);
             }
             else
             {
                 powerBiBrowser?.ClearSelectedModel();
                 refreshHistory.ClearModelContext();
                 modelOverview.ClearModelContext();
+                objectCompare.SetCurrentModelContext(null, null);
             }
         }
 
@@ -917,19 +995,19 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             }
         }
 
-        internal void SelectExpressionEditorTab() => workspaceTabs.EnsureVisibleAndSelect(pgExpressionEditor);
+        internal void SelectExpressionEditorTab() => SelectWorkspaceTab(pgExpressionEditor);
 
         internal void ShowLineage(ITabularNamedObject target)
         {
             if (target == null || target.IsRemoved) return;
-            workspaceTabs.EnsureVisibleAndSelect(pgLineage);
+            SelectWorkspaceTab(pgLineage);
             lineageView.ShowLineage(target);
         }
 
         internal void ShowTableInModelDiagram(Table table)
         {
             if (table == null || table.IsRemoved) return;
-            workspaceTabs.EnsureVisibleAndSelect(pgModelDiagram);
+            SelectWorkspaceTab(pgModelDiagram);
             ApplyPendingTabReset(pgModelDiagram);
             modelDiagram.OpenLayoutForTable(table);
         }
@@ -937,21 +1015,21 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
         internal void ShowRelationshipInModelDiagram(SingleColumnRelationship relationship)
         {
             if (relationship == null || relationship.IsRemoved) return;
-            workspaceTabs.EnsureVisibleAndSelect(pgModelDiagram);
+            SelectWorkspaceTab(pgModelDiagram);
             ApplyPendingTabReset(pgModelDiagram);
             modelDiagram.OpenLayoutForRelationship(relationship);
         }
 
         internal void DefineInDaxQuery(string definition)
         {
-            workspaceTabs.EnsureVisibleAndSelect(pgDaxScript);
+            SelectWorkspaceTab(pgDaxScript);
             daxQueryTabs.InsertDefinition(definition);
         }
 
         internal void PreviewTableData(Table table)
         {
             if (UI.Handler?.IsConnected != true || table.IsRemoved) return;
-            workspaceTabs.EnsureVisibleAndSelect(pgExploreData);
+            SelectWorkspaceTab(pgExploreData);
             _ = exploreDataTabs.OpenPreviewAsync(table);
         }
 
@@ -986,7 +1064,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
             }
 
             var tokenProvider = handler.AccessTokenProvider;
-            workspaceTabs.EnsureVisibleAndSelect(pgRefreshHistory);
+            SelectWorkspaceTab(pgRefreshHistory);
             _ = refreshHistory.RunAsync(model, targetNames, mode, origin, command,
                 () => TOMWrapper.Database.ExecuteRefresh(connection, command, tokenProvider));
         }
@@ -1659,30 +1737,32 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
         private void actFind_Execute(object sender, EventArgs e)
         {
-            if (tabCodeEditors.SelectedTab == pgDaxScript)
+            var active = GetActiveWorkspaceTab();
+            if (active == pgDaxScript)
             {
                 daxQueryEditor.Find();
                 return;
             }
-            if (tabCodeEditors.SelectedTab == pgExpressionEditor)
+            if (active == pgExpressionEditor)
                 txtExpression.ShowFindDialog();
-            else if (tabCodeEditors.SelectedTab == pgCSharpScript)
+            else if (active == pgCSharpScript)
                 txtAdvanced.ShowFindDialog();
         }
 
         private void actReplace_Execute(object sender, EventArgs e)
         {
-            if (tabCodeEditors.SelectedTab == pgDaxScript)
+            var active = GetActiveWorkspaceTab();
+            if (active == pgDaxScript)
             {
                 daxQueryEditor.Replace();
                 return;
             }
-            if (tabCodeEditors.SelectedTab == pgExpressionEditor)
+            if (active == pgExpressionEditor)
             {
                 UI.ExpressionEditor_BeginEdit();
                 txtExpression.ShowReplaceDialog();
             }
-            else if (tabCodeEditors.SelectedTab == pgCSharpScript)
+            else if (active == pgCSharpScript)
             {
                 txtAdvanced.ShowReplaceDialog();
             }
@@ -1903,7 +1983,7 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
         {
             if (Policies.Instance.DisableCSharpScripts)
             {
-                tabCodeEditors.TabPages.Remove(pgCSharpScript);
+                subTabsQueriesData.TabPages.Remove(pgCSharpScript);
             }
             if (Policies.Instance.DisableMacros)
             {
@@ -2138,9 +2218,10 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
 
             if (keyData == (Keys.Control | Keys.W))
             {
-                if (tabCodeEditors.SelectedTab == pgExpressionEditor) UI.CloseActiveExpressionTab();
-                else if (tabCodeEditors.SelectedTab == pgDaxScript) daxQueryTabs.CloseActiveTab();
-                else if (pgExploreData != null && tabCodeEditors.SelectedTab == pgExploreData) exploreDataTabs.CloseActiveTab();
+                var active = GetActiveWorkspaceTab();
+                if (active == pgExpressionEditor) UI.CloseActiveExpressionTab();
+                else if (active == pgDaxScript) daxQueryTabs.CloseActiveTab();
+                else if (pgExploreData != null && active == pgExploreData) exploreDataTabs.CloseActiveTab();
                 else return base.ProcessCmdKey(ref msg, keyData);
                 return true;
             }
@@ -2157,18 +2238,18 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
                     return true;
             }
 
-            if (keyData == Keys.F5 && tabCodeEditors.SelectedTab == pgDaxScript)
+            if (keyData == Keys.F5 && GetActiveWorkspaceTab() == pgDaxScript)
             {
                 _ = daxQueryEditor.ExecuteAsync();
                 return true;
             }
-            if (keyData == Keys.F6 && tabCodeEditors.SelectedTab == pgDaxScript)
+            if (keyData == Keys.F6 && GetActiveWorkspaceTab() == pgDaxScript)
             {
                 daxQueryEditor?.FormatDax();
                 return true;
             }
 
-            if (keyData == Keys.F5 && tabCodeEditors.SelectedTab == pgPivot)
+            if (keyData == Keys.F5 && GetActiveWorkspaceTab() == pgPivot)
             {
                 _ = pivotView.ExecuteAsync();
                 return true;
@@ -2211,13 +2292,14 @@ Selected.Hierarchies.ForEach(item => item.TranslatedDisplayFolders.SetAll(item.D
         {
             if (tabCodeEditors.ContainsFocus)
             {
-                if (tabCodeEditors.SelectedTab == pgCSharpScript && txtAdvanced.Enabled)
+                var active = GetActiveWorkspaceTab();
+                if (active == pgCSharpScript && txtAdvanced.Enabled)
                 {
                     btnSaveScript_Click(this, EventArgs.Empty);
                     return;
                 }
                 // Apply the active expression draft first, then fall through to the model save.
-                if (tabCodeEditors.SelectedTab == pgExpressionEditor && UI.ExpressionEditor_Current != null
+                if (active == pgExpressionEditor && UI.ExpressionEditor_Current != null
                     && !UI.ExpressionEditor_AcceptEdit())
                     return;
             }

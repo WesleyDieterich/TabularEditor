@@ -97,8 +97,42 @@ namespace TabularEditor.UI.ModelOverview
         private readonly ModernButton btnClearSelection = new ModernButton("Clear", primary: false) { Enabled = false };
         private readonly ModernButton btnHideSelected = new ModernButton("Hide Selected (0)", primary: false) { Enabled = false };
         private readonly ModernButton btnDeleteSelected = new ModernButton("Delete Selected (0)", primary: false) { Enabled = false };
-        private readonly ModernButton btnGoToObject = new ModernButton("Go to Object", primary: false) { Enabled = false };
-        private readonly ModernButton btnObjectLineage = new ModernButton("Object Lineage", primary: false) { Enabled = false };
+
+        private readonly SplitContainer usageSplit = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Vertical,
+            SplitterWidth = 6,
+            Size = new Size(900, 500),
+            Panel1MinSize = 160,
+            Panel2MinSize = 160,
+            Panel2Collapsed = false
+        };
+        private readonly Panel usageDetailsPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 0, 0, 0) };
+        private readonly Panel detailsHeaderCard = new Panel { Dock = DockStyle.Top, Height = 54, Padding = new Padding(12, 8, 12, 8) };
+        private readonly Label lblDetailsObjectName = new Label { AutoSize = true, UseMnemonic = false };
+        private readonly Label lblDetailsObjectKind = new Label { AutoSize = true, UseMnemonic = false };
+        private readonly Label lblDetailsBadge = new Label { AutoSize = true, TextAlign = ContentAlignment.MiddleCenter, Padding = new Padding(8, 3, 8, 3), UseMnemonic = false };
+        private readonly SplitContainer detailsInnerSplit = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            SplitterWidth = 6,
+            Size = new Size(400, 400),
+            Panel1MinSize = 80,
+            Panel2MinSize = 70
+        };
+        private readonly Label lblDetailsReportsHeader = new Label { Text = "Reports & Pages", Dock = DockStyle.Top, Height = 24, TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(0, 4, 0, 2) };
+        private readonly DataGridView detailsLocationsGrid = CreateReadOnlyGrid();
+        private readonly Label lblDetailsNoLocations = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Visible = false, Text = "Not directly referenced by any report visual or filter." };
+        private readonly Label lblDetailsReasonsHeader = new Label { Text = "Internal References (DAX & Relationships)", Dock = DockStyle.Top, Height = 24, TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(0, 4, 0, 2) };
+        private readonly DataGridView detailsReasonsGrid = CreateReadOnlyGrid();
+        private readonly Label lblDetailsNoReasons = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Visible = false, Text = "No internal DAX or relationship references." };
+        private bool usageSplitInitialized;
+        private bool detailsInnerSplitInitialized;
+        private Font detailsLocationsHeaderFont;
+        private Font detailsReasonsHeaderFont;
+        private Font detailsTitleFont;
 
         private readonly DataGridView usageGrid = CreateUsageGrid();
         private readonly HashSet<ITabularNamedObject> checkedUsageObjects = new HashSet<ITabularNamedObject>();
@@ -170,9 +204,9 @@ namespace TabularEditor.UI.ModelOverview
             pgReports.Controls.Add(lblReportsInfo);
 
             // Usage Analysis tab setup
-            cmbStatusFilter.SetItems(new[] { "All", "Unused", "Direct", "Indirect" }, 0);
+            cmbStatusFilter.SetItems(new[] { "All", "Unused", "Direct", "Indirect" }, 1);
             cmbStatusFilter.SelectedIndexChanged += (s, e) => PopulateUsageGrid();
-            cmbTypeFilter.SetItems(new[] { "All", "Table", "Column", "Measure" }, 0);
+            cmbTypeFilter.SetItems(new[] { "All", "Table", "Column", "Measure" }, 3);
             cmbTypeFilter.SelectedIndexChanged += (s, e) => PopulateUsageGrid();
             txtUsageSearch.TextChanged += (s, e) => PopulateUsageGrid();
             txtUsageSearch.KeyDown += (s, e) =>
@@ -195,14 +229,54 @@ namespace TabularEditor.UI.ModelOverview
             btnClearSelection.Click += (s, e) => SetAllVisibleChecked(false);
             btnHideSelected.Click += (s, e) => ExecuteUsageAction(isDelete: false);
             btnDeleteSelected.Click += (s, e) => ExecuteUsageAction(isDelete: true);
-            btnGoToObject.Click += (s, e) => NavigateToSelectedUsageObject();
-            btnObjectLineage.Click += (s, e) => OpenSelectedUsageObjectLineage();
 
             usageActionBar.Controls.AddRange(new Control[]
             {
-                btnSelectAllVisible, btnClearSelection, btnHideSelected, btnDeleteSelected, btnGoToObject, btnObjectLineage
+                btnSelectAllVisible, btnClearSelection, btnHideSelected, btnDeleteSelected
             });
             usageActionBar.Resize += (s, e) => LayoutUsageActionBar();
+
+            // Usage Details right-hand panel setup (always visible)
+            detailsTitleFont = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 9.75f);
+            lblDetailsObjectName.Font = detailsTitleFont;
+            lblDetailsBadge.Font = FormMain.CreateWorkspaceFont("Segoe UI Semibold", "Segoe UI", 8.5f);
+            lblDetailsReportsHeader.Font = sectionFont;
+            lblDetailsReasonsHeader.Font = sectionFont;
+
+            detailsHeaderCard.Controls.Add(lblDetailsObjectName);
+            detailsHeaderCard.Controls.Add(lblDetailsObjectKind);
+            detailsHeaderCard.Controls.Add(lblDetailsBadge);
+            detailsHeaderCard.Resize += (s, e) => LayoutDetailsHeaderCard();
+
+            detailsLocationsGrid.Columns.Add("Workspace", "Workspace");
+            detailsLocationsGrid.Columns.Add("Report", "Report");
+            detailsLocationsGrid.Columns.Add("Page", "Page");
+            detailsLocationsGrid.Columns.Add("Visual", "Visual");
+            detailsLocationsGrid.Columns.Add("Context", "Context");
+            for (var i = 0; i < detailsLocationsGrid.Columns.Count; i++)
+                detailsLocationsGrid.Columns[i].SortMode = DataGridViewColumnSortMode.NotSortable;
+            detailsLocationsGrid.SizeChanged += (s, e) => AutoSizeGridColumns(detailsLocationsGrid, hasCheckboxColumn: false);
+
+            detailsReasonsGrid.Columns.Add("Reference", "Object / Dependency");
+            detailsReasonsGrid.Columns.Add("Context", "Reference Type");
+            for (var i = 0; i < detailsReasonsGrid.Columns.Count; i++)
+                detailsReasonsGrid.Columns[i].SortMode = DataGridViewColumnSortMode.NotSortable;
+            detailsReasonsGrid.SizeChanged += (s, e) => AutoSizeGridColumns(detailsReasonsGrid, hasCheckboxColumn: false);
+
+            detailsInnerSplit.Panel1.Controls.Add(detailsLocationsGrid);
+            detailsInnerSplit.Panel1.Controls.Add(lblDetailsNoLocations);
+            detailsInnerSplit.Panel1.Controls.Add(lblDetailsReportsHeader);
+            detailsInnerSplit.Panel2.Controls.Add(detailsReasonsGrid);
+            detailsInnerSplit.Panel2.Controls.Add(lblDetailsNoReasons);
+            detailsInnerSplit.Panel2.Controls.Add(lblDetailsReasonsHeader);
+
+            usageDetailsPanel.Controls.Add(detailsInnerSplit);
+            usageDetailsPanel.Controls.Add(detailsHeaderCard);
+
+            usageSplit.Panel1.Controls.Add(usageGrid);
+            usageSplit.Panel2.Controls.Add(usageDetailsPanel);
+            usageSplit.SizeChanged += (s, e) => EnsureUsageSplitInitialized();
+            detailsInnerSplit.SizeChanged += (s, e) => EnsureUsageSplitInitialized();
 
             var selectCol = new DataGridViewCheckBoxColumn
             {
@@ -248,7 +322,7 @@ namespace TabularEditor.UI.ModelOverview
             };
             usageGrid.SizeChanged += (s, e) => AutoSizeGridColumns(usageGrid, hasCheckboxColumn: true);
 
-            pgUsage.Controls.Add(usageGrid);
+            pgUsage.Controls.Add(usageSplit);
             pgUsage.Controls.Add(usageFilterBar);
             pgUsage.Controls.Add(lblUsageWarning);
             pgUsage.Controls.Add(usageActionBar);
@@ -390,10 +464,29 @@ namespace TabularEditor.UI.ModelOverview
             btnClearSelection.ApplyTheme();
             btnHideSelected.ApplyTheme();
             btnDeleteSelected.ApplyTheme();
-            btnGoToObject.ApplyTheme();
-            btnObjectLineage.ApplyTheme();
             sectionTabs.DrawDarkBackground = dark;
             sectionTabs.Invalidate();
+
+            usageSplit.BackColor = dark ? AppTheme.Border : AppTheme.LightBorder;
+            usageSplit.Panel1.BackColor = BackColor;
+            usageSplit.Panel2.BackColor = BackColor;
+            usageDetailsPanel.BackColor = BackColor;
+            detailsInnerSplit.BackColor = dark ? AppTheme.Border : AppTheme.LightBorder;
+            detailsInnerSplit.Panel1.BackColor = BackColor;
+            detailsInnerSplit.Panel2.BackColor = BackColor;
+            detailsHeaderCard.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            lblDetailsObjectName.BackColor = detailsHeaderCard.BackColor;
+            lblDetailsObjectName.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblDetailsObjectKind.BackColor = detailsHeaderCard.BackColor;
+            lblDetailsObjectKind.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblDetailsReportsHeader.BackColor = BackColor;
+            lblDetailsReportsHeader.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblDetailsReasonsHeader.BackColor = BackColor;
+            lblDetailsReasonsHeader.ForeColor = dark ? AppTheme.Text : SystemColors.ControlText;
+            lblDetailsNoLocations.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            lblDetailsNoLocations.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
+            lblDetailsNoReasons.BackColor = dark ? AppTheme.Surface : AppTheme.LightSurface;
+            lblDetailsNoReasons.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
 
             summaryLabel.BackColor = headerBar.BackColor;
             summaryLabel.ForeColor = dark ? AppTheme.Muted : AppTheme.LightMuted;
@@ -418,8 +511,13 @@ namespace TabularEditor.UI.ModelOverview
             ModernUi.StyleGrid(dataSourcesGrid, ref dataSourcesHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
             ModernUi.StyleGrid(reportsGrid, ref reportsHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
             ModernUi.StyleGrid(usageGrid, ref usageHeaderFont, minRowHeight: 26, minHeaderHeight: 28);
+            ModernUi.StyleGrid(detailsLocationsGrid, ref detailsLocationsHeaderFont, minRowHeight: 24, minHeaderHeight: 26);
+            ModernUi.StyleGrid(detailsReasonsGrid, ref detailsReasonsHeaderFont, minRowHeight: 24, minHeaderHeight: 26);
             AutoSizeGridColumns(reportsGrid, hasCheckboxColumn: false);
             AutoSizeGridColumns(usageGrid, hasCheckboxColumn: true);
+            AutoSizeGridColumns(detailsLocationsGrid, hasCheckboxColumn: false);
+            AutoSizeGridColumns(detailsReasonsGrid, hasCheckboxColumn: false);
+            UpdateUsageDetailsPanel();
             LayoutHeaderBar();
             LayoutUsageFilterBar();
             LayoutUsageActionBar();
@@ -496,12 +594,172 @@ namespace TabularEditor.UI.ModelOverview
             btnHideSelected.SetBounds(x, y, btnHideSelected.PreferredWidth(), h);
             x = btnHideSelected.Right + gap;
             btnDeleteSelected.SetBounds(x, y, btnDeleteSelected.PreferredWidth(), h);
+        }
 
-            var lineageW = btnObjectLineage.PreferredWidth();
-            var gotoW = btnGoToObject.PreferredWidth();
-            var rightX = Math.Max(btnDeleteSelected.Right + gap * 2, usageActionBar.Width - lineageW - gotoW - gap);
-            btnGoToObject.SetBounds(rightX, y, gotoW, h);
-            btnObjectLineage.SetBounds(btnGoToObject.Right + gap, y, lineageW, h);
+        private void EnsureUsageSplitInitialized()
+        {
+            if (!usageSplitInitialized && usageSplit.Width > usageSplit.Panel1MinSize + usageSplit.Panel2MinSize + usageSplit.SplitterWidth)
+            {
+                usageSplitInitialized = true;
+                var maxDist = usageSplit.Width - usageSplit.Panel2MinSize - usageSplit.SplitterWidth;
+                usageSplit.SplitterDistance = Math.Max(usageSplit.Panel1MinSize, Math.Min(maxDist, (int)(usageSplit.Width * 0.54)));
+            }
+            if (!detailsInnerSplitInitialized && detailsInnerSplit.Height > detailsInnerSplit.Panel1MinSize + detailsInnerSplit.Panel2MinSize + detailsInnerSplit.SplitterWidth)
+            {
+                detailsInnerSplitInitialized = true;
+                var maxInner = detailsInnerSplit.Height - detailsInnerSplit.Panel2MinSize - detailsInnerSplit.SplitterWidth;
+                detailsInnerSplit.SplitterDistance = Math.Max(detailsInnerSplit.Panel1MinSize, Math.Min(maxInner, (int)(detailsInnerSplit.Height * 0.62)));
+            }
+        }
+
+        private void LayoutDetailsHeaderCard()
+        {
+            var pad = detailsHeaderCard.Padding;
+            lblDetailsBadge.Location = new Point(
+                Math.Max(pad.Left, detailsHeaderCard.Width - pad.Right - lblDetailsBadge.Width),
+                (detailsHeaderCard.Height - lblDetailsBadge.Height) / 2);
+            lblDetailsObjectName.Location = new Point(pad.Left, pad.Top);
+            lblDetailsObjectKind.Location = new Point(pad.Left, lblDetailsObjectName.Bottom + 2);
+        }
+
+        private void UpdateUsageDetailsPanel()
+        {
+            var item = usageGrid.CurrentRow?.Tag as ModelObjectUsage;
+            var dark = AppTheme.IsDark;
+
+            detailsLocationsGrid.Rows.Clear();
+            detailsReasonsGrid.Rows.Clear();
+
+            if (item == null)
+            {
+                lblDetailsObjectName.Text = "Select an object to inspect";
+                lblDetailsObjectKind.Text = string.Empty;
+                lblDetailsBadge.Visible = false;
+                detailsLocationsGrid.Visible = false;
+                lblDetailsNoLocations.Visible = true;
+                lblDetailsNoLocations.Text = "Select a table, column, or measure on the left.";
+                detailsReasonsGrid.Visible = false;
+                lblDetailsNoReasons.Visible = true;
+                lblDetailsNoReasons.Text = "No internal DAX or relationship references.";
+                LayoutDetailsHeaderCard();
+                return;
+            }
+
+            lblDetailsObjectName.Text = string.Equals(item.ObjectKind, "Table", StringComparison.OrdinalIgnoreCase)
+                ? item.Name
+                : $"{item.TableName}[{item.Name}]";
+            lblDetailsObjectKind.Text = item.IsHidden ? $"{item.ObjectKind} (Hidden)" : item.ObjectKind;
+            lblDetailsBadge.Visible = true;
+
+            if (item.Status == UsageStatus.Direct)
+            {
+                var repCount = item.DirectReports.Count;
+                var pageCount = item.UsageLocations
+                    .Select(l => $"{l.WorkspaceName}|{l.ReportName}|{l.PageName}")
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Count();
+                lblDetailsBadge.Text = pageCount > 0
+                    ? $"Direct ({repCount} rep. · {pageCount} pg.)"
+                    : $"Direct ({repCount} rep.)";
+                lblDetailsBadge.BackColor = dark ? Color.FromArgb(26, 74, 45) : Color.FromArgb(223, 246, 221);
+                lblDetailsBadge.ForeColor = dark ? Color.FromArgb(128, 224, 154) : Color.FromArgb(16, 124, 65);
+            }
+            else if (item.Status == UsageStatus.Indirect)
+            {
+                lblDetailsBadge.Text = "Indirect";
+                lblDetailsBadge.BackColor = dark ? Color.FromArgb(28, 56, 86) : Color.FromArgb(225, 240, 255);
+                lblDetailsBadge.ForeColor = AppTheme.AccentColor;
+            }
+            else
+            {
+                lblDetailsBadge.Text = "Unused";
+                lblDetailsBadge.BackColor = dark ? Color.FromArgb(72, 54, 22) : Color.FromArgb(255, 244, 206);
+                lblDetailsBadge.ForeColor = dark ? Color.FromArgb(245, 200, 95) : Color.FromArgb(157, 93, 0);
+            }
+            LayoutDetailsHeaderCard();
+
+            if (item.UsageLocations.Count > 0)
+            {
+                lblDetailsNoLocations.Visible = false;
+                detailsLocationsGrid.Visible = true;
+                detailsLocationsGrid.SuspendLayout();
+                try
+                {
+                    foreach (var loc in item.UsageLocations)
+                    {
+                        detailsLocationsGrid.Rows.Add(
+                            loc.WorkspaceName,
+                            loc.ReportDisplayName,
+                            loc.PageName,
+                            loc.VisualType,
+                            loc.Context);
+                    }
+                }
+                finally
+                {
+                    detailsLocationsGrid.ResumeLayout();
+                }
+                AutoSizeGridColumns(detailsLocationsGrid, hasCheckboxColumn: false);
+            }
+            else
+            {
+                detailsLocationsGrid.Visible = false;
+                lblDetailsNoLocations.Visible = true;
+                lblDetailsNoLocations.Text = "Not directly referenced by any report visual or filter.";
+            }
+
+            if (item.Reasons.Count > 0)
+            {
+                lblDetailsNoReasons.Visible = false;
+                detailsReasonsGrid.Visible = true;
+                detailsReasonsGrid.SuspendLayout();
+                try
+                {
+                    foreach (var reason in item.Reasons)
+                    {
+                        var (target, refType) = ParseInternalReference(reason);
+                        detailsReasonsGrid.Rows.Add(target, refType);
+                    }
+                }
+                finally
+                {
+                    detailsReasonsGrid.ResumeLayout();
+                }
+                AutoSizeGridColumns(detailsReasonsGrid, hasCheckboxColumn: false);
+            }
+            else
+            {
+                detailsReasonsGrid.Visible = false;
+                lblDetailsNoReasons.Visible = true;
+                lblDetailsNoReasons.Text = "No internal DAX or relationship references.";
+            }
+        }
+
+        private static (string Target, string RefType) ParseInternalReference(string reason)
+        {
+            if (string.IsNullOrWhiteSpace(reason)) return ("—", "Internal Reference");
+            var r = reason.Trim();
+
+            if (r.StartsWith("DAX dependency of ", StringComparison.OrdinalIgnoreCase))
+                return (r.Substring("DAX dependency of ".Length).Trim(), "Referenced in DAX");
+            if (r.StartsWith("Relationship: ", StringComparison.OrdinalIgnoreCase))
+                return (r.Substring("Relationship: ".Length).Trim().Replace("->", "→"), "Relationship");
+            if (r.StartsWith("Hierarchy: ", StringComparison.OrdinalIgnoreCase))
+                return (r.Substring("Hierarchy: ".Length).Trim(), "Hierarchy");
+            if (r.StartsWith("SortByColumn of ", StringComparison.OrdinalIgnoreCase))
+                return (r.Substring("SortByColumn of ".Length).Trim(), "Sort By Column");
+            if (r.StartsWith("Calculation item: ", StringComparison.OrdinalIgnoreCase))
+                return (r.Substring("Calculation item: ".Length).Trim(), "Calculation Item");
+            if (r.StartsWith("RLS role: ", StringComparison.OrdinalIgnoreCase))
+                return (r.Substring("RLS role: ".Length).Trim(), "RLS Security Role");
+            if (r.StartsWith("Contains used measure ", StringComparison.OrdinalIgnoreCase))
+                return (r.Substring("Contains used measure ".Length).Trim(), "Used Measure in Table");
+            if (r.StartsWith("Contains used column ", StringComparison.OrdinalIgnoreCase))
+                return (r.Substring("Contains used column ".Length).Trim(), "Used Column in Table");
+            if (r.IndexOf("Bridge table", StringComparison.OrdinalIgnoreCase) >= 0)
+                return ("Bridge table", "Relationship Path");
+
+            return (r, "Internal Reference");
         }
 
         private void FormatUsageStatusCell(object sender, DataGridViewCellFormattingEventArgs e)
@@ -1124,14 +1382,10 @@ namespace TabularEditor.UI.ModelOverview
 
         private void UpdateUsageActionButtons()
         {
-            var focused = usageGrid.CurrentRow?.Tag as ModelObjectUsage;
-            var validFocus = focused?.Target != null && !focused.Target.IsRemoved;
-            btnGoToObject.Enabled = validFocus;
-            btnObjectLineage.Enabled = validFocus && (focused.Target is IDaxObject || focused.Target is NamedExpression);
-
             var hasRows = usageGrid.Rows.Count > 0;
             btnSelectAllVisible.Enabled = hasRows;
             btnClearSelection.Enabled = checkedUsageObjects.Count > 0;
+            UpdateUsageDetailsPanel();
 
             var selected = GetSelectedUsageItems();
             var handler = getHandler?.Invoke();

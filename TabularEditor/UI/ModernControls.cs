@@ -273,13 +273,34 @@ namespace TabularEditor.UI
         private readonly ToolStripDropDown popup;
         private readonly ToolStripControlHost popupHost;
         private readonly Panel popupContent;
+        private readonly Panel searchHost;
+        private readonly ModernSearchBox searchBox;
         private readonly PopupListBox listBox;
         private readonly List<string> items = new List<string>();
+        private readonly List<int> filteredIndices = new List<int>();
         private int selectedIndex = -1;
         private bool hovered;
         private int hoveredListIndex = -1;
+        private bool searchable;
+        private string pendingInitialSearch;
 
         public event EventHandler SelectedIndexChanged;
+
+        public bool Searchable
+        {
+            get => searchable;
+            set
+            {
+                searchable = value;
+                searchHost.Visible = value;
+            }
+        }
+
+        public string SearchPlaceholder
+        {
+            get => searchBox.Placeholder;
+            set => searchBox.Placeholder = value;
+        }
 
         public ModernDropdown()
         {
@@ -297,8 +318,22 @@ namespace TabularEditor.UI
                 ItemHeight = 24
             };
 
+            searchBox = new ModernSearchBox("Search...")
+            {
+                Dock = DockStyle.Fill
+            };
+            searchHost = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 32,
+                Padding = new Padding(0, 0, 0, 4),
+                Visible = false
+            };
+            searchHost.Controls.Add(searchBox);
+
             popupContent = new Panel { Padding = new Padding(4) };
             popupContent.Controls.Add(listBox);
+            popupContent.Controls.Add(searchHost);
 
             popupHost = new ToolStripControlHost(popupContent)
             {
@@ -315,15 +350,64 @@ namespace TabularEditor.UI
             popup.Items.Add(popupHost);
             popup.Opened += (s, e) =>
             {
-                if (selectedIndex >= 0 && selectedIndex < listBox.Items.Count)
-                    listBox.SelectedIndex = selectedIndex;
-                listBox.Focus();
+                if (searchable)
+                {
+                    var init = pendingInitialSearch ?? string.Empty;
+                    pendingInitialSearch = null;
+                    if (!string.Equals(searchBox.Input.Text, init, StringComparison.Ordinal))
+                        searchBox.Input.Text = init;
+                    else
+                        RebuildFilteredList(init);
+                    searchBox.Input.Focus();
+                    searchBox.Input.SelectionStart = searchBox.Input.TextLength;
+                    searchBox.Input.SelectionLength = 0;
+                }
+                else
+                {
+                    if (selectedIndex >= 0 && selectedIndex < listBox.Items.Count)
+                        listBox.SelectedIndex = selectedIndex;
+                    listBox.Focus();
+                }
                 Invalidate();
             };
             popup.Closed += (s, e) =>
             {
                 hoveredListIndex = -1;
                 Invalidate();
+            };
+
+            searchBox.Input.TextChanged += (s, e) =>
+            {
+                if (searchable && popup.Visible)
+                    RebuildFilteredList(searchBox.Input.Text);
+            };
+            searchBox.Input.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Down)
+                {
+                    if (listBox.Items.Count > 0)
+                        listBox.SelectedIndex = Math.Min(listBox.Items.Count - 1, listBox.SelectedIndex + 1);
+                    e.Handled = true;
+                }
+                else if (e.KeyCode == Keys.Up)
+                {
+                    if (listBox.Items.Count > 0)
+                        listBox.SelectedIndex = Math.Max(0, listBox.SelectedIndex - 1);
+                    e.Handled = true;
+                }
+                else if (e.KeyCode == Keys.Enter)
+                {
+                    var idx = listBox.SelectedIndex >= 0 ? listBox.SelectedIndex : (listBox.Items.Count > 0 ? 0 : -1);
+                    CommitFilteredIndex(idx);
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                }
+                else if (e.KeyCode == Keys.Escape)
+                {
+                    popup.Close();
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                }
             };
 
             listBox.DrawItem += OnDrawListItem;
@@ -334,12 +418,12 @@ namespace TabularEditor.UI
                 hoveredListIndex = -1;
                 InvalidateListItem(prev);
             };
-            listBox.MouseClick += (s, e) => CommitIndex(listBox.IndexFromPoint(e.Location));
+            listBox.MouseClick += (s, e) => CommitFilteredIndex(listBox.IndexFromPoint(e.Location));
             listBox.KeyDown += (s, e) =>
             {
                 if (e.KeyCode == Keys.Enter)
                 {
-                    CommitIndex(listBox.SelectedIndex);
+                    CommitFilteredIndex(listBox.SelectedIndex);
                     e.Handled = true;
                 }
                 else if (e.KeyCode == Keys.Escape)
@@ -382,19 +466,39 @@ namespace TabularEditor.UI
         {
             items.Clear();
             if (values != null) items.AddRange(values);
+            selectedIndex = items.Count == 0 || selectIndex < 0 ? -1 : Math.Min(items.Count - 1, selectIndex);
+            RebuildFilteredList(string.Empty);
+            Invalidate();
+        }
+
+        private void RebuildFilteredList(string query)
+        {
+            var q = (query ?? string.Empty).Trim();
+            filteredIndices.Clear();
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (q.Length == 0 || (items[i] != null && items[i].IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0))
+                    filteredIndices.Add(i);
+            }
+
+            hoveredListIndex = -1;
             listBox.BeginUpdate();
             try
             {
                 listBox.Items.Clear();
-                foreach (var item in items)
-                    listBox.Items.Add(item);
+                foreach (var origIdx in filteredIndices)
+                    listBox.Items.Add(items[origIdx]);
+
+                var matchIdx = filteredIndices.IndexOf(selectedIndex);
+                if (matchIdx >= 0)
+                    listBox.SelectedIndex = matchIdx;
+                else if (filteredIndices.Count > 0 && q.Length > 0)
+                    listBox.SelectedIndex = 0;
             }
             finally
             {
                 listBox.EndUpdate();
             }
-            selectedIndex = items.Count == 0 ? -1 : Math.Max(0, Math.Min(items.Count - 1, selectIndex));
-            Invalidate();
         }
 
         public void ApplyTheme()
@@ -402,6 +506,8 @@ namespace TabularEditor.UI
             var dark = AppTheme.IsDark;
             popup.BackColor = AppTheme.DividerColor;
             popupContent.BackColor = dark ? AppTheme.Surface : SystemColors.Window;
+            searchHost.BackColor = popupContent.BackColor;
+            searchBox.ApplyTheme();
             listBox.BackColor = dark ? AppTheme.Surface : SystemColors.Window;
             listBox.ForeColor = dark ? AppTheme.Text : SystemColors.WindowText;
             AppTheme.ApplyScrollBarTheme(listBox);
@@ -420,6 +526,9 @@ namespace TabularEditor.UI
             TogglePopup();
         }
 
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
@@ -431,6 +540,18 @@ namespace TabularEditor.UI
             }
         }
 
+        protected override void OnKeyPress(KeyPressEventArgs e)
+        {
+            base.OnKeyPress(e);
+            if (!Enabled || !searchable || items.Count == 0) return;
+            if (!char.IsControl(e.KeyChar) && !popup.Visible)
+            {
+                pendingInitialSearch = e.KeyChar.ToString();
+                e.Handled = true;
+                TogglePopup();
+            }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var dark = AppTheme.IsDark;
@@ -439,7 +560,7 @@ namespace TabularEditor.UI
                 : (popup.Visible || hovered)
                     ? (dark ? AppTheme.Raised : AppTheme.LightHover)
                     : (dark ? AppTheme.Window : SystemColors.Window);
-            var border = popup.Visible
+            var border = (popup.Visible || Focused)
                 ? AppTheme.AccentColor
                 : hovered
                     ? (dark ? Color.FromArgb(90, 102, 118) : Color.FromArgb(180, 192, 206))
@@ -491,21 +612,23 @@ namespace TabularEditor.UI
 
             var scale = DeviceDpi / 96.0;
             listBox.ItemHeight = Math.Max(22, (int)Math.Round(24 * scale));
-            var maxW = items.Select(i => TextRenderer.MeasureText(i, Font).Width + 24).DefaultIfEmpty(Width).Max();
-            var popupWidth = Math.Max(Width, maxW);
+            var maxW = items.Select(i => TextRenderer.MeasureText(i, Font).Width + 28).DefaultIfEmpty(Width).Max();
+            var popupWidth = Math.Min(560, Math.Max(Width, maxW));
             var visibleRows = Math.Max(1, Math.Min(10, items.Count));
-            var popupHeight = visibleRows * listBox.ItemHeight + 10;
+            var searchH = searchable ? searchHost.Height : 0;
+            var popupHeight = visibleRows * listBox.ItemHeight + searchH + 10;
             popupContent.Size = new Size(popupWidth, popupHeight);
             popupHost.Size = popupContent.Size;
             ApplyTheme();
             popup.Show(this, new Point(0, Height + 2));
         }
 
-        private void CommitIndex(int index)
+        private void CommitFilteredIndex(int listIndex)
         {
-            if (index < 0 || index >= items.Count) return;
+            if (listIndex < 0 || listIndex >= filteredIndices.Count) return;
+            var origIndex = filteredIndices[listIndex];
             popup.Close();
-            SelectedIndex = index;
+            SelectedIndex = origIndex;
         }
 
         private void OnListMouseMove(object sender, MouseEventArgs e)
@@ -533,7 +656,8 @@ namespace TabularEditor.UI
             using (var clear = new SolidBrush(bg))
                 e.Graphics.FillRectangle(clear, e.Bounds);
 
-            if (e.Index < 0 || e.Index >= items.Count) return;
+            if (e.Index < 0 || e.Index >= filteredIndices.Count) return;
+            var itemText = items[filteredIndices[e.Index]];
 
             var isSelected = (e.State & DrawItemState.Selected) != 0;
             var isHovered = e.Index == hoveredListIndex;
@@ -559,7 +683,7 @@ namespace TabularEditor.UI
 
             var textColor = dark ? AppTheme.Text : SystemColors.WindowText;
             var textRect = new Rectangle(e.Bounds.X + 8, e.Bounds.Y, Math.Max(0, e.Bounds.Width - 14), e.Bounds.Height);
-            TextRenderer.DrawText(e.Graphics, items[e.Index], Font, textRect, textColor,
+            TextRenderer.DrawText(e.Graphics, itemText, Font, textRect, textColor,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         }
     }

@@ -13,6 +13,34 @@ namespace TabularEditor.UI.ModelOverview
         Unused
     }
 
+    internal sealed class ReportUsageLocation
+    {
+        public string WorkspaceName { get; }
+        public string ReportName { get; }
+        public bool IsPaginated { get; }
+        public string PageName { get; }
+        public string VisualType { get; }
+        public string Context { get; }
+
+        public string ReportDisplayName => IsPaginated ? $"{ReportName} [Paginated]" : ReportName;
+
+        public ReportUsageLocation(
+            string workspaceName,
+            string reportName,
+            bool isPaginated,
+            string pageName,
+            string visualType,
+            string context)
+        {
+            WorkspaceName = workspaceName ?? string.Empty;
+            ReportName = reportName ?? string.Empty;
+            IsPaginated = isPaginated;
+            PageName = string.IsNullOrWhiteSpace(pageName) ? "—" : pageName;
+            VisualType = string.IsNullOrWhiteSpace(visualType) ? "—" : visualType;
+            Context = string.IsNullOrWhiteSpace(context) ? "Visual" : context;
+        }
+    }
+
     internal sealed class ModelObjectUsage
     {
         public ITabularNamedObject Target { get; }
@@ -22,6 +50,7 @@ namespace TabularEditor.UI.ModelOverview
         public bool IsHidden { get; }
         public UsageStatus Status { get; }
         public List<string> DirectReports { get; }
+        public List<ReportUsageLocation> UsageLocations { get; }
         public List<string> Reasons { get; }
 
         public string SummaryText
@@ -44,7 +73,8 @@ namespace TabularEditor.UI.ModelOverview
             bool isHidden,
             UsageStatus status,
             List<string> directReports,
-            List<string> reasons)
+            List<string> reasons,
+            List<ReportUsageLocation> usageLocations = null)
         {
             Target = target;
             Name = name ?? string.Empty;
@@ -53,6 +83,7 @@ namespace TabularEditor.UI.ModelOverview
             IsHidden = isHidden;
             Status = status;
             DirectReports = directReports ?? new List<string>();
+            UsageLocations = usageLocations ?? new List<ReportUsageLocation>();
             Reasons = reasons ?? new List<string>();
         }
     }
@@ -117,11 +148,12 @@ namespace TabularEditor.UI.ModelOverview
             }
 
             var directReportsByObj = new Dictionary<ITabularNamedObject, HashSet<string>>();
+            var locationsByObj = new Dictionary<ITabularNamedObject, Dictionary<string, ReportUsageLocation>>();
             var reasonsByObj = new Dictionary<ITabularNamedObject, HashSet<string>>();
             var usedObjects = new HashSet<ITabularNamedObject>();
             var usedHierarchies = new HashSet<Hierarchy>();
 
-            bool MarkDirect(ITabularNamedObject obj, string reportLabel)
+            bool MarkDirect(ITabularNamedObject obj, ReportObjectReference r)
             {
                 if (obj == null) return false;
                 if (!directReportsByObj.TryGetValue(obj, out var reps))
@@ -129,8 +161,29 @@ namespace TabularEditor.UI.ModelOverview
                     reps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     directReportsByObj[obj] = reps;
                 }
+                var reportLabel = r?.ReportDisplayName;
                 if (!string.IsNullOrWhiteSpace(reportLabel))
                     reps.Add(reportLabel);
+
+                if (r != null)
+                {
+                    if (!locationsByObj.TryGetValue(obj, out var locs))
+                    {
+                        locs = new Dictionary<string, ReportUsageLocation>(StringComparer.OrdinalIgnoreCase);
+                        locationsByObj[obj] = locs;
+                    }
+                    var loc = new ReportUsageLocation(
+                        r.WorkspaceName,
+                        r.ReportName,
+                        r.IsPaginated,
+                        r.PageName,
+                        r.VisualType,
+                        r.Context);
+                    var key = $"{loc.WorkspaceName}|{loc.ReportName}|{loc.IsPaginated}|{loc.PageName}|{loc.VisualType}|{loc.Context}";
+                    if (!locs.ContainsKey(key))
+                        locs[key] = loc;
+                }
+
                 return usedObjects.Add(obj);
             }
 
@@ -153,7 +206,6 @@ namespace TabularEditor.UI.ModelOverview
                 foreach (var r in directRefs)
                 {
                     if (r == null) continue;
-                    var reportLabel = r.ReportDisplayName;
 
                     if (r.Kind == ReportReferenceKind.Hierarchy)
                     {
@@ -165,7 +217,7 @@ namespace TabularEditor.UI.ModelOverview
                     if (r.Kind == ReportReferenceKind.Table)
                     {
                         if (tablesByName.TryGetValue(r.TableName, out var t))
-                            MarkDirect(t, reportLabel);
+                            MarkDirect(t, r);
                         continue;
                     }
 
@@ -174,7 +226,7 @@ namespace TabularEditor.UI.ModelOverview
                         if (!string.IsNullOrWhiteSpace(r.TableName) &&
                             columnsByKey.TryGetValue($"{r.TableName}\0{r.ObjectName}", out var col))
                         {
-                            MarkDirect(col, reportLabel);
+                            MarkDirect(col, r);
                             continue;
                         }
                     }
@@ -184,14 +236,14 @@ namespace TabularEditor.UI.ModelOverview
                         if (!string.IsNullOrWhiteSpace(r.TableName) &&
                             measuresByKey.TryGetValue($"{r.TableName}\0{r.ObjectName}", out var meas))
                         {
-                            MarkDirect(meas, reportLabel);
+                            MarkDirect(meas, r);
                             continue;
                         }
                         if (!string.IsNullOrWhiteSpace(r.ObjectName) &&
                             measuresByName.TryGetValue(r.ObjectName, out var matches))
                         {
                             foreach (var m in matches)
-                                MarkDirect(m, reportLabel);
+                                MarkDirect(m, r);
                         }
                     }
                 }
@@ -355,11 +407,11 @@ namespace TabularEditor.UI.ModelOverview
             var items = new List<ModelObjectUsage>();
             foreach (var table in model.Tables)
             {
-                items.Add(BuildUsageItem(table, "Table", table.Name, table.IsHidden, directReportsByObj, reasonsByObj, usedObjects));
+                items.Add(BuildUsageItem(table, "Table", table.Name, table.IsHidden, directReportsByObj, locationsByObj, reasonsByObj, usedObjects));
                 foreach (var col in table.Columns)
-                    items.Add(BuildUsageItem(col, "Column", table.Name, col.IsHidden, directReportsByObj, reasonsByObj, usedObjects));
+                    items.Add(BuildUsageItem(col, "Column", table.Name, col.IsHidden, directReportsByObj, locationsByObj, reasonsByObj, usedObjects));
                 foreach (var meas in table.Measures)
-                    items.Add(BuildUsageItem(meas, "Measure", table.Name, meas.IsHidden, directReportsByObj, reasonsByObj, usedObjects));
+                    items.Add(BuildUsageItem(meas, "Measure", table.Name, meas.IsHidden, directReportsByObj, locationsByObj, reasonsByObj, usedObjects));
             }
 
             items.Sort((a, b) =>
@@ -469,6 +521,7 @@ namespace TabularEditor.UI.ModelOverview
             string tableName,
             bool isHidden,
             Dictionary<ITabularNamedObject, HashSet<string>> directReports,
+            Dictionary<ITabularNamedObject, Dictionary<string, ReportUsageLocation>> locationsByObj,
             Dictionary<ITabularNamedObject, HashSet<string>> reasons,
             HashSet<ITabularNamedObject> usedObjects)
         {
@@ -479,11 +532,20 @@ namespace TabularEditor.UI.ModelOverview
             var reports = directReports.TryGetValue(obj, out var dr)
                 ? dr.OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList()
                 : new List<string>();
+            var locations = locationsByObj.TryGetValue(obj, out var locs)
+                ? locs.Values
+                    .OrderBy(l => l.WorkspaceName, StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(l => l.ReportName, StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(l => l.PageName, StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(l => l.VisualType, StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(l => l.Context, StringComparer.CurrentCultureIgnoreCase)
+                    .ToList()
+                : new List<ReportUsageLocation>();
             var reasonList = reasons.TryGetValue(obj, out var rs)
                 ? rs.OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList()
                 : new List<string>();
 
-            return new ModelObjectUsage(obj, obj.Name, kind, tableName, isHidden, status, reports, reasonList);
+            return new ModelObjectUsage(obj, obj.Name, kind, tableName, isHidden, status, reports, reasonList, locations);
         }
     }
 
